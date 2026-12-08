@@ -28,23 +28,13 @@ a:hover {
   text-decoration: underline;
 }
 
+/* Logged-out header (login / public request form). */
 .topnav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.6rem 1.5rem;
   padding: 0.9rem 1.5rem;
   background: #fff;
   border-bottom: 2px solid var(--brand-navy);
-}
-
-.topnav-primary,
-.topnav-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.6rem 1.25rem;
 }
 
 .brand-logo {
@@ -58,23 +48,199 @@ a:hover {
   width: auto;
 }
 
-.topnav a {
-  color: #4b5563;
-  font-size: 0.9rem;
-  font-weight: 500;
-  white-space: nowrap;
+/* ---- Signed-in app shell: Jobber-style left sidebar ---------------------- */
+
+:root {
+  --shell-bg: #eceff4;
+  --nav-hover: #dce2eb;
+  --sidebar-width: 208px;
 }
 
-.topnav a:hover {
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--shell-bg);
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  flex: 0 0 var(--sidebar-width);
+  height: 100vh;
+  overflow-y: auto;
+  padding: 0.9rem 0.75rem 1.5rem;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.5rem 0.9rem;
+}
+
+.sidebar-toggle {
+  display: none;
+}
+
+.sidebar-group {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-group + .sidebar-group {
+  border-top: 1px solid #d3d9e2;
+}
+
+/* Reads as plain text at rest; becomes a button on hover. */
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  height: 40px;
+  padding: 0 0.7rem;
+  border-radius: 8px;
+  color: #33405a;
+  font-size: 0.88rem;
+  font-weight: 500;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.sidebar-link svg {
+  flex-shrink: 0;
+  color: #5b6884;
+}
+
+.sidebar-link:hover {
+  background: var(--nav-hover);
+  color: var(--brand-navy);
+  text-decoration: none;
+}
+
+.sidebar-link:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 1px;
+}
+
+.sidebar-link.active {
+  background: #fff;
+  color: var(--brand-navy);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(22, 23, 26, 0.08), 0 0 0 1px rgba(22, 23, 26, 0.04);
+}
+
+.sidebar-link.active svg,
+.sidebar-link:hover svg {
   color: var(--brand-blue);
 }
 
-.topnav-search input {
-  padding: 0.4rem 0.7rem;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
+.app-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.25rem 0.9rem 0.5rem;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.topbar-search input {
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #d3d9e2;
+  border-radius: 8px;
+  background: #fff;
   font-size: 0.85rem;
-  width: 180px;
+  font-family: inherit;
+  width: 280px;
+  max-width: 100%;
+}
+
+/* Page content sits on a white rounded panel, like Jobber's main area. */
+.app-content {
+  flex: 1;
+  background: #f7f8fa;
+  border: 1px solid #dfe3ea;
+  border-right: none;
+  border-bottom: none;
+  border-top-left-radius: 12px;
+}
+
+@media (max-width: 768px) {
+  .app-shell {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    position: sticky;
+    z-index: 30;
+    height: auto;
+    flex-basis: auto;
+    padding: 0.6rem 1rem;
+    background: var(--shell-bg);
+    border-bottom: 1px solid #d3d9e2;
+  }
+
+  .sidebar-head {
+    padding: 0;
+  }
+
+  .sidebar-toggle {
+    display: inline-block;
+    padding: 0.45rem 0.9rem;
+    border: 1px solid #d3d9e2;
+    border-radius: 8px;
+    background: #fff;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--brand-navy);
+    cursor: pointer;
+  }
+
+  .sidebar-nav {
+    display: none;
+    padding-top: 0.5rem;
+  }
+
+  .sidebar-open .sidebar-nav {
+    display: block;
+  }
+
+  .topbar {
+    flex-wrap: wrap;
+    padding: 0.75rem 1rem;
+  }
+
+  .topbar-search {
+    flex: 1 1 100%;
+  }
+
+  .topbar-search input {
+    width: 100%;
+  }
+
+  .app-content {
+    border-radius: 0;
+    border-left: none;
+  }
+
+  .app-content main {
+    padding: 1.25rem 1rem;
+  }
 }
 
 main {
