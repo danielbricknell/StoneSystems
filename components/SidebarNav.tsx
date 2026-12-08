@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
 
 // Jobber-style left sidebar: grouped icon + label items that read as plain
 // text at rest and become rounded buttons on hover; the current page is a
@@ -139,9 +139,15 @@ export default function SidebarNav({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  // Floating name label shown beside an icon while the rail is collapsed
+  // (Jobber-style). Fixed-positioned so the sidebar's scroll area can't clip it.
+  const [tooltip, setTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
 
-  // Close the mobile drawer whenever the route changes.
-  useEffect(() => setOpen(false), [pathname]);
+  // Close the mobile drawer and any tooltip whenever the route changes.
+  useEffect(() => {
+    setOpen(false);
+    setTooltip(null);
+  }, [pathname]);
 
   // Restore the desktop collapsed/expanded choice.
   useEffect(() => {
@@ -152,7 +158,16 @@ export default function SidebarNav({
     }
   }, []);
 
+  function showTooltip(label: string, event: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>) {
+    if (!collapsed) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    setTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
+  }
+
+  const hideTooltip = () => setTooltip(null);
+
   function toggleCollapsed() {
+    setTooltip(null);
     setCollapsed((prev) => {
       const next = !prev;
       try {
@@ -199,7 +214,10 @@ export default function SidebarNav({
                     className={`sidebar-link${active ? " active" : ""}`}
                     aria-current={active ? "page" : undefined}
                     aria-label={collapsed ? item.label : undefined}
-                    title={collapsed ? item.label : undefined}
+                    onMouseEnter={(e) => showTooltip(item.label, e)}
+                    onMouseLeave={hideTooltip}
+                    onFocus={(e) => showTooltip(item.label, e)}
+                    onBlur={hideTooltip}
                   >
                     {item.icon}
                     <span>{item.label}</span>
@@ -215,10 +233,23 @@ export default function SidebarNav({
         className="sidebar-collapse"
         onClick={toggleCollapsed}
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        title={collapsed ? undefined : "Collapse sidebar"}
+        onMouseEnter={(e) => showTooltip("Expand sidebar", e)}
+        onMouseLeave={hideTooltip}
+        onFocus={(e) => showTooltip("Expand sidebar", e)}
+        onBlur={hideTooltip}
       >
         {svg(collapsed ? <path d="M5 12h14M13 6l6 6-6 6" /> : <path d="M19 12H5M11 6l-6 6 6 6" />)}
       </button>
+      {collapsed && tooltip && (
+        <div
+          className="sidebar-tooltip"
+          role="tooltip"
+          style={{ top: tooltip.top, left: tooltip.left }}
+        >
+          {tooltip.label}
+        </div>
+      )}
     </aside>
   );
 }
