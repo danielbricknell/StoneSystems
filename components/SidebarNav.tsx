@@ -71,6 +71,12 @@ const ICONS = {
     </>,
   ),
   depots: svg(<path d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10" />),
+  quickbooks: svg(
+    <>
+      <path d="M20 8a8 8 0 00-14.3-3M4 16a8 8 0 0014.3 3" />
+      <path d="M20 3v5h-5M4 21v-5h5" />
+    </>,
+  ),
   team: svg(
     <>
       <circle cx="12" cy="8" r="4" />
@@ -108,7 +114,12 @@ function groupsFor(isFieldTech: boolean, isAdmin: boolean): NavItem[][] {
       { href: "/inventory", label: "Inventory", icon: ICONS.inventory },
       { href: "/time", label: "Timesheets", icon: ICONS.time },
       { href: "/depots", label: "Depots", icon: ICONS.depots },
-      ...(isAdmin ? [{ href: "/users", label: "Team", icon: ICONS.team }] : []),
+      ...(isAdmin
+        ? [
+            { href: "/users", label: "Team", icon: ICONS.team },
+            { href: "/quickbooks", label: "QuickBooks", icon: ICONS.quickbooks },
+          ]
+        : []),
     ],
   ];
 }

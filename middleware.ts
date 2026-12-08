@@ -54,8 +54,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL("/jobs", request.url));
   }
 
-  // manage_users is Admin-only in every seeded role but Admin itself.
-  if (pathname.startsWith("/users") && !isAdminRole(roleName)) {
+  // manage_users is Admin-only in every seeded role but Admin itself;
+  // QuickBooks connection management is Admin-only too.
+  const adminOnly = ["/users", "/quickbooks", "/api/qbo"].some((prefix) => pathname.startsWith(prefix));
+  if (adminOnly && !isAdminRole(roleName)) {
     return NextResponse.redirect(new URL("/jobs", request.url));
   }
 
