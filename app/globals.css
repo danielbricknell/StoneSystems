@@ -68,7 +68,80 @@ a:hover {
   flex: 0 0 var(--sidebar-width);
   height: 100vh;
   overflow-y: auto;
-  padding: 0.9rem 0.75rem 1.5rem;
+  padding: 0.9rem 0.75rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  transition: flex-basis 150ms ease;
+}
+
+.sidebar-nav {
+  flex: 1;
+}
+
+/* Jobber-style collapse arrow pinned to the bottom of the sidebar. */
+.sidebar-collapse {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  width: 40px;
+  height: 40px;
+  margin-top: 0.5rem;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: #5b6884;
+  cursor: pointer;
+}
+
+.sidebar-collapse:hover {
+  background: var(--nav-hover);
+  color: var(--brand-blue);
+}
+
+.sidebar-collapse:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 1px;
+}
+
+/* Icon-only rail. */
+.sidebar-collapsed {
+  flex-basis: 64px;
+  padding-left: 0.6rem;
+  padding-right: 0.6rem;
+}
+
+.sidebar-collapsed .sidebar-head {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.brand-logo img.brand-mark {
+  display: none;
+  width: 32px;
+  height: 32px;
+}
+
+.sidebar-collapsed .brand-logo img.brand-full {
+  display: none;
+}
+
+.sidebar-collapsed .brand-logo img.brand-mark {
+  display: block;
+}
+
+.sidebar-collapsed .sidebar-link {
+  justify-content: center;
+  padding: 0;
+}
+
+.sidebar-collapsed .sidebar-link span {
+  display: none;
+}
+
+.sidebar-collapsed .sidebar-collapse {
+  align-self: center;
 }
 
 .sidebar-head {
@@ -218,6 +291,37 @@ a:hover {
 
   .sidebar-open .sidebar-nav {
     display: block;
+  }
+
+  /* Phones use the Menu drawer; the desktop rail doesn't apply. */
+  .sidebar-collapse {
+    display: none;
+  }
+
+  .sidebar-collapsed {
+    flex-basis: auto;
+    padding: 0.6rem 1rem;
+  }
+
+  .sidebar-collapsed .sidebar-head {
+    justify-content: space-between;
+  }
+
+  .sidebar-collapsed .brand-logo img.brand-full {
+    display: block;
+  }
+
+  .sidebar-collapsed .brand-logo img.brand-mark {
+    display: none;
+  }
+
+  .sidebar-collapsed .sidebar-link {
+    justify-content: flex-start;
+    padding: 0 0.7rem;
+  }
+
+  .sidebar-collapsed .sidebar-link span {
+    display: inline;
   }
 
   .topbar {

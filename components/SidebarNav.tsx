@@ -6,7 +6,11 @@ import { useEffect, useState, type ReactNode } from "react";
 
 // Jobber-style left sidebar: grouped icon + label items that read as plain
 // text at rest and become rounded buttons on hover; the current page is a
-// raised white button. Collapses behind a Menu toggle on narrow screens.
+// raised white button. On desktop the arrow button at the bottom shrinks it
+// to an icon-only rail (remembered per browser); on narrow screens it
+// collapses behind a Menu toggle instead.
+
+const COLLAPSED_KEY = "sidebar-collapsed";
 
 type NavItem = { href: string; label: string; icon: ReactNode };
 
@@ -123,16 +127,44 @@ export default function SidebarNav({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => setOpen(false), [pathname]);
 
+  // Restore the desktop collapsed/expanded choice.
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem(COLLAPSED_KEY) === "1");
+    } catch {
+      // Storage blocked (private mode etc.) — just start expanded.
+    }
+  }, []);
+
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // Not persisted; the toggle still works for this page view.
+      }
+      return next;
+    });
+  }
+
+  const classes = ["sidebar"];
+  if (open) classes.push("sidebar-open");
+  if (collapsed) classes.push("sidebar-collapsed");
+
   return (
-    <aside className={`sidebar${open ? " sidebar-open" : ""}`}>
+    <aside className={classes.join(" ")}>
       <div className="sidebar-head">
         <Link href="/" className="brand-logo">
-          {/* eslint-disable-next-line @next/next/no-img-element -- small static asset */}
-          <img src="/logo.png" alt="Stone Systems" width={85} height={36} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- small static assets */}
+          {/* Both rendered; CSS picks the shield mark for the collapsed desktop rail. */}
+          <img src="/logo.png" alt="Stone Systems" width={85} height={36} className="brand-full" />
+          <img src="/icon.png" alt="" width={32} height={32} className="brand-mark" />
         </Link>
         <button
           type="button"
@@ -155,6 +187,8 @@ export default function SidebarNav({
                     href={item.href}
                     className={`sidebar-link${active ? " active" : ""}`}
                     aria-current={active ? "page" : undefined}
+                    aria-label={collapsed ? item.label : undefined}
+                    title={collapsed ? item.label : undefined}
                   >
                     {item.icon}
                     <span>{item.label}</span>
@@ -165,6 +199,15 @@ export default function SidebarNav({
           </ul>
         ))}
       </nav>
+      <button
+        type="button"
+        className="sidebar-collapse"
+        onClick={toggleCollapsed}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+      >
+        {svg(collapsed ? <path d="M5 12h14M13 6l6 6-6 6" /> : <path d="M19 12H5M11 6l-6 6 6 6" />)}
+      </button>
     </aside>
   );
 }
