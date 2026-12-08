@@ -15,6 +15,7 @@ import {
 import { clockIn, clockOut } from "../../time/actions";
 import { createInvoice, updateInvoiceStatus } from "../../invoices/actions";
 import { LineItemForm } from "@/components/LineItemForm";
+import { getSetting } from "@/lib/settings";
 
 const STATUSES = [
   "new",
@@ -70,7 +71,7 @@ export default async function JobDetailPage({
       where: { userId: session.userId, clockOut: null },
       include: { job: true },
     }),
-    prisma.inventoryItem.findMany({ orderBy: { name: "asc" } }),
+    prisma.inventoryItem.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
     hasPermission(session.userId, "view_financials"),
     hasPermission(session.userId, "edit_jobs"),
   ]);
@@ -89,7 +90,9 @@ export default async function JobDetailPage({
     id: item.id,
     name: item.name,
     unitPrice: item.unitPrice ? item.unitPrice.toNumber() : null,
+    quantityOnHand: item.quantityOnHand ? item.quantityOnHand.toNumber() : null,
   }));
+  const lowStockThreshold = await getSetting("inventory.lowStockThreshold");
 
   return (
     <main>
@@ -279,6 +282,7 @@ export default async function JobDetailPage({
             key={job.lineItems.length}
             action={addLineItemForJob}
             inventoryItems={inventoryOptions}
+          lowStockThreshold={lowStockThreshold}
           />
         )}
       </div>

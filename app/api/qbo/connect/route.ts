@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/", request.url));
   }
   if (!qboConfig()) {
-    return NextResponse.redirect(new URL("/quickbooks?error=not_configured", request.url));
+    return NextResponse.redirect(new URL("/settings/quickbooks?error=not_configured", request.url));
   }
 
   const state = newOAuthState();

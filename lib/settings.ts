@@ -1,0 +1,113 @@
+// Admin-editable business settings, stored in the app_settings table.
+//
+// Every value the business might want to change lives here with a sensible
+// default, so behaviour can change from Settings without a code change.
+// A missing or invalid row falls back to the default. Server-only.
+
+import { prisma } from "./prisma";
+
+// The phrase an admin must type to delete all inventory. A safety mechanism,
+// not a business value, so it stays in code.
+export const DELETE_INVENTORY_PHRASE = "DELETE ALL INVENTORY";
+
+// QuickBooks Online item types the app knows how to import. Group, Bundle and
+// Category items aren't sellable lines, so they're never offered.
+export const QBO_ITEM_TYPES = [
+  { value: "Inventory", label: "Inventory (tracked stock)" },
+  { value: "NonInventory", label: "Non-inventory (products not tracked)" },
+  { value: "Service", label: "Service (labour, call-outs)" },
+] as const;
+
+export type QboItemType = (typeof QBO_ITEM_TYPES)[number]["value"];
+
+const ITEM_TYPE_VALUES: readonly string[] = QBO_ITEM_TYPES.map((t) => t.value);
+
+type Definition<T> = {
+  default: T;
+  // Returns the parsed value, or null if `raw` isn't valid.
+  parse: (raw: unknown) => T | null;
+};
+
+function nonNegativeNumber(raw: unknown): number | null {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+const DEFINITIONS = {
+  // Items at or below this quantity show amber ("low") instead of green.
+  "inventory.lowStockThreshold": {
+    default: 5,
+    parse: nonNegativeNumber,
+  } as Definition<number>,
+  // Which QuickBooks item types the item sync imports.
+  "qbo.items.importTypes": {
+    default: ["Inventory", "NonInventory", "Service"] as QboItemType[],
+    parse: (raw: unknown) => {
+      if (!Array.isArray(raw)) return null;
+      const types = raw.filter(
+        (t): t is QboItemType => typeof t === "string" && ITEM_TYPE_VALUES.includes(t),
+      );
+      return Array.from(new Set(types));
+    },
+  } as Definition<QboItemType[]>,
+};
+
+export type SettingKey = keyof typeof DEFINITIONS;
+type SettingValue<K extends SettingKey> = (typeof DEFINITIONS)[K] extends Definition<infer T>
+  ? T
+  : never;
+
+export async function getSetting<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
+  const definition = DEFINITIONS[key] as Definition<SettingValue<K>>;
+  const row = await prisma.appSetting.findUnique({ where: { key } });
+  if (!row) return definition.default;
+  return definition.parse(row.value) ?? definition.default;
+}
+
+export async function setSetting<K extends SettingKey>(
+  key: K,
+  value: unknown,
+  updatedByUserId: string,
+): Promise<SettingValue<K>> {
+  const definition = DEFINITIONS[key] as Definition<SettingValue<K>>;
+  const parsed = definition.parse(value);
+  if (parsed === null) throw new Error(`Invalid value for setting ${key}`);
+  const json = parsed as unknown as object;
+  await prisma.appSetting.upsert({
+    where: { key },
+    create: { key, value: json, updatedByUserId },
+    update: { value: json, updatedByUserId },
+  });
+  return parsed;
+}
+
+// ---- Internal status records (not editable settings) ----------------------
+// Stored in the same table under a "status." prefix so they survive a
+// QuickBooks disconnect (the connection row is removed on disconnect).
+
+export type ItemSyncSummary = {
+  at: string; // ISO time
+  ok: boolean;
+  created: number;
+  updated: number;
+  deactivated: number;
+  skipped: number;
+  message?: string;
+  companyName?: string | null;
+};
+
+const ITEM_SYNC_STATUS_KEY = "status.qbo.itemSync";
+
+export async function getItemSyncSummary(): Promise<ItemSyncSummary | null> {
+  const row = await prisma.appSetting.findUnique({ where: { key: ITEM_SYNC_STATUS_KEY } });
+  return (row?.value as ItemSyncSummary | undefined) ?? null;
+}
+
+export async function saveItemSyncSummary(summary: ItemSyncSummary, userId: string | null) {
+  const value = summary as unknown as object;
+  await prisma.appSetting.upsert({
+    where: { key: ITEM_SYNC_STATUS_KEY },
+    create: { key: ITEM_SYNC_STATUS_KEY, value, updatedByUserId: userId },
+    update: { value, updatedByUserId: userId },
+  });
+}

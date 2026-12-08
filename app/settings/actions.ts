@@ -1,0 +1,110 @@
+"use server";
+
+import bcrypt from "bcryptjs";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { requireSession } from "@/lib/auth";
+import { isAdminRole } from "@/lib/roles";
+import { prisma } from "@/lib/prisma";
+import { disconnect, fetchCompanyName, getConnection } from "@/lib/qbo";
+import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
+import { DELETE_INVENTORY_PHRASE, setSetting } from "@/lib/settings";
+
+async function requireAdmin() {
+  const session = await requireSession();
+  if (!isAdminRole(session.roleName)) throw new Error("Only admins can change settings.");
+  return session;
+}
+
+// ---- QuickBooks connection --------------------------------------------------
+
+// Only forgets the connection. Inventory and every other synced record stay
+// exactly as they are.
+export async function disconnectQuickBooks() {
+  await requireAdmin();
+  await disconnect();
+  redirect("/settings/quickbooks?disconnected=1");
+}
+
+// Makes a real API call (refreshing the token if needed) to prove the
+// connection works, and refreshes the stored company name.
+export async function testQuickBooks() {
+  await requireAdmin();
+  let query = "tested=1";
+  try {
+    const name = await fetchCompanyName();
+    const connection = await getConnection();
+    if (connection && name) {
+      await prisma.qboConnection.update({ where: { id: connection.id }, data: { companyName: name } });
+    }
+  } catch (err) {
+    console.error("QuickBooks test failed:", err);
+    query = "error=test";
+  }
+  redirect(`/settings/quickbooks?${query}`);
+}
+
+// ---- QuickBooks items ---------------------------------------------------------
+
+export async function saveItemImportSettings(formData: FormData) {
+  const session = await requireAdmin();
+  const types = formData.getAll("importTypes").map(String);
+  await setSetting("qbo.items.importTypes", types, session.userId);
+  redirect("/settings/quickbooks?saved=1");
+}
+
+export async function syncItemsNow() {
+  const session = await requireAdmin();
+  const summary = await syncItemsFromQuickBooks(session.userId);
+  revalidatePath("/inventory");
+  redirect(`/settings/quickbooks?${summary.ok ? "synced=1" : "error=sync"}`);
+}
+
+// ---- Inventory -------------------------------------------------------------------
+
+export async function saveInventorySettings(formData: FormData) {
+  const session = await requireAdmin();
+  const threshold = Number(formData.get("lowStockThreshold"));
+  if (!Number.isFinite(threshold) || threshold < 0) {
+    redirect("/settings/inventory?error=threshold");
+  }
+  await setSetting("inventory.lowStockThreshold", threshold, session.userId);
+  revalidatePath("/inventory");
+  redirect("/settings/inventory?saved=1");
+}
+
+// ---- Danger zone -------------------------------------------------------------------
+
+// Deletes every inventory item, behind a typed phrase and the admin's own
+// password. Quote and job line items keep their description and price; only
+// their link to the catalog item is cleared.
+export async function deleteAllInventory(formData: FormData) {
+  const session = await requireAdmin();
+
+  if (String(formData.get("phrase") ?? "").trim() !== DELETE_INVENTORY_PHRASE) {
+    redirect("/settings/danger-zone?error=phrase");
+  }
+
+  const user = await prisma.user.findUnique({ where: { id: session.userId } });
+  const password = String(formData.get("password") ?? "");
+  const valid =
+    !!user?.passwordHash && user.active && (await bcrypt.compare(password, user.passwordHash));
+  if (!valid) redirect("/settings/danger-zone?error=password");
+
+  const deleted = await prisma.$transaction(async (tx) => {
+    await tx.quoteLineItem.updateMany({
+      where: { inventoryItemId: { not: null } },
+      data: { inventoryItemId: null },
+    });
+    await tx.jobLineItem.updateMany({
+      where: { inventoryItemId: { not: null } },
+      data: { inventoryItemId: null },
+    });
+    const result = await tx.inventoryItem.deleteMany({});
+    return result.count;
+  });
+
+  console.warn(`All inventory deleted (${deleted} items) by ${session.email}`);
+  revalidatePath("/inventory");
+  redirect(`/settings/danger-zone?deleted=${deleted}`);
+}

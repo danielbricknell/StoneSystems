@@ -490,6 +490,14 @@ model InventoryItem {
   depotId        String?        @map("depot_id") @db.Uuid
   qboItemId      String?        @map("qbo_item_id")
   qboSyncStatus  QboSyncStatus? @map("qbo_sync_status")
+  // Which QuickBooks company (realm) the item was synced from, its QuickBooks
+  // type (Inventory / NonInventory / Service) and when it was last synced.
+  qboRealmId     String?        @map("qbo_realm_id")
+  qboItemType    String?        @map("qbo_item_type")
+  qboSyncedAt    DateTime?      @map("qbo_synced_at")
+  // Inactive items stay in the database (old quotes/jobs still point at them)
+  // but are hidden from pick lists. Nothing is ever deleted by a sync.
+  active         Boolean        @default(true)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -498,6 +506,7 @@ model InventoryItem {
   jobLineItems   JobLineItem[]
   quoteLineItems QuoteLineItem[]
 
+  @@unique([qboRealmId, qboItemId])
   @@map("inventory_items")
 }
 
@@ -524,6 +533,17 @@ model Invoice {
 // ---------------------------------------------------------------------------
 // 10. Sync Infrastructure
 // ---------------------------------------------------------------------------
+
+// Admin-editable business settings (see lib/settings.ts for the keys and
+// their defaults). A missing row means "use the default".
+model AppSetting {
+  key             String   @id
+  value           Json
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("app_settings")
+}
 
 model QboSyncLog {
   id           String         @id @default(uuid()) @db.Uuid
