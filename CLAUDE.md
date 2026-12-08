@@ -39,3 +39,4 @@
 - For every PR, open the change in the local preview for Connor to review.
 - Run the full `npm run build` locally before every push. Daniel must never receive a Vercel "deployment failed" email.
 - Name branches `claude/*`: `vercel.json` tells Vercel to skip building them (they're previewed locally). `main` still builds and deploys on merge.
+- Merge one PR at a time, and wait for its production deploy to succeed (`gh api repos/danielbricknell/StoneSystems/commits/<sha>/status`) before merging the next. Two merges seconds apart start two production builds at once, and both run `prisma migrate deploy` against the live database; on 2026-12-08 the second one failed and emailed Daniel.
