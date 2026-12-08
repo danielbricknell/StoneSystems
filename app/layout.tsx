@@ -6,6 +6,7 @@ import "./globals.css";
 import { getSession } from "@/lib/auth";
 import { isAdminRole, isFieldTechRole } from "@/lib/roles";
 import { logout } from "./logout/actions";
+import SidebarNav from "@/components/SidebarNav";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -24,52 +25,43 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en" className={montserrat.variable}>
       <body>
-        <nav className="topnav">
-          <div className="topnav-primary">
-            <Link href="/" className="brand-logo">
-              {/* eslint-disable-next-line @next/next/no-img-element -- small static
-                  asset; not worth routing through the image optimizer */}
-              <img src="/logo.png" alt="Stone Systems" width={85} height={36} />
-            </Link>
-            {session && isFieldTechRole(session.roleName) && (
-              <>
-                <Link href="/jobs">Jobs</Link>
-                <Link href="/schedule">Schedule</Link>
-                <Link href="/time">Time</Link>
-              </>
-            )}
-            {session && !isFieldTechRole(session.roleName) && (
-              <>
-                <Link href="/service-requests">Requests</Link>
-                <Link href="/customers">Customers</Link>
-                <Link href="/jobs">Jobs</Link>
-                <Link href="/quotes">Quotes</Link>
-                <Link href="/invoices">Invoices</Link>
-                <Link href="/schedule">Schedule</Link>
-                <Link href="/time">Time</Link>
-                <Link href="/inventory">Inventory</Link>
-                <Link href="/depots">Depots</Link>
-                {isAdminRole(session.roleName) && <Link href="/users">Team</Link>}
-              </>
-            )}
-          </div>
-          {session && (
-            <div className="topnav-actions">
-              <form action="/search" method="get" className="topnav-search">
-                <input type="search" name="q" placeholder="Search…" aria-label="Search" />
-              </form>
-              <span className="meta">
-                {session.fullName} ({session.roleName})
-              </span>
-              <form action={logout}>
-                <button type="submit" className="btn-danger">
-                  Log Out
-                </button>
-              </form>
+        {session ? (
+          <div className="app-shell">
+            <SidebarNav
+              isFieldTech={isFieldTechRole(session.roleName)}
+              isAdmin={isAdminRole(session.roleName)}
+            />
+            <div className="app-main">
+              <header className="topbar">
+                <form action="/search" method="get" className="topbar-search">
+                  <input type="search" name="q" placeholder="Search…" aria-label="Search" />
+                </form>
+                <div className="topbar-actions">
+                  <span className="meta">
+                    {session.fullName} ({session.roleName})
+                  </span>
+                  <form action={logout}>
+                    <button type="submit" className="btn-danger">
+                      Log Out
+                    </button>
+                  </form>
+                </div>
+              </header>
+              <div className="app-content">{children}</div>
             </div>
-          )}
-        </nav>
-        {children}
+          </div>
+        ) : (
+          <>
+            <nav className="topnav">
+              <Link href="/" className="brand-logo">
+                {/* eslint-disable-next-line @next/next/no-img-element -- small static
+                    asset; not worth routing through the image optimizer */}
+                <img src="/logo.png" alt="Stone Systems" width={85} height={36} />
+              </Link>
+            </nav>
+            {children}
+          </>
+        )}
       </body>
     </html>
   );
