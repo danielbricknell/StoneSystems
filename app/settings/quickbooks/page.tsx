@@ -52,6 +52,10 @@ export default async function QuickBooksSettingsPage({
 
   return (
     <>
+      <div className="page-header">
+        <h1>QuickBooks Online Integration</h1>
+      </div>
+
       {message && (
         <p className={`notice notice-${message.tone}`} role="status">
           {message.text}

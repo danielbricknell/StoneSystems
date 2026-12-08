@@ -66,11 +66,11 @@ export async function saveInventorySettings(formData: FormData) {
   const session = await requireAdmin();
   const threshold = Number(formData.get("lowStockThreshold"));
   if (!Number.isFinite(threshold) || threshold < 0) {
-    redirect("/settings/inventory?error=threshold");
+    redirect("/settings/products-services?error=threshold");
   }
   await setSetting("inventory.lowStockThreshold", threshold, session.userId);
   revalidatePath("/inventory");
-  redirect("/settings/inventory?saved=1");
+  redirect("/settings/products-services?saved=1");
 }
 
 // ---- Danger zone -------------------------------------------------------------------
@@ -107,4 +107,16 @@ export async function deleteAllInventory(formData: FormData) {
   console.warn(`All inventory deleted (${deleted} items) by ${session.email}`);
   revalidatePath("/inventory");
   redirect(`/settings/danger-zone?deleted=${deleted}`);
+}
+
+// ---- Company -------------------------------------------------------------------
+
+export async function saveCompanySettings(formData: FormData) {
+  const session = await requireAdmin();
+  const fields = ["name", "phone", "email", "website", "street1", "street2", "city", "state", "zip"];
+  const details = Object.fromEntries(fields.map((f) => [f, String(formData.get(f) ?? "")]));
+  if (!details.name.trim()) redirect("/settings/company?error=name");
+  await setSetting("company.details", details, session.userId);
+  revalidatePath("/", "layout");
+  redirect("/settings/company?saved=1");
 }

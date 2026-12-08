@@ -20,6 +20,10 @@ export default async function DangerZonePage({
 
   return (
     <>
+      <div className="page-header">
+        <h1>Danger Zone</h1>
+      </div>
+
       {searchParams.deleted !== undefined && (
         <p className="notice notice-success" role="status">
           Deleted {searchParams.deleted} inventory item(s).

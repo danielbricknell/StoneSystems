@@ -8,6 +8,14 @@
 
 **Why:** pushes to `main` deploy straight to production (https://stone-systems.vercel.app).
 
+## Follow Jobber (non-negotiable)
+
+- This app replaces Jobber for Stone Systems. Wherever possible, copy how Jobber works: where things live, what buttons and menus do, what pages are called, and how flows behave (e.g. Settings and Manage Team sit behind the gear icon in the top-right corner, not in the sidebar).
+- Before building or changing a feature, look at how Jobber does it (Connor's Jobber account at https://secure.getjobber.com, in the browser pane) and match it. Only differ where Stone Systems' needs (e.g. QuickBooks as the source of stock levels) or the other rules here require it, and say so in the PR.
+- Don't copy Jobber's branding (logo, name, colours); match its behaviour and layout.
+
+**Why:** the team already knows Jobber, so matching it makes the switch painless.
+
 ## Database changes
 
 - `npm run build` runs `prisma migrate deploy`, so a Vercel build can apply migrations. Before pushing a branch that contains a migration, flag it to Connor: a preview build could change the live database if Preview shares it.
@@ -31,3 +39,4 @@
 - For every PR, open the change in the local preview for Connor to review.
 - Run the full `npm run build` locally before every push. Daniel must never receive a Vercel "deployment failed" email.
 - Name branches `claude/*`: `vercel.json` tells Vercel to skip building them (they're previewed locally). `main` still builds and deploys on merge.
+- Merge one PR at a time, and wait for its production deploy to succeed (`gh api repos/danielbricknell/StoneSystems/commits/<sha>/status`) before merging the next. Two merges seconds apart start two production builds at once, and both run `prisma migrate deploy` against the live database; on 2026-12-08 the second one failed and emailed Daniel.

@@ -11,9 +11,9 @@ export default async function UsersPage() {
   });
 
   return (
-    <main>
+    <div>
       <div className="page-header">
-        <h1>Team</h1>
+        <h1>Manage Team</h1>
         <Link href="/users/new" className="btn">
           + New Team Member
         </Link>
@@ -51,6 +51,6 @@ export default async function UsersPage() {
           </tbody>
         </table>
       )}
-    </main>
+    </div>
   );
 }

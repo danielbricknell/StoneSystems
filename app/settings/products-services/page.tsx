@@ -1,7 +1,8 @@
+import Link from "next/link";
 import { getSetting } from "@/lib/settings";
 import { saveInventorySettings } from "../actions";
 
-export default async function InventorySettingsPage({
+export default async function ProductsServicesSettingsPage({
   searchParams,
 }: {
   searchParams: Record<string, string | undefined>;
@@ -10,9 +11,13 @@ export default async function InventorySettingsPage({
 
   return (
     <>
+      <div className="page-header">
+        <h1>Products &amp; Services</h1>
+      </div>
+
       {searchParams.saved && (
         <p className="notice notice-success" role="status">
-          Inventory settings saved.
+          Products &amp; Services settings saved.
         </p>
       )}
       {searchParams.error === "threshold" && (
@@ -24,7 +29,8 @@ export default async function InventorySettingsPage({
       <div className="card">
         <p className="section-title">Stock levels</p>
         <p className="meta">
-          Stock counts come from QuickBooks and are shown on the Inventory page and when adding
+          Your products and services are listed on the{" "}
+          <Link href="/inventory">Inventory</Link> page. Stock counts come from QuickBooks and are shown on the Inventory page and when adding
           items to a quote or job: <span className="stock stock-ok">green</span> in stock,{" "}
           <span className="stock stock-low">amber</span> at or below the low-stock level,{" "}
           <span className="stock stock-out">red</span> out of stock.

@@ -9,7 +9,7 @@ export default async function NewUserPage() {
   ]);
 
   return (
-    <main>
+    <div>
       <div className="page-header">
         <h1>New Team Member</h1>
         <Link href="/users">Cancel</Link>
@@ -58,6 +58,6 @@ export default async function NewUserPage() {
           </button>
         </div>
       </form>
-    </main>
+    </div>
   );
 }
