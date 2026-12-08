@@ -5,8 +5,9 @@ import Link from "next/link";
 import "./globals.css";
 import { getSession } from "@/lib/auth";
 import { isAdminRole, isFieldTechRole } from "@/lib/roles";
-import { logout } from "./logout/actions";
 import SidebarNav from "@/components/SidebarNav";
+import { SettingsMenu } from "@/components/SettingsMenu";
+import { getSetting } from "@/lib/settings";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -14,10 +15,19 @@ const montserrat = Montserrat({
   variable: "--font-montserrat",
 });
 
-export const metadata: Metadata = {
-  title: "Stone Systems — Field Service",
-  description: "Customer, job, scheduling, and QBO sync management.",
-};
+// The company name comes from Settings → Company Settings.
+export async function generateMetadata(): Promise<Metadata> {
+  let name = "Stone Systems";
+  try {
+    name = (await getSetting("company.details")).name;
+  } catch {
+    // Database unavailable: fall back to the default name.
+  }
+  return {
+    title: `${name} — Field Service`,
+    description: "Customer, job, scheduling, and QBO sync management.",
+  };
+}
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
@@ -27,24 +37,19 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body>
         {session ? (
           <div className="app-shell">
-            <SidebarNav
-              isFieldTech={isFieldTechRole(session.roleName)}
-              isAdmin={isAdminRole(session.roleName)}
-            />
+            <SidebarNav isFieldTech={isFieldTechRole(session.roleName)} />
             <div className="app-main">
               <header className="topbar">
                 <form action="/search" method="get" className="topbar-search">
                   <input type="search" name="q" placeholder="Search…" aria-label="Search" />
                 </form>
                 <div className="topbar-actions">
-                  <span className="meta">
-                    {session.fullName} ({session.roleName})
-                  </span>
-                  <form action={logout}>
-                    <button type="submit" className="btn-danger">
-                      Log Out
-                    </button>
-                  </form>
+                  <SettingsMenu
+                    fullName={session.fullName}
+                    email={session.email}
+                    roleName={session.roleName}
+                    isAdmin={isAdminRole(session.roleName)}
+                  />
                 </div>
               </header>
               <div className="app-content">{children}</div>

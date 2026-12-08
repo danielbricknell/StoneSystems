@@ -71,21 +71,10 @@ const ICONS = {
     </>,
   ),
   depots: svg(<path d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10" />),
-  settings: svg(
-    <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
-    </>,
-  ),
-  team: svg(
-    <>
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 21c1-4 4.2-6 8-6s7 2 8 6" />
-    </>,
-  ),
 };
 
-function groupsFor(isFieldTech: boolean, isAdmin: boolean): NavItem[][] {
+// Team and Settings live in the gear menu (top right), as in Jobber.
+function groupsFor(isFieldTech: boolean): NavItem[][] {
   if (isFieldTech) {
     return [
       [
@@ -114,12 +103,6 @@ function groupsFor(isFieldTech: boolean, isAdmin: boolean): NavItem[][] {
       { href: "/inventory", label: "Inventory", icon: ICONS.inventory },
       { href: "/time", label: "Timesheets", icon: ICONS.time },
       { href: "/depots", label: "Depots", icon: ICONS.depots },
-      ...(isAdmin
-        ? [
-            { href: "/users", label: "Team", icon: ICONS.team },
-            { href: "/settings", label: "Settings", icon: ICONS.settings },
-          ]
-        : []),
     ],
   ];
 }
@@ -129,13 +112,7 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export default function SidebarNav({
-  isFieldTech,
-  isAdmin,
-}: {
-  isFieldTech: boolean;
-  isAdmin: boolean;
-}) {
+export default function SidebarNav({ isFieldTech }: { isFieldTech: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -203,7 +180,7 @@ export default function SidebarNav({
         </button>
       </div>
       <nav id="sidebar-nav" className="sidebar-nav" aria-label="Main">
-        {groupsFor(isFieldTech, isAdmin).map((group, i) => (
+        {groupsFor(isFieldTech).map((group, i) => (
           <ul key={i} className="sidebar-group">
             {group.map((item) => {
               const active = isActive(pathname, item.href);

@@ -33,7 +33,56 @@ function nonNegativeNumber(raw: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+export type CompanyDetails = {
+  name: string;
+  phone: string;
+  email: string;
+  website: string;
+  street1: string;
+  street2: string;
+  city: string;
+  state: string;
+  zip: string;
+};
+
+const COMPANY_FIELDS: (keyof CompanyDetails)[] = [
+  "name",
+  "phone",
+  "email",
+  "website",
+  "street1",
+  "street2",
+  "city",
+  "state",
+  "zip",
+];
+
 const DEFINITIONS = {
+  // Company details (Settings → Company Settings), used on customer-facing
+  // documents and the browser title.
+  "company.details": {
+    default: {
+      name: "Stone Systems",
+      phone: "",
+      email: "",
+      website: "",
+      street1: "",
+      street2: "",
+      city: "",
+      state: "",
+      zip: "",
+    } as CompanyDetails,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const details = {} as CompanyDetails;
+      for (const field of COMPANY_FIELDS) {
+        const value = input[field];
+        details[field] = typeof value === "string" ? value.trim().slice(0, 200) : "";
+      }
+      return details.name ? details : null;
+    },
+  } as Definition<CompanyDetails>,
   // Items at or below this quantity show amber ("low") instead of green.
   "inventory.lowStockThreshold": {
     default: 5,
