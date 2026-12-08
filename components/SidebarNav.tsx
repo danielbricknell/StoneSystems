@@ -71,10 +71,10 @@ const ICONS = {
     </>,
   ),
   depots: svg(<path d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10" />),
-  quickbooks: svg(
+  settings: svg(
     <>
-      <path d="M20 8a8 8 0 00-14.3-3M4 16a8 8 0 0014.3 3" />
-      <path d="M20 3v5h-5M4 21v-5h5" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
     </>,
   ),
   team: svg(
@@ -117,7 +117,7 @@ function groupsFor(isFieldTech: boolean, isAdmin: boolean): NavItem[][] {
       ...(isAdmin
         ? [
             { href: "/users", label: "Team", icon: ICONS.team },
-            { href: "/quickbooks", label: "QuickBooks", icon: ICONS.quickbooks },
+            { href: "/settings", label: "Settings", icon: ICONS.settings },
           ]
         : []),
     ],

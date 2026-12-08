@@ -5,6 +5,7 @@ import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { addQuoteLineItem, convertQuoteToJob, updateQuoteStatus } from "../actions";
 import { LineItemForm } from "@/components/LineItemForm";
+import { getSetting } from "@/lib/settings";
 
 const EDITABLE_STATUSES = ["draft", "sent", "accepted", "declined", "expired"] as const;
 
@@ -25,7 +26,7 @@ export default async function QuoteDetailPage({
         job: true,
       },
     }),
-    prisma.inventoryItem.findMany({ orderBy: { name: "asc" } }),
+    prisma.inventoryItem.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
   ]);
 
   if (!quote) notFound();
@@ -37,7 +38,9 @@ export default async function QuoteDetailPage({
     id: item.id,
     name: item.name,
     unitPrice: item.unitPrice ? item.unitPrice.toNumber() : null,
+    quantityOnHand: item.quantityOnHand ? item.quantityOnHand.toNumber() : null,
   }));
+  const lowStockThreshold = await getSetting("inventory.lowStockThreshold");
 
   const canConvert = quote.status === "accepted" && !quote.jobId && !!quote.propertyId;
   const missingPropertyForConvert =
@@ -140,6 +143,7 @@ export default async function QuoteDetailPage({
           key={quote.lineItems.length}
           action={addLineItemForQuote}
           inventoryItems={inventoryOptions}
+          lowStockThreshold={lowStockThreshold}
         />
       </div>
     </main>

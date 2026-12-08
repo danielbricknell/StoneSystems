@@ -7,7 +7,7 @@ import { QBO_STATE_COOKIE, completeConnection } from "@/lib/qbo";
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const back = (query: string) => {
-    const response = NextResponse.redirect(new URL(`/quickbooks?${query}`, request.url));
+    const response = NextResponse.redirect(new URL(`/settings/quickbooks?${query}`, request.url));
     response.cookies.delete({ name: QBO_STATE_COOKIE, path: "/api/qbo" });
     return response;
   };

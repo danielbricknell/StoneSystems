@@ -1,19 +1,28 @@
 "use client";
 
 import { useState } from "react";
+import { StockBadge } from "./StockBadge";
 
-type InventoryItem = { id: string; name: string; unitPrice: number | null };
+type InventoryItem = {
+  id: string;
+  name: string;
+  unitPrice: number | null;
+  quantityOnHand: number | null;
+};
 
 export function LineItemForm({
   action,
   inventoryItems,
+  lowStockThreshold,
 }: {
   action: (formData: FormData) => void;
   inventoryItems: InventoryItem[];
+  lowStockThreshold: number;
 }) {
   const [inventoryItemId, setInventoryItemId] = useState("");
   const [description, setDescription] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
+  const selectedItem = inventoryItems.find((i) => i.id === inventoryItemId);
 
   function handleInventorySelect(id: string) {
     setInventoryItemId(id);
@@ -39,9 +48,19 @@ export function LineItemForm({
             {inventoryItems.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
+                {item.quantityOnHand !== null ? ` (${item.quantityOnHand} in stock)` : ""}
               </option>
             ))}
           </select>
+          {selectedItem && selectedItem.quantityOnHand !== null && (
+            <span className="stock-hint">
+              <StockBadge
+                quantity={selectedItem.quantityOnHand}
+                lowStockThreshold={lowStockThreshold}
+                suffix=" in stock"
+              />
+            </span>
+          )}
         </div>
       )}
       <div className="field">
