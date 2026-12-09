@@ -50,6 +50,7 @@ export async function saveItemImportSettings(formData: FormData) {
   const session = await requireAdmin();
   const types = formData.getAll("importTypes").map(String);
   await setSetting("qbo.items.importTypes", types, session.userId);
+  await setSetting("qbo.items.pushEdits", formData.get("pushEdits") === "on", session.userId);
   redirect("/settings/quickbooks?saved=1");
 }
 

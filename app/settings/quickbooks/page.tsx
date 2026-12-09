@@ -16,7 +16,7 @@ const MESSAGES: Record<string, { text: string; tone: "success" | "danger" }> = {
     text: "QuickBooks disconnected. Your inventory and other synced data were kept.",
     tone: "success",
   },
-  saved: { text: "Item import settings saved.", tone: "success" },
+  saved: { text: "Item settings saved.", tone: "success" },
   synced: { text: "Items synced from QuickBooks.", tone: "success" },
   sync: { text: "The item sync didn't finish — see the details below.", tone: "danger" },
   denied: { text: "Connection cancelled on the QuickBooks screen.", tone: "danger" },
@@ -26,6 +26,10 @@ const MESSAGES: Record<string, { text: string; tone: "success" | "danger" }> = {
   test: { text: "QuickBooks didn't answer. Try again, or disconnect and reconnect.", tone: "danger" },
   not_configured: { text: "QuickBooks isn't set up on this server yet.", tone: "danger" },
 };
+
+// The daily keep-alive stops the connection lapsing from disuse, but Intuit
+// also caps a connection's total life (5 years); warn a month before.
+const RECONNECT_WARNING_MS = 30 * 24 * 60 * 60 * 1000;
 
 function formatDate(date: Date | string) {
   return new Date(date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
@@ -37,9 +41,10 @@ export default async function QuickBooksSettingsPage({
   searchParams: Record<string, string | undefined>;
 }) {
   const config = qboConfig();
-  const [connection, importTypes, lastSync, syncedCount] = await Promise.all([
+  const [connection, importTypes, pushEdits, lastSync, syncedCount] = await Promise.all([
     getConnection(),
     getSetting("qbo.items.importTypes"),
+    getSetting("qbo.items.pushEdits"),
     getItemSyncSummary(),
     prisma.inventoryItem.count({ where: { qboItemId: { not: null } } }),
   ]);
@@ -88,8 +93,16 @@ export default async function QuickBooksSettingsPage({
             </p>
             <p className="meta">
               Company ID {connection.realmId} · connected {formatDate(connection.createdAt)} ·
-              sign-in valid until {formatDate(connection.refreshTokenExpiresAt)}
+              stays connected automatically (refreshed daily, last{" "}
+              {formatDate(connection.updatedAt)})
             </p>
+            {connection.refreshTokenExpiresAt.getTime() - Date.now() < RECONNECT_WARNING_MS && (
+              <p className="notice notice-danger" role="status">
+                Intuit needs someone to sign in to QuickBooks again by{" "}
+                {formatDate(connection.refreshTokenExpiresAt)} to keep the connection.{" "}
+                <a href="/api/qbo/connect">Reconnect now</a>
+              </p>
+            )}
             <div className="button-row">
               <form action={testQuickBooks}>
                 <button type="submit" className="btn">
@@ -128,7 +141,7 @@ export default async function QuickBooksSettingsPage({
         <p className="section-title">Products &amp; services</p>
         <p className="meta">
           Imports QuickBooks items into <Link href="/inventory">Inventory</Link> with their
-          prices and stock on hand. A sync never deletes anything: items removed or made inactive
+          prices, descriptions and stock on hand. A sync never deletes anything: items removed or made inactive
           in QuickBooks are hidden here, not deleted. Items added by hand aren&apos;t touched.
         </p>
 
@@ -149,9 +162,20 @@ export default async function QuickBooksSettingsPage({
               ))}
             </div>
           </div>
+          <div className="field">
+            <label className="field-inline">
+              <input type="checkbox" name="pushEdits" defaultChecked={pushEdits} />
+              Send item edits back to QuickBooks
+            </label>
+            <p className="meta">
+              When an item from QuickBooks is changed here (name, SKU, description, cost or
+              price), update it in QuickBooks too. Turn off to keep edits in this app only; the
+              next sync would then put QuickBooks&apos; values back.
+            </p>
+          </div>
           <div>
             <button type="submit" className="btn btn-secondary">
-              Save item types
+              Save item settings
             </button>
           </div>
         </form>
