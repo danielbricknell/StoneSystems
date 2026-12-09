@@ -13,6 +13,7 @@
 - This app replaces Jobber for Stone Systems. Wherever possible, copy how Jobber works: where things live, what buttons and menus do, what pages are called, and how flows behave (e.g. Settings and Manage Team sit behind the gear icon in the top-right corner, not in the sidebar).
 - Before building or changing a feature, look at how Jobber does it (Connor's Jobber account at https://secure.getjobber.com, in the browser pane) and match it. Only differ where Stone Systems' needs (e.g. QuickBooks as the source of stock levels) or the other rules here require it, and say so in the PR.
 - Don't copy Jobber's branding (logo, name, colours); match its behaviour and layout.
+- Every button (including links styled as buttons, menu items and row actions) must look and feel like Jobber's: on hover the button is highlighted (background or colour change), and its text is never underlined.
 
 **Why:** the team already knows Jobber, so matching it makes the switch painless.
 
