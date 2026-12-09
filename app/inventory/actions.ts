@@ -129,7 +129,7 @@ export async function setInventoryItemActive(id: string, active: boolean) {
 // refuses, nothing is saved here, so the two never disagree. The type of a
 // QuickBooks item is QuickBooks' to change.
 export async function updateInventoryItem(id: string, formData: FormData) {
-  await requireSession();
+  const session = await requireSession();
 
   const item = await prisma.inventoryItem.findUnique({ where: { id } });
   if (!item) redirect("/inventory");
@@ -162,7 +162,7 @@ export async function updateInventoryItem(id: string, formData: FormData) {
       const qty = await pushItemEditsToQuickBooks(
         { qboItemId: item.qboItemId, qboRealmId: item.qboRealmId },
         edits,
-        tracksStock ? { from, to: enteredQty ?? 0 } : undefined,
+        tracksStock ? { from, to: enteredQty ?? 0, changedBy: session.fullName } : undefined,
       );
       quantityOnHand = qty;
       pushed = true;
