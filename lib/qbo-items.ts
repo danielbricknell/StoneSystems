@@ -271,7 +271,9 @@ export async function pushItemEditsToQuickBooks(
       SyncToken: current.SyncToken,
       Name: edits.name,
       Sku: edits.sku ?? "",
-      Description: edits.description ?? "",
+      // QuickBooks ignores an empty Description (it keeps the old one) but
+      // clears it when sent a single space. An empty Sku does clear.
+      Description: edits.description ?? " ",
       ...(edits.unitPrice !== null ? { UnitPrice: edits.unitPrice } : {}),
       ...(edits.unitCost !== null ? { PurchaseCost: edits.unitCost } : {}),
     },
