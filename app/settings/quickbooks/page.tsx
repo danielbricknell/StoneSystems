@@ -9,6 +9,7 @@ import {
   syncItemsNow,
   testQuickBooks,
 } from "../actions";
+import { formatDateTime } from "@/lib/time";
 
 const MESSAGES: Record<string, { text: string; tone: "success" | "danger" }> = {
   connected: { text: "QuickBooks connected.", tone: "success" },
@@ -32,9 +33,6 @@ const MESSAGES: Record<string, { text: string; tone: "success" | "danger" }> = {
 // also caps a connection's total life (5 years); warn a month before.
 const RECONNECT_WARNING_MS = 30 * 24 * 60 * 60 * 1000;
 
-function formatDate(date: Date | string) {
-  return new Date(date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-}
 
 export default async function QuickBooksSettingsPage({
   searchParams,
@@ -109,14 +107,14 @@ export default async function QuickBooksSettingsPage({
               )}
             </p>
             <p className="meta">
-              Company ID {connection.realmId} · connected {formatDate(connection.createdAt)} ·
+              Company ID {connection.realmId} · connected {formatDateTime(connection.createdAt)} ·
               stays connected automatically (refreshed daily, last{" "}
-              {formatDate(connection.updatedAt)})
+              {formatDateTime(connection.updatedAt)})
             </p>
             {connection.refreshTokenExpiresAt.getTime() - Date.now() < RECONNECT_WARNING_MS && (
               <p className="notice notice-danger" role="status">
                 Intuit needs someone to sign in to QuickBooks again by{" "}
-                {formatDate(connection.refreshTokenExpiresAt)} to keep the connection.{" "}
+                {formatDateTime(connection.refreshTokenExpiresAt)} to keep the connection.{" "}
                 <a href="/api/qbo/connect">Reconnect now</a>
               </p>
             )}
@@ -234,7 +232,7 @@ export default async function QuickBooksSettingsPage({
             {lastSync && (
               <>
                 {" "}
-                Last sync {formatDate(lastSync.at)}
+                Last sync {formatDateTime(lastSync.at)}
                 {lastSync.companyName ? ` from ${lastSync.companyName}` : ""}:{" "}
                 {lastSync.ok || lastSync.created + lastSync.updated > 0 ? (
                   <>

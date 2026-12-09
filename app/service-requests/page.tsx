@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
+import { formatDateTime } from "@/lib/time";
 
 export default async function ServiceRequestsPage() {
   const requests = await prisma.serviceRequest.findMany({
@@ -36,7 +37,7 @@ export default async function ServiceRequestsPage() {
               <tr key={request.id}>
                 <td>
                   <Link href={`/service-requests/${request.id}`}>
-                    {request.receivedAt.toLocaleString()}
+                    {formatDateTime(request.receivedAt)}
                   </Link>
                 </td>
                 <td>{formatEnum(request.source)}</td>

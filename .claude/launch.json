@@ -4,8 +4,14 @@
     {
       "name": "field-service-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
-      "port": 3000
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "TZ": "UTC"
+      }
     }
   ]
 }

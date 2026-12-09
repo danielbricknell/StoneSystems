@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { approveTimeEntry, rejectTimeEntry } from "./actions";
+import { formatDateTime } from "@/lib/time";
 
 function formatMinutes(clockIn: Date, clockOut: Date | null, breakMinutes: number | null) {
   if (!clockOut) return "—";
@@ -63,8 +64,8 @@ export default async function TimePage() {
                   <td>
                     <Link href={`/jobs/${entry.jobId}`}>{entry.job.title}</Link>
                   </td>
-                  <td>{entry.clockIn.toLocaleString()}</td>
-                  <td>{entry.clockOut ? entry.clockOut.toLocaleString() : "In progress"}</td>
+                  <td>{formatDateTime(entry.clockIn)}</td>
+                  <td>{entry.clockOut ? formatDateTime(entry.clockOut) : "In progress"}</td>
                   <td>{formatMinutes(entry.clockIn, entry.clockOut, entry.breakMinutes)}</td>
                   <td>{entry.billable ? "Yes" : "No"}</td>
                   <td>
@@ -107,8 +108,8 @@ export default async function TimePage() {
                     <td>
                       <Link href={`/jobs/${entry.jobId}`}>{entry.job.title}</Link>
                     </td>
-                    <td>{entry.clockIn.toLocaleString()}</td>
-                    <td>{entry.clockOut ? entry.clockOut.toLocaleString() : "—"}</td>
+                    <td>{formatDateTime(entry.clockIn)}</td>
+                    <td>{entry.clockOut ? formatDateTime(entry.clockOut) : "—"}</td>
                     <td>{formatMinutes(entry.clockIn, entry.clockOut, entry.breakMinutes)}</td>
                     <td>{entry.billable ? "Yes" : "No"}</td>
                     <td>
