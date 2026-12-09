@@ -50,6 +50,74 @@ function decimalOrNull(value: number | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+// The local copy of a QuickBooks item's fields.
+function localFields(item: QboItem, now: Date) {
+  return {
+    name: item.Name,
+    sku: item.Sku || null,
+    description: item.Description || null,
+    unitPrice: decimalOrNull(item.UnitPrice),
+    unitCost: decimalOrNull(item.PurchaseCost),
+    // Only Inventory items have a stock count in QuickBooks.
+    quantityOnHand: item.Type === "Inventory" ? decimalOrNull(item.QtyOnHand) : null,
+    qboItemType: item.Type,
+    active: item.Active !== false,
+    qboSyncStatus: "synced" as const,
+    qboSyncedAt: now,
+  };
+}
+
+// Brings single items up to date from QuickBooks, e.g. when QuickBooks says
+// they changed (webhook). New items of an imported type are added; an item
+// QuickBooks reports deleted is hidden, never deleted. Returns how many
+// items were saved.
+export async function refreshItemsFromQuickBooks(qboItemIds: string[]): Promise<number> {
+  const connection = await getConnection();
+  if (!connection) return 0;
+  const realmId = connection.realmId;
+  const types = await getSetting("qbo.items.importTypes");
+  let saved = 0;
+
+  for (const qboItemId of Array.from(new Set(qboItemIds))) {
+    const key = { qboRealmId_qboItemId: { qboRealmId: realmId, qboItemId } };
+    const existing = await prisma.inventoryItem.findUnique({ where: key, select: { id: true } });
+    const data = await qboFetch<{ Item?: QboItem }>(`/item/${encodeURIComponent(qboItemId)}`).catch(
+      (err) => {
+        // A deleted item can no longer be read; hide the local copy.
+        console.error(`Reading QuickBooks item ${qboItemId} failed:`, err);
+        return null;
+      },
+    );
+    const item = data?.Item;
+    const now = new Date();
+    if (!item) {
+      if (existing) {
+        await prisma.inventoryItem.update({
+          where: { id: existing.id },
+          data: { active: false, qboSyncedAt: now },
+        });
+        saved++;
+      }
+      continue;
+    }
+    const fields = localFields(item, now);
+    if (existing) {
+      // A type no longer imported is hidden, like in a full sync.
+      await prisma.inventoryItem.update({
+        where: { id: existing.id },
+        data: (types as readonly string[]).includes(item.Type) ? fields : { active: false, qboSyncedAt: now },
+      });
+      saved++;
+    } else if ((types as readonly string[]).includes(item.Type)) {
+      await prisma.inventoryItem.create({
+        data: { ...fields, qboRealmId: realmId, qboItemId: item.Id },
+      });
+      saved++;
+    }
+  }
+  return saved;
+}
+
 export async function syncItemsFromQuickBooks(userId: string | null): Promise<ItemSyncSummary> {
   const summary: ItemSyncSummary = {
     at: new Date().toISOString(),
@@ -87,19 +155,7 @@ export async function syncItemsFromQuickBooks(userId: string | null): Promise<It
 
     for (const item of remote) {
       seen.add(item.Id);
-      const data = {
-        name: item.Name,
-        sku: item.Sku || null,
-        description: item.Description || null,
-        unitPrice: decimalOrNull(item.UnitPrice),
-        unitCost: decimalOrNull(item.PurchaseCost),
-        // Only Inventory items have a stock count in QuickBooks.
-        quantityOnHand: item.Type === "Inventory" ? decimalOrNull(item.QtyOnHand) : null,
-        qboItemType: item.Type,
-        active: item.Active !== false,
-        qboSyncStatus: "synced" as const,
-        qboSyncedAt: now,
-      };
+      const data = localFields(item, now);
       try {
         const existing = await prisma.inventoryItem.findUnique({
           where: { qboRealmId_qboItemId: { qboRealmId: realmId, qboItemId: item.Id } },
@@ -184,7 +240,7 @@ async function fetchItem(qboItemId: string): Promise<QboItemFull> {
 // A stock change made in the app, as the quantity before and after the edit.
 // It's sent to QuickBooks as the difference, so stock QuickBooks moved in the
 // meantime (e.g. an invoice it recorded since the last sync) isn't lost.
-export type StockChange = { from: number; to: number };
+export type StockChange = { from: number; to: number; changedBy: string };
 
 // Sends an edited item's fields to QuickBooks (a sparse update, so fields the
 // app doesn't manage, like accounts, are left alone). Throws with a readable
@@ -230,7 +286,8 @@ export async function pushItemEditsToQuickBooks(
     body: {
       TxnDate: new Date().toISOString().slice(0, 10),
       AdjustAccountRef: { value: await adjustmentAccountFor(current) },
-      PrivateNote: "Stock changed in Stone Systems",
+      // Shown as the adjustment's memo in QuickBooks.
+      PrivateNote: `Stock changed in Stone Systems by ${stock!.changedBy}: ${qboQty} → ${newQty}`,
       Line: [
         {
           DetailType: "ItemAdjustmentLineDetail",

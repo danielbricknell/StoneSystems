@@ -11,6 +11,8 @@ const PUBLIC_PATHS = [
   "/login",
   "/api/health",
   "/api/cron",
+  // QuickBooks calls this; requests are checked with Intuit's signature.
+  "/api/qbo/webhook",
   "/request-service",
   "/logo.png",
   "/icon.png",
