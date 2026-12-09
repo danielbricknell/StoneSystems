@@ -1,50 +1,23 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import {
+  addCalendarDays,
+  addCalendarMonths,
+  businessDateString,
+  calendarDayOfMonth,
+  daysInCalendarMonth,
+  formatCalendarDate,
+  isDateString,
+  startOfBusinessDay,
+  startOfCalendarMonth,
+  startOfCalendarWeek,
+} from "@/lib/time";
 
 const SYSTEM_USER_EMAIL = "system@internal.local";
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function startOfWeek(date: Date): Date {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  const day = d.getDay();
-  const diff = (day === 0 ? -6 : 1) - day; // Monday as the first day
-  d.setDate(d.getDate() + diff);
-  return d;
-}
-
-function startOfMonth(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), 1);
-}
-
-function daysInMonth(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-}
-
-function addDays(date: Date, days: number): Date {
-  return new Date(date.getTime() + days * DAY_MS);
-}
-
-function addMonths(date: Date, months: number): Date {
-  return new Date(date.getFullYear(), date.getMonth() + months, 1);
-}
-
-// Parses a "YYYY-MM-DD" param as a local calendar date, and formats one the
-// same way — avoids the UTC round-trip shifting the date by a day depending
-// on the server's timezone offset.
-function parseDateParam(value: string | undefined): Date {
-  if (value) {
-    const [year, month, day] = value.split("-").map(Number);
-    if (year && month && day) return new Date(year, month - 1, day);
-  }
-  return new Date();
-}
-
-function toDateParam(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+// Days are Eastern calendar dates ("YYYY-MM-DD"); each runs from Eastern
+// midnight to the next Eastern midnight, whatever the server's time zone.
+function parseDateParam(value: string | undefined): string {
+  return isDateString(value) ? value : businessDateString();
 }
 
 export default async function SchedulePage({
@@ -55,12 +28,13 @@ export default async function SchedulePage({
   const view = searchParams.view === "month" ? "month" : "week";
   const refDate = parseDateParam(searchParams.week);
 
-  const rangeStart = view === "month" ? startOfMonth(refDate) : startOfWeek(refDate);
-  const days =
-    view === "month"
-      ? Array.from({ length: daysInMonth(rangeStart) }, (_, i) => addDays(rangeStart, i))
-      : Array.from({ length: 7 }, (_, i) => addDays(rangeStart, i));
-  const rangeEnd = addDays(rangeStart, days.length);
+  const firstDay = view === "month" ? startOfCalendarMonth(refDate) : startOfCalendarWeek(refDate);
+  const days = Array.from(
+    { length: view === "month" ? daysInCalendarMonth(firstDay) : 7 },
+    (_, i) => addCalendarDays(firstDay, i),
+  );
+  const rangeStart = startOfBusinessDay(firstDay);
+  const rangeEnd = startOfBusinessDay(addCalendarDays(firstDay, days.length));
 
   const selectedDepotId = searchParams.depot ?? "";
 
@@ -98,14 +72,14 @@ export default async function SchedulePage({
 
   const prevHref =
     view === "month"
-      ? `/schedule?depot=${selectedDepotId}&view=month&week=${toDateParam(addMonths(rangeStart, -1))}`
-      : `/schedule?depot=${selectedDepotId}&view=week&week=${toDateParam(addDays(rangeStart, -7))}`;
+      ? `/schedule?depot=${selectedDepotId}&view=month&week=${addCalendarMonths(firstDay, -1)}`
+      : `/schedule?depot=${selectedDepotId}&view=week&week=${addCalendarDays(firstDay, -7)}`;
   const nextHref =
     view === "month"
-      ? `/schedule?depot=${selectedDepotId}&view=month&week=${toDateParam(addMonths(rangeStart, 1))}`
-      : `/schedule?depot=${selectedDepotId}&view=week&week=${toDateParam(addDays(rangeStart, 7))}`;
-  const weekViewHref = `/schedule?depot=${selectedDepotId}&view=week&week=${toDateParam(rangeStart)}`;
-  const monthViewHref = `/schedule?depot=${selectedDepotId}&view=month&week=${toDateParam(rangeStart)}`;
+      ? `/schedule?depot=${selectedDepotId}&view=month&week=${addCalendarMonths(firstDay, 1)}`
+      : `/schedule?depot=${selectedDepotId}&view=week&week=${addCalendarDays(firstDay, 7)}`;
+  const weekViewHref = `/schedule?depot=${selectedDepotId}&view=week&week=${firstDay}`;
+  const monthViewHref = `/schedule?depot=${selectedDepotId}&view=month&week=${firstDay}`;
 
   return (
     <main>
@@ -145,8 +119,11 @@ export default async function SchedulePage({
         </div>
         <span className="meta">
           {view === "month"
-            ? rangeStart.toLocaleDateString(undefined, { month: "long", year: "numeric" })
-            : `${rangeStart.toLocaleDateString()} – ${addDays(rangeStart, 6).toLocaleDateString()}`}
+            ? formatCalendarDate(firstDay, { month: "long", year: "numeric" })
+            : `${formatCalendarDate(firstDay, { dateStyle: "medium" })} – ${formatCalendarDate(
+                addCalendarDays(firstDay, 6),
+                { dateStyle: "medium" },
+              )}`}
         </span>
       </div>
 
@@ -168,16 +145,16 @@ export default async function SchedulePage({
                 <th>Technician</th>
                 {days.map((day) => (
                   <th
-                    key={day.toISOString()}
-                    title={day.toLocaleDateString(undefined, {
+                    key={day}
+                    title={formatCalendarDate(day, {
                       weekday: "long",
                       month: "long",
                       day: "numeric",
                     })}
                   >
                     {view === "month"
-                      ? day.getDate()
-                      : day.toLocaleDateString(undefined, {
+                      ? calendarDayOfMonth(day)
+                      : formatCalendarDate(day, {
                           weekday: "short",
                           month: "short",
                           day: "numeric",
@@ -193,13 +170,13 @@ export default async function SchedulePage({
                   <tr key={tech.id}>
                     <td>{tech.fullName}</td>
                     {days.map((day) => {
-                      const dayStart = day;
-                      const dayEnd = addDays(day, 1);
+                      const dayStart = startOfBusinessDay(day);
+                      const dayEnd = startOfBusinessDay(addCalendarDays(day, 1));
                       const dayAppointments = techAppointments.filter(
                         (a) => a.startTime < dayEnd && a.endTime > dayStart,
                       );
                       return (
-                        <td key={day.toISOString()}>
+                        <td key={day}>
                           {dayAppointments.map((appointment) => (
                             <div key={appointment.id}>
                               <Link href={`/jobs/${appointment.jobId}`}>

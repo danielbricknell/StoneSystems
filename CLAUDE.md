@@ -17,6 +17,13 @@
 
 **Why:** the team already knows Jobber, so matching it makes the switch painless.
 
+## Time zone (non-negotiable)
+
+- Everything in the app uses US Eastern time (`America/New_York`: EST, or EDT during daylight saving): dates and times shown, what people type into date/time inputs, "today", week and month boundaries, and dates sent to QuickBooks. Vercel's servers run in UTC, so never rely on the server's time zone. Use the helpers in `lib/time.ts`, never bare `toLocaleString()`, `getHours()`, `setDate()` or `toISOString().slice(0, 10)`.
+- The only exception is offline mode on a phone, which uses the phone's own time zone (usually Eastern, but not always).
+
+**Why:** the business runs on Eastern time; dates must not shift by a day or show the wrong hour depending on where the code runs.
+
 ## Database changes
 
 - `npm run build` runs `prisma migrate deploy`, so a Vercel build can apply migrations. Before pushing a branch that contains a migration, flag it to Connor: a preview build could change the live database if Preview shares it.

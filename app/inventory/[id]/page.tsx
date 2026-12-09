@@ -3,10 +3,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { InventoryItemForm } from "@/components/InventoryItemForm";
 import { updateInventoryItem } from "../actions";
+import { formatDateTime } from "@/lib/time";
 
-function formatDate(date: Date) {
-  return date.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-}
 
 export default async function InventoryItemPage({
   params,
@@ -36,7 +34,7 @@ export default async function InventoryItemPage({
       {item.qboItemId && (
         <p className="meta">
           From QuickBooks
-          {item.qboSyncedAt ? `, last synced ${formatDate(item.qboSyncedAt)}` : ""}.{" "}
+          {item.qboSyncedAt ? `, last synced ${formatDateTime(item.qboSyncedAt)}` : ""}.{" "}
 Saving also updates the item in QuickBooks.
         </p>
       )}

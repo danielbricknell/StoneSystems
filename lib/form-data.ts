@@ -1,3 +1,5 @@
+import { parseBusinessDateTime } from "./time";
+
 export function str(formData: FormData, key: string): string | null {
   const value = formData.get(key);
   if (typeof value !== "string") return null;
@@ -5,9 +7,10 @@ export function str(formData: FormData, key: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+// Date and datetime-local inputs are typed in Eastern time (see lib/time.ts),
+// whatever time zone the server runs in.
 export function dateOrNull(formData: FormData, key: string): Date | null {
-  const value = str(formData, key);
-  return value ? new Date(value) : null;
+  return parseBusinessDateTime(str(formData, key));
 }
 
 export function numberOrNull(formData: FormData, key: string): number | null {

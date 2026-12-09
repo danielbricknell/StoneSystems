@@ -7,6 +7,7 @@ import { getItemSyncSummary, getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
 import { ItemRowMenu } from "@/components/ItemRowMenu";
 import { setInventoryItemActive } from "./actions";
+import { formatDateTime } from "@/lib/time";
 
 // Laid out like Jobber's Pricebook: tabs by item type, a search box, and one
 // row per item (name with SKU/description under it) that opens the item.
@@ -24,9 +25,6 @@ const TYPE_LABELS: Record<string, string> = {
   Service: "Service",
 };
 
-function formatDate(date: string) {
-  return new Date(date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-}
 
 function money(value: Prisma.Decimal | null) {
   return value
@@ -121,7 +119,7 @@ export default async function InventoryPage({
       <p className="meta">
         Products, services and stock on hand sync both ways with QuickBooks: changes made here
         are sent straight away, and changes made in QuickBooks come in with each sync.{" "}
-        {lastSync ? `Last synced ${formatDate(lastSync.at)}.` : "Not synced yet."}{" "}
+        {lastSync ? `Last synced ${formatDateTime(lastSync.at)}.` : "Not synced yet."}{" "}
         {isAdmin && <Link href="/settings/quickbooks">Sync settings</Link>}
       </p>
 

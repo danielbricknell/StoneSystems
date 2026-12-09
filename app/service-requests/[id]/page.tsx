@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { markServiceRequestReviewed, markServiceRequestSpam } from "../actions";
 import { ConvertServiceRequestForm } from "./ConvertServiceRequestForm";
+import { formatDateTime } from "@/lib/time";
 
 export default async function ServiceRequestDetailPage({
   params,
@@ -37,7 +38,7 @@ export default async function ServiceRequestDetailPage({
       <div className="card">
         <p className="section-title">Details</p>
         <p className="meta">Source: {formatEnum(request.source)}</p>
-        <p className="meta">Received: {request.receivedAt.toLocaleString()}</p>
+        <p className="meta">Received: {formatDateTime(request.receivedAt)}</p>
         <p className="meta">Name: {request.customerName ?? "—"}</p>
         <p className="meta">Email: {request.customerEmail ?? "—"}</p>
         <p className="meta">Phone: {request.customerPhone ?? "—"}</p>

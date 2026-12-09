@@ -13,6 +13,7 @@
 import { prisma } from "./prisma";
 import { getConnection, qboFetch } from "./qbo";
 import { getSetting, saveItemSyncSummary, type ItemSyncSummary } from "./settings";
+import { businessDateString } from "./time";
 
 // QuickBooks caps a query page at 1000 rows.
 const PAGE_SIZE = 1000;
@@ -286,7 +287,7 @@ export async function pushItemEditsToQuickBooks(
   await qboFetch("/inventoryadjustment", {
     method: "POST",
     body: {
-      TxnDate: new Date().toISOString().slice(0, 10),
+      TxnDate: businessDateString(),
       AdjustAccountRef: { value: await adjustmentAccountFor(current) },
       // Shown as the adjustment's memo in QuickBooks.
       PrivateNote: `Stock changed in Stone Systems by ${stock!.changedBy}: ${qboQty} → ${newQty}`,
@@ -423,7 +424,7 @@ export async function createItemInQuickBooks(item: NewItem) {
         ? {
             TrackQtyOnHand: true,
             QtyOnHand: item.quantityOnHand ?? 0,
-            InvStartDate: new Date().toISOString().slice(0, 10),
+            InvStartDate: businessDateString(),
           }
         : {}),
     },

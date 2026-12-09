@@ -6,6 +6,7 @@ import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { addQuoteLineItem, convertQuoteToJob, updateQuoteStatus } from "../actions";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
+import { formatDate } from "@/lib/time";
 
 const EDITABLE_STATUSES = ["draft", "sent", "accepted", "declined", "expired"] as const;
 
@@ -64,8 +65,8 @@ export default async function QuoteDetailPage({
         </p>
         <p className="meta">Total: ${quote.total?.toFixed(2) ?? "0.00"}</p>
         {quote.notes && <p className="meta">Notes: {quote.notes}</p>}
-        <p className="meta">Expires: {quote.expiresAt ? quote.expiresAt.toLocaleDateString() : "—"}</p>
-        <p className="meta">Sent: {quote.sentAt ? quote.sentAt.toLocaleDateString() : "—"}</p>
+        <p className="meta">Expires: {quote.expiresAt ? formatDate(quote.expiresAt) : "—"}</p>
+        <p className="meta">Sent: {quote.sentAt ? formatDate(quote.sentAt) : "—"}</p>
         {quote.job && (
           <p className="meta">
             Converted to job:{" "}

@@ -16,6 +16,7 @@ import { clockIn, clockOut } from "../../time/actions";
 import { createInvoice, updateInvoiceStatus } from "../../invoices/actions";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
+import { formatDateTime } from "@/lib/time";
 
 const STATUSES = [
   "new",
@@ -113,8 +114,8 @@ export default async function JobDetailPage({
         <p className="meta">Priority: {job.priority ? formatEnum(job.priority) : "—"}</p>
         <p className="meta">
           Scheduled:{" "}
-          {job.scheduledStart ? job.scheduledStart.toLocaleString() : "—"}
-          {job.scheduledEnd ? ` – ${job.scheduledEnd.toLocaleString()}` : ""}
+          {job.scheduledStart ? formatDateTime(job.scheduledStart) : "—"}
+          {job.scheduledEnd ? ` – ${formatDateTime(job.scheduledEnd)}` : ""}
         </p>
         {job.description && <p className="meta">Description: {job.description}</p>}
       </div>
@@ -168,8 +169,8 @@ export default async function JobDetailPage({
                 return (
                   <tr key={appointment.id}>
                     <td>{appointment.user.fullName}</td>
-                    <td>{appointment.startTime.toLocaleString()}</td>
-                    <td>{appointment.endTime.toLocaleString()}</td>
+                    <td>{formatDateTime(appointment.startTime)}</td>
+                    <td>{formatDateTime(appointment.endTime)}</td>
                     <td>
                       <span className={statusBadgeClass(appointment.status)}>
                         {formatEnum(appointment.status)}
@@ -312,8 +313,8 @@ export default async function JobDetailPage({
               {job.timeEntries.map((entry) => (
                 <tr key={entry.id}>
                   <td>{entry.user.fullName}</td>
-                  <td>{entry.clockIn.toLocaleString()}</td>
-                  <td>{entry.clockOut ? entry.clockOut.toLocaleString() : "In progress"}</td>
+                  <td>{formatDateTime(entry.clockIn)}</td>
+                  <td>{entry.clockOut ? formatDateTime(entry.clockOut) : "In progress"}</td>
                   <td>{entry.billable ? "Yes" : "No"}</td>
                   <td>
                     <span className={statusBadgeClass(entry.approvalStatus)}>
@@ -379,7 +380,7 @@ export default async function JobDetailPage({
             {job.notes.map((note) => (
               <div key={note.id}>
                 <p className="meta">
-                  <strong>{note.user.fullName}</strong> — {note.createdAt.toLocaleString()}
+                  <strong>{note.user.fullName}</strong> — {formatDateTime(note.createdAt)}
                 </p>
                 <p>{note.body}</p>
               </div>
@@ -414,7 +415,7 @@ export default async function JobDetailPage({
                 <div key={attachment.id}>
                   <p className="meta">
                     <strong>{attachment.uploader.fullName}</strong> —{" "}
-                    {attachment.createdAt.toLocaleString()}
+                    {formatDateTime(attachment.createdAt)}
                     {attachment.category && (
                       <>
                         {" "}
