@@ -158,6 +158,29 @@ export type ItemEdits = {
   unitPrice: number | null;
 };
 
+type AccountRef = { value: string; name?: string };
+type QboItemFull = QboItem & {
+  IncomeAccountRef?: AccountRef;
+  ExpenseAccountRef?: AccountRef;
+  AssetAccountRef?: AccountRef;
+};
+
+// The connected company, checked against the company an item came from.
+async function connectionFor(item: { qboRealmId: string | null }) {
+  const connection = await getConnection();
+  if (!connection) throw new Error("QuickBooks isn't connected.");
+  if (item.qboRealmId && item.qboRealmId !== connection.realmId) {
+    throw new Error("This item belongs to a different QuickBooks company than the one connected.");
+  }
+  return connection;
+}
+
+async function fetchItem(qboItemId: string): Promise<QboItemFull> {
+  const data = await qboFetch<{ Item?: QboItemFull }>(`/item/${encodeURIComponent(qboItemId)}`);
+  if (!data.Item?.SyncToken) throw new Error("QuickBooks didn't return this item.");
+  return data.Item;
+}
+
 // Sends an edited item's fields to QuickBooks (a sparse update, so fields the
 // app doesn't manage, like accounts and stock, are left alone). Throws with a
 // readable message if QuickBooks refuses; the caller then keeps the local
@@ -166,23 +189,14 @@ export async function pushItemEditsToQuickBooks(
   item: { qboItemId: string; qboRealmId: string | null },
   edits: ItemEdits,
 ) {
-  const connection = await getConnection();
-  if (!connection) {
-    throw new Error("QuickBooks isn't connected, so this item can't be updated there.");
-  }
-  if (item.qboRealmId && item.qboRealmId !== connection.realmId) {
-    throw new Error("This item belongs to a different QuickBooks company than the one connected.");
-  }
-
-  const current = await qboFetch<{ Item?: QboItem }>(`/item/${encodeURIComponent(item.qboItemId)}`);
-  if (!current.Item?.SyncToken) throw new Error("QuickBooks didn't return this item.");
-
+  await connectionFor(item);
+  const current = await fetchItem(item.qboItemId);
   await qboFetch("/item", {
     method: "POST",
     body: {
       sparse: true,
       Id: item.qboItemId,
-      SyncToken: current.Item.SyncToken,
+      SyncToken: current.SyncToken,
       Name: edits.name,
       Sku: edits.sku ?? "",
       Description: edits.description ?? "",
@@ -190,4 +204,112 @@ export async function pushItemEditsToQuickBooks(
       ...(edits.unitCost !== null ? { PurchaseCost: edits.unitCost } : {}),
     },
   });
+}
+
+// QuickBooks can't delete items, only make them inactive. It renames an
+// inactive item "Name (deleted)", so reactivating also restores the name.
+// That's a second update: when the name is sent together with Active=true,
+// QuickBooks mangles names containing parentheses (e.g. "Pump (copy)" came
+// back as "Pump-1"). Returns the name QuickBooks now has.
+export async function setItemActiveInQuickBooks(
+  item: { qboItemId: string; qboRealmId: string | null },
+  active: boolean,
+): Promise<string> {
+  await connectionFor(item);
+  const current = await fetchItem(item.qboItemId);
+  const toggled = await qboFetch<{ Item?: QboItem }>("/item", {
+    method: "POST",
+    body: { sparse: true, Id: item.qboItemId, SyncToken: current.SyncToken, Active: active },
+  });
+  const name = toggled.Item?.Name ?? current.Name;
+  const wanted = name.replace(/ \(deleted\)$/, "");
+  if (!active || wanted === name || !toggled.Item?.SyncToken) return name;
+
+  const renamed = await qboFetch<{ Item?: QboItem }>("/item", {
+    method: "POST",
+    body: { sparse: true, Id: item.qboItemId, SyncToken: toggled.Item.SyncToken, Name: wanted },
+  });
+  return renamed.Item?.Name ?? wanted;
+}
+
+// ---- Accounts for new items --------------------------------------------------
+
+export type QboAccount = {
+  Id: string;
+  Name: string;
+  // "Parent:Child" for sub-accounts, so same-named ones can be told apart.
+  FullyQualifiedName?: string;
+  AccountType: string;
+  AccountSubType?: string;
+};
+
+export async function listAccounts(): Promise<QboAccount[]> {
+  const query = "SELECT * FROM Account WHERE Active = true MAXRESULTS 1000";
+  const data = await qboFetch<{ QueryResponse?: { Account?: QboAccount[] } }>(
+    `/query?query=${encodeURIComponent(query)}`,
+  );
+  const label = (a: QboAccount) => a.FullyQualifiedName ?? a.Name;
+  return (data.QueryResponse?.Account ?? []).sort((a, b) => label(a).localeCompare(label(b)));
+}
+
+// Accounts for a new item of `type`: the ones chosen in Settings, else the
+// ones an existing QuickBooks item of the same type uses.
+async function accountRefsFor(type: string) {
+  const chosen = await getSetting("qbo.items.accounts");
+  let income = chosen.income;
+  let expense = chosen.expense;
+  let asset = chosen.asset;
+  const needsAsset = type === "Inventory";
+
+  if (!income || (needsAsset && (!expense || !asset))) {
+    const query = `SELECT * FROM Item WHERE Type = '${type}' MAXRESULTS 20`;
+    const data = await qboFetch<{ QueryResponse?: { Item?: QboItemFull[] } }>(
+      `/query?query=${encodeURIComponent(query)}`,
+    );
+    const example = (data.QueryResponse?.Item ?? []).find((i) => i.IncomeAccountRef?.value);
+    income ??= example?.IncomeAccountRef?.value ?? null;
+    expense ??= example?.ExpenseAccountRef?.value ?? null;
+    asset ??= example?.AssetAccountRef?.value ?? null;
+  }
+
+  if (!income || (needsAsset && (!expense || !asset))) {
+    throw new Error(
+      "Choose the QuickBooks accounts for new items in Settings → QuickBooks Online Integration.",
+    );
+  }
+  return {
+    IncomeAccountRef: { value: income },
+    ...(expense ? { ExpenseAccountRef: { value: expense } } : {}),
+    ...(needsAsset ? { AssetAccountRef: { value: asset! } } : {}),
+  };
+}
+
+export type NewItem = ItemEdits & { type: string; quantityOnHand: number | null };
+
+// Creates the item in QuickBooks and returns its id and the company it's in.
+export async function createItemInQuickBooks(item: NewItem) {
+  const connection = await getConnection();
+  if (!connection) throw new Error("QuickBooks isn't connected.");
+  const inventory = item.type === "Inventory";
+  const data = await qboFetch<{ Item?: QboItem }>("/item", {
+    method: "POST",
+    body: {
+      Name: item.name,
+      Type: item.type,
+      ...(item.sku ? { Sku: item.sku } : {}),
+      ...(item.description ? { Description: item.description } : {}),
+      ...(item.unitPrice !== null ? { UnitPrice: item.unitPrice } : {}),
+      ...(item.unitCost !== null ? { PurchaseCost: item.unitCost } : {}),
+      ...(await accountRefsFor(item.type)),
+      ...(inventory
+        ? {
+            TrackQtyOnHand: true,
+            QtyOnHand: item.quantityOnHand ?? 0,
+            InvStartDate: new Date().toISOString().slice(0, 10),
+          }
+        : {}),
+    },
+  });
+  if (!data.Item?.Id) throw new Error("QuickBooks didn't return the new item.");
+  return { qboItemId: data.Item.Id, qboRealmId: connection.realmId, name: data.Item.Name };
 }

@@ -51,6 +51,19 @@ export async function saveItemImportSettings(formData: FormData) {
   const types = formData.getAll("importTypes").map(String);
   await setSetting("qbo.items.importTypes", types, session.userId);
   await setSetting("qbo.items.pushEdits", formData.get("pushEdits") === "on", session.userId);
+  // The account pickers only show while QuickBooks is connected; keep the
+  // saved choice when they weren't on the page.
+  if (formData.has("account-income")) {
+    await setSetting(
+      "qbo.items.accounts",
+      {
+        income: formData.get("account-income") || null,
+        expense: formData.get("account-expense") || null,
+        asset: formData.get("account-asset") || null,
+      },
+      session.userId,
+    );
+  }
   redirect("/settings/quickbooks?saved=1");
 }
 

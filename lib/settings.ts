@@ -33,6 +33,13 @@ function nonNegativeNumber(raw: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+// QuickBooks account ids (null = automatic) used when creating items there.
+export type ItemAccounts = {
+  income: string | null; // sales of the item
+  expense: string | null; // purchase cost / cost of goods sold
+  asset: string | null; // inventory asset (Inventory items only)
+};
+
 export type CompanyDetails = {
   name: string;
   phone: string;
@@ -106,6 +113,17 @@ const DEFINITIONS = {
     default: true,
     parse: (raw: unknown) => (typeof raw === "boolean" ? raw : null),
   } as Definition<boolean>,
+  // QuickBooks accounts given to items created from this app. null means
+  // "automatic": copy them from an existing QuickBooks item of the same type.
+  "qbo.items.accounts": {
+    default: { income: null, expense: null, asset: null } as ItemAccounts,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const id = (v: unknown) => (typeof v === "string" && /^\d+$/.test(v) ? v : null);
+      return { income: id(input.income), expense: id(input.expense), asset: id(input.asset) };
+    },
+  } as Definition<ItemAccounts>,
 };
 
 export type SettingKey = keyof typeof DEFINITIONS;

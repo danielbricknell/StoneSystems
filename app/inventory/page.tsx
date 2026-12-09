@@ -5,6 +5,8 @@ import { getSession } from "@/lib/auth";
 import { isAdminRole } from "@/lib/roles";
 import { getItemSyncSummary, getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
+import { ItemRowMenu } from "@/components/ItemRowMenu";
+import { setInventoryItemActive } from "./actions";
 
 // Laid out like Jobber's Pricebook: tabs by item type, a search box, and one
 // row per item (name with SKU/description under it) that opens the item.
@@ -39,6 +41,12 @@ function margin(cost: Prisma.Decimal | null, price: Prisma.Decimal | null) {
   return `${Math.round(pct)}%`;
 }
 
+// QuickBooks renames inactive items "Name (deleted)"; the Inactive badge
+// already says so.
+function displayName(name: string) {
+  return name.replace(/ \(deleted\)$/, "");
+}
+
 function tabHref(type: string, q: string, showInactive: boolean) {
   const params = new URLSearchParams();
   if (type !== "all") params.set("type", type);
@@ -51,6 +59,10 @@ function tabHref(type: string, q: string, showInactive: boolean) {
 const SAVED_MESSAGES: Record<string, string> = {
   "1": "Item saved.",
   qbo: "Item saved and updated in QuickBooks.",
+  created: "Item created.",
+  created_qbo: "Item created here and in QuickBooks.",
+  deactivated: "Item made inactive. It's hidden from quotes and jobs.",
+  reactivated: "Item reactivated.",
 };
 
 export default async function InventoryPage({
@@ -100,6 +112,11 @@ export default async function InventoryPage({
           {saved}
         </p>
       )}
+      {searchParams.error && (
+        <p className="notice notice-danger" role="alert">
+          Not changed. {searchParams.error}
+        </p>
+      )}
 
       <p className="meta">
         Products and services sync from QuickBooks, which is the source of truth for stock on
@@ -147,6 +164,9 @@ export default async function InventoryPage({
                 <th className="num">Unit price</th>
                 <th>In stock</th>
                 <th>Location</th>
+                <th>
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -154,7 +174,7 @@ export default async function InventoryPage({
                 <tr key={item.id} className={item.active ? undefined : "row-inactive"}>
                   <td>
                     <Link href={`/inventory/${item.id}`} className="row-link">
-                      {item.name}
+                      {displayName(item.name)}
                     </Link>
                     {!item.active && (
                       <>
@@ -183,6 +203,14 @@ export default async function InventoryPage({
                     />
                   </td>
                   <td>{item.depot?.name ?? "—"}</td>
+                  <td className="row-menu-cell">
+                    <ItemRowMenu
+                      itemId={item.id}
+                      itemName={displayName(item.name)}
+                      active={item.active}
+                      toggleActive={setInventoryItemActive.bind(null, item.id, !item.active)}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>

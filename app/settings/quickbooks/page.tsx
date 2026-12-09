@@ -2,6 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getConnection, qboConfig } from "@/lib/qbo";
 import { QBO_ITEM_TYPES, getItemSyncSummary, getSetting } from "@/lib/settings";
+import { listAccounts, type QboAccount } from "@/lib/qbo-items";
 import {
   disconnectQuickBooks,
   saveItemImportSettings,
@@ -41,13 +42,30 @@ export default async function QuickBooksSettingsPage({
   searchParams: Record<string, string | undefined>;
 }) {
   const config = qboConfig();
-  const [connection, importTypes, pushEdits, lastSync, syncedCount] = await Promise.all([
+  const [connection, importTypes, pushEdits, itemAccounts, lastSync, syncedCount] = await Promise.all([
     getConnection(),
     getSetting("qbo.items.importTypes"),
     getSetting("qbo.items.pushEdits"),
+    getSetting("qbo.items.accounts"),
     getItemSyncSummary(),
     prisma.inventoryItem.count({ where: { qboItemId: { not: null } } }),
   ]);
+  // The account pickers need QuickBooks' chart of accounts; if it can't be
+  // read, the pickers are left out and "automatic" stays in effect.
+  let accounts: QboAccount[] | null = null;
+  if (connection) {
+    try {
+      accounts = await listAccounts();
+    } catch (err) {
+      console.error("Couldn't load QuickBooks accounts:", err);
+    }
+  }
+  const incomeAccounts = accounts?.filter((a) => a.AccountType === "Income") ?? [];
+  const expenseAccounts =
+    accounts?.filter((a) => ["Cost of Goods Sold", "Expense"].includes(a.AccountType)) ?? [];
+  const assetAccounts =
+    accounts?.filter((a) => a.AccountType === "Other Current Asset") ?? [];
+
   const key =
     searchParams.error ??
     (["connected", "tested", "disconnected", "saved", "synced"] as const).find(
@@ -165,14 +183,49 @@ export default async function QuickBooksSettingsPage({
           <div className="field">
             <label className="field-inline">
               <input type="checkbox" name="pushEdits" defaultChecked={pushEdits} />
-              Send item edits back to QuickBooks
+              Send item changes back to QuickBooks
             </label>
             <p className="meta">
-              When an item from QuickBooks is changed here (name, SKU, description, cost or
-              price), update it in QuickBooks too. Turn off to keep edits in this app only; the
-              next sync would then put QuickBooks&apos; values back.
+              New items are created in QuickBooks too, and changes to QuickBooks items here
+              (name, SKU, description, cost, price, making inactive) update them there. Turn off
+              to keep changes in this app only; the next sync would then put QuickBooks&apos;
+              values back.
             </p>
           </div>
+          {accounts && (
+            <fieldset className="fieldset">
+              <legend>Accounts for new items</legend>
+              <p className="meta">
+                QuickBooks needs these to create an item. &quot;Automatic&quot; copies them from an
+                existing QuickBooks item of the same type.
+              </p>
+              <div className="form-grid">
+                {(
+                  [
+                    ["income", "Income account", incomeAccounts],
+                    ["expense", "Expense / cost of goods sold", expenseAccounts],
+                    ["asset", "Inventory asset (Inventory items)", assetAccounts],
+                  ] as const
+                ).map(([field, label, options]) => (
+                  <div className="field" key={field}>
+                    <label htmlFor={`account-${field}`}>{label}</label>
+                    <select
+                      id={`account-${field}`}
+                      name={`account-${field}`}
+                      defaultValue={itemAccounts[field] ?? ""}
+                    >
+                      <option value="">Automatic</option>
+                      {options.map((account) => (
+                        <option key={account.Id} value={account.Id}>
+                          {account.FullyQualifiedName ?? account.Name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <div>
             <button type="submit" className="btn btn-secondary">
               Save item settings
