@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getConnection } from "@/lib/qbo";
-import { getSetting } from "@/lib/settings";
 import { InventoryItemForm } from "@/components/InventoryItemForm";
 import { createInventoryItem } from "../actions";
 
@@ -11,12 +10,11 @@ export default async function NewInventoryItemPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
-  const [depots, source, pushEdits, connection] = await Promise.all([
+  const [depots, source, connection] = await Promise.all([
     prisma.depot.findMany({ orderBy: [{ type: "asc" }, { name: "asc" }] }),
     searchParams.from
       ? prisma.inventoryItem.findUnique({ where: { id: searchParams.from } }).catch(() => null)
       : null,
-    getSetting("qbo.items.pushEdits"),
     getConnection(),
   ]);
 
@@ -34,7 +32,7 @@ export default async function NewInventoryItemPage({
         active: true,
       }
     : undefined;
-  const toQuickBooks = pushEdits && !!connection;
+  const toQuickBooks = !!connection;
 
   return (
     <main className="narrow">

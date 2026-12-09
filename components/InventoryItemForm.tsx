@@ -5,8 +5,8 @@ import { ItemCostFields } from "./ItemCostFields";
 
 // The item page, laid out like Jobber's Pricebook item: a Details card, a
 // Costs card, then stock, with Cancel / Save at the bottom. Used for both new
-// and existing items. For an item from QuickBooks, its type and stock belong
-// to QuickBooks, so they're shown but not editable here.
+// and existing items. For an item from QuickBooks, its type is QuickBooks'
+// to change; its stock can be changed here and is sent to QuickBooks.
 export function InventoryItemForm({
   item,
   depots,
@@ -79,15 +79,10 @@ export function InventoryItemForm({
         <div className="form-grid">
           <div className="field">
             <label htmlFor="quantityOnHand">Quantity on hand</label>
-            {fromQuickBooks ? (
+            {fromQuickBooks && item?.qboItemType !== "Inventory" ? (
               <>
-                <input
-                  id="quantityOnHand"
-                  value={item?.quantityOnHand?.toString() ?? "Not tracked"}
-                  readOnly
-                  disabled
-                />
-                <p className="meta">Stock comes from QuickBooks.</p>
+                <input id="quantityOnHand" value="Not tracked" readOnly disabled />
+                <p className="meta">QuickBooks only tracks stock for Inventory items.</p>
               </>
             ) : (
               <input

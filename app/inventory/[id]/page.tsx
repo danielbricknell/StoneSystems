@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { getSetting } from "@/lib/settings";
 import { InventoryItemForm } from "@/components/InventoryItemForm";
 import { updateInventoryItem } from "../actions";
 
@@ -16,11 +15,10 @@ export default async function InventoryItemPage({
   params: { id: string };
   searchParams: Record<string, string | undefined>;
 }) {
-  const [item, depots, pushEdits] = await Promise.all([
+  const [item, depots] = await Promise.all([
     // A malformed id isn't a valid uuid; treat it as not found.
     prisma.inventoryItem.findUnique({ where: { id: params.id } }).catch(() => null),
     prisma.depot.findMany({ orderBy: [{ type: "asc" }, { name: "asc" }] }),
-    getSetting("qbo.items.pushEdits"),
   ]);
   if (!item) notFound();
 
@@ -39,9 +37,7 @@ export default async function InventoryItemPage({
         <p className="meta">
           From QuickBooks
           {item.qboSyncedAt ? `, last synced ${formatDate(item.qboSyncedAt)}` : ""}.{" "}
-          {pushEdits
-            ? "Saving also updates the item in QuickBooks."
-            : "Edits stay in this app only; the next sync puts QuickBooks' values back."}
+Saving also updates the item in QuickBooks.
         </p>
       )}
       {!item.active && (

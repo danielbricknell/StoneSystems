@@ -181,17 +181,33 @@ async function fetchItem(qboItemId: string): Promise<QboItemFull> {
   return data.Item;
 }
 
+// A stock change made in the app, as the quantity before and after the edit.
+// It's sent to QuickBooks as the difference, so stock QuickBooks moved in the
+// meantime (e.g. an invoice it recorded since the last sync) isn't lost.
+export type StockChange = { from: number; to: number };
+
 // Sends an edited item's fields to QuickBooks (a sparse update, so fields the
-// app doesn't manage, like accounts and stock, are left alone). Throws with a
-// readable message if QuickBooks refuses; the caller then keeps the local
-// item unchanged so the two never drift apart.
+// app doesn't manage, like accounts, are left alone). Throws with a readable
+// message if QuickBooks refuses; the caller then keeps the local item
+// unchanged so the two never drift apart. Returns QuickBooks' stock on hand
+// afterwards (null if it doesn't track stock for the item).
 export async function pushItemEditsToQuickBooks(
   item: { qboItemId: string; qboRealmId: string | null },
   edits: ItemEdits,
-) {
+  stock?: StockChange,
+): Promise<number | null> {
   await connectionFor(item);
   const current = await fetchItem(item.qboItemId);
-  await qboFetch("/item", {
+  const tracksStock = current.Type === "Inventory";
+  const qboQty = current.QtyOnHand ?? 0;
+  const newQty =
+    tracksStock && stock && stock.to !== stock.from ? qboQty + (stock.to - stock.from) : null;
+  if (newQty !== null && newQty < 0) {
+    throw new Error(
+      `QuickBooks now has ${qboQty} in stock, so taking off ${stock!.from - stock!.to} would go below 0. Sync items, then try again.`,
+    );
+  }
+  const saved = await qboFetch<{ Item?: QboItem }>("/item", {
     method: "POST",
     body: {
       sparse: true,
@@ -204,6 +220,49 @@ export async function pushItemEditsToQuickBooks(
       ...(edits.unitCost !== null ? { PurchaseCost: edits.unitCost } : {}),
     },
   });
+  if (!tracksStock) return null;
+  if (newQty === null) return saved.Item?.QtyOnHand ?? qboQty;
+
+  // QuickBooks ignores QtyOnHand on an item update; stock is changed with an
+  // inventory quantity adjustment, like "Adjust quantity" in QuickBooks.
+  await qboFetch("/inventoryadjustment", {
+    method: "POST",
+    body: {
+      TxnDate: new Date().toISOString().slice(0, 10),
+      AdjustAccountRef: { value: await adjustmentAccountFor(current) },
+      PrivateNote: "Stock changed in Stone Systems",
+      Line: [
+        {
+          DetailType: "ItemAdjustmentLineDetail",
+          ItemAdjustmentLineDetail: {
+            ItemRef: { value: item.qboItemId },
+            QtyDiff: newQty - qboQty,
+          },
+        },
+      ],
+    },
+  });
+  const after = await fetchItem(item.qboItemId);
+  return after.QtyOnHand ?? newQty;
+}
+
+// The account stock changes are posted to: the one chosen in Settings, else
+// QuickBooks' "Inventory Shrinkage" account, else the item's cost account.
+async function adjustmentAccountFor(item: QboItemFull): Promise<string> {
+  const chosen = (await getSetting("qbo.items.accounts")).adjustment;
+  if (chosen) return chosen;
+  const query = "SELECT * FROM Account WHERE Name = 'Inventory Shrinkage' AND Active = true";
+  const data = await qboFetch<{ QueryResponse?: { Account?: QboAccount[] } }>(
+    `/query?query=${encodeURIComponent(query)}`,
+  );
+  const shrinkage = data.QueryResponse?.Account?.[0]?.Id;
+  const fallback = shrinkage ?? item.ExpenseAccountRef?.value;
+  if (!fallback) {
+    throw new Error(
+      "Choose the account for stock changes in Settings → QuickBooks Online Integration.",
+    );
+  }
+  return fallback;
 }
 
 // QuickBooks can't delete items, only make them inactive. It renames an

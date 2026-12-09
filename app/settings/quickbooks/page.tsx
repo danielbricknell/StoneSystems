@@ -42,10 +42,9 @@ export default async function QuickBooksSettingsPage({
   searchParams: Record<string, string | undefined>;
 }) {
   const config = qboConfig();
-  const [connection, importTypes, pushEdits, itemAccounts, lastSync, syncedCount] = await Promise.all([
+  const [connection, importTypes, itemAccounts, lastSync, syncedCount] = await Promise.all([
     getConnection(),
     getSetting("qbo.items.importTypes"),
-    getSetting("qbo.items.pushEdits"),
     getSetting("qbo.items.accounts"),
     getItemSyncSummary(),
     prisma.inventoryItem.count({ where: { qboItemId: { not: null } } }),
@@ -180,24 +179,19 @@ export default async function QuickBooksSettingsPage({
               ))}
             </div>
           </div>
-          <div className="field">
-            <label className="field-inline">
-              <input type="checkbox" name="pushEdits" defaultChecked={pushEdits} />
-              Send item changes back to QuickBooks
-            </label>
-            <p className="meta">
-              New items are created in QuickBooks too, and changes to QuickBooks items here
-              (name, SKU, description, cost, price, making inactive) update them there. Turn off
-              to keep changes in this app only; the next sync would then put QuickBooks&apos;
-              values back.
-            </p>
-          </div>
+          <p className="meta">
+            Items are kept in step both ways: new items, edits (name, SKU, description, cost,
+            price, stock on hand) and making items inactive here are sent to QuickBooks, and
+            changes made in QuickBooks come in with each sync (daily, or Sync items now).
+          </p>
           {accounts && (
             <fieldset className="fieldset">
-              <legend>Accounts for new items</legend>
+              <legend>QuickBooks accounts</legend>
               <p className="meta">
-                QuickBooks needs these to create an item. &quot;Automatic&quot; copies them from an
-                existing QuickBooks item of the same type.
+                QuickBooks needs the first three to create an item; &quot;Automatic&quot; copies them
+                from an existing QuickBooks item of the same type. A stock change made here is
+                recorded in QuickBooks as an inventory quantity adjustment, posted to the last
+                account (&quot;Automatic&quot; uses Inventory Shrinkage, as QuickBooks does).
               </p>
               <div className="form-grid">
                 {(
@@ -205,6 +199,7 @@ export default async function QuickBooksSettingsPage({
                     ["income", "Income account", incomeAccounts],
                     ["expense", "Expense / cost of goods sold", expenseAccounts],
                     ["asset", "Inventory asset (Inventory items)", assetAccounts],
+                    ["adjustment", "Stock changes made in this app", expenseAccounts],
                   ] as const
                 ).map(([field, label, options]) => (
                   <div className="field" key={field}>

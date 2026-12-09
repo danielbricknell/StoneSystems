@@ -119,8 +119,8 @@ export default async function InventoryPage({
       )}
 
       <p className="meta">
-        Products and services sync from QuickBooks, which is the source of truth for stock on
-        hand.{" "}
+        Products, services and stock on hand sync both ways with QuickBooks: changes made here
+        are sent straight away, and changes made in QuickBooks come in with each sync.{" "}
         {lastSync ? `Last synced ${formatDate(lastSync.at)}.` : "Not synced yet."}{" "}
         {isAdmin && <Link href="/settings/quickbooks">Sync settings</Link>}
       </p>
