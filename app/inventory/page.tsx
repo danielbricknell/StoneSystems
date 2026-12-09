@@ -1,13 +1,57 @@
 import Link from "next/link";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { isAdminRole } from "@/lib/roles";
 import { getItemSyncSummary, getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
 
+// Laid out like Jobber's Pricebook: tabs by item type, a search box, and one
+// row per item (name with SKU/description under it) that opens the item.
+// Tabs use QuickBooks' item types, since QuickBooks is where items live.
+const TABS = [
+  { key: "all", label: "All" },
+  { key: "Inventory", label: "Inventory" },
+  { key: "NonInventory", label: "Non-inventory" },
+  { key: "Service", label: "Services" },
+] as const;
+
+const TYPE_LABELS: Record<string, string> = {
+  Inventory: "Inventory",
+  NonInventory: "Non-inventory",
+  Service: "Service",
+};
+
 function formatDate(date: string) {
   return new Date(date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 }
+
+function money(value: Prisma.Decimal | null) {
+  return value
+    ? `$${value.toNumber().toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : "—";
+}
+
+// Same idea as Jobber's Margin column: share of the price left after cost.
+function margin(cost: Prisma.Decimal | null, price: Prisma.Decimal | null) {
+  if (!price || price.toNumber() <= 0) return "—";
+  const pct = ((price.toNumber() - (cost?.toNumber() ?? 0)) / price.toNumber()) * 100;
+  return `${Math.round(pct)}%`;
+}
+
+function tabHref(type: string, q: string, showInactive: boolean) {
+  const params = new URLSearchParams();
+  if (type !== "all") params.set("type", type);
+  if (q) params.set("q", q);
+  if (showInactive) params.set("show", "all");
+  const query = params.toString();
+  return query ? `/inventory?${query}` : "/inventory";
+}
+
+const SAVED_MESSAGES: Record<string, string> = {
+  "1": "Item saved.",
+  qbo: "Item saved and updated in QuickBooks.",
+};
 
 export default async function InventoryPage({
   searchParams,
@@ -15,18 +59,32 @@ export default async function InventoryPage({
   searchParams: Record<string, string | undefined>;
 }) {
   const showInactive = searchParams.show === "all";
+  const type = TABS.some((t) => t.key === searchParams.type) ? searchParams.type! : "all";
+  const q = (searchParams.q ?? "").trim();
+
+  const where: Prisma.InventoryItemWhereInput = {
+    ...(showInactive ? {} : { active: true }),
+    ...(type !== "all" ? { qboItemType: type } : {}),
+    ...(q
+      ? {
+          OR: [
+            { name: { contains: q, mode: "insensitive" } },
+            { sku: { contains: q, mode: "insensitive" } },
+            { description: { contains: q, mode: "insensitive" } },
+          ],
+        }
+      : {}),
+  };
+
   const [items, inactiveCount, lowStockThreshold, lastSync, session] = await Promise.all([
-    prisma.inventoryItem.findMany({
-      where: showInactive ? undefined : { active: true },
-      orderBy: { name: "asc" },
-      include: { depot: true },
-    }),
+    prisma.inventoryItem.findMany({ where, orderBy: { name: "asc" }, include: { depot: true } }),
     prisma.inventoryItem.count({ where: { active: false } }),
     getSetting("inventory.lowStockThreshold"),
     getItemSyncSummary(),
     getSession(),
   ]);
   const isAdmin = !!session && isAdminRole(session.roleName);
+  const saved = searchParams.saved ? SAVED_MESSAGES[searchParams.saved] : undefined;
 
   return (
     <main>
@@ -37,6 +95,12 @@ export default async function InventoryPage({
         </Link>
       </div>
 
+      {saved && (
+        <p className="notice notice-success" role="status">
+          {saved}
+        </p>
+      )}
+
       <p className="meta">
         Products and services sync from QuickBooks, which is the source of truth for stock on
         hand.{" "}
@@ -44,19 +108,44 @@ export default async function InventoryPage({
         {isAdmin && <Link href="/settings/quickbooks">Sync settings</Link>}
       </p>
 
+      <nav className="tab-bar" aria-label="Item types">
+        {TABS.map((tab) => (
+          <Link
+            key={tab.key}
+            href={tabHref(tab.key, q, showInactive)}
+            className={`tab-link${tab.key === type ? " tab-link-active" : ""}`}
+            aria-current={tab.key === type ? "page" : undefined}
+          >
+            {tab.label}
+          </Link>
+        ))}
+      </nav>
+
+      <form className="list-search" action="/inventory">
+        {type !== "all" && <input type="hidden" name="type" value={type} />}
+        {showInactive && <input type="hidden" name="show" value="all" />}
+        <input
+          type="search"
+          name="q"
+          defaultValue={q}
+          placeholder="Search by name, SKU or description"
+          aria-label="Search items"
+        />
+      </form>
+
       {items.length === 0 ? (
-        <p className="empty">No inventory items yet.</p>
+        <p className="empty">{q ? `No items match “${q}”.` : "No items here yet."}</p>
       ) : (
         <div className="table-scroll">
-          <table>
+          <table className="table-clickable">
             <thead>
               <tr>
                 <th>Name</th>
-                <th>SKU</th>
-                <th>Type</th>
-                <th>Unit Cost</th>
-                <th>Unit Price</th>
-                <th>In Stock</th>
+                {type === "all" && <th>Type</th>}
+                <th className="num">Unit cost</th>
+                <th className="num">Margin</th>
+                <th className="num">Unit price</th>
+                <th>In stock</th>
                 <th>Location</th>
               </tr>
             </thead>
@@ -64,14 +153,29 @@ export default async function InventoryPage({
               {items.map((item) => (
                 <tr key={item.id} className={item.active ? undefined : "row-inactive"}>
                   <td>
-                    {item.name}{" "}
-                    {item.qboItemId && <span className="badge badge-info">QuickBooks</span>}{" "}
-                    {!item.active && <span className="badge">Inactive</span>}
+                    <Link href={`/inventory/${item.id}`} className="row-link">
+                      {item.name}
+                    </Link>
+                    {!item.active && (
+                      <>
+                        {" "}
+                        <span className="badge">Inactive</span>
+                      </>
+                    )}
+                    {(item.sku || (item.description && item.description !== item.name)) && (
+                      <div className="row-sub">
+                        {[item.sku, item.description !== item.name ? item.description : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    )}
                   </td>
-                  <td>{item.sku ?? "—"}</td>
-                  <td>{item.qboItemType === "NonInventory" ? "Non-inventory" : item.qboItemType ?? "—"}</td>
-                  <td>{item.unitCost ? `$${item.unitCost.toFixed(2)}` : "—"}</td>
-                  <td>{item.unitPrice ? `$${item.unitPrice.toFixed(2)}` : "—"}</td>
+                  {type === "all" && (
+                    <td>{item.qboItemType ? TYPE_LABELS[item.qboItemType] ?? item.qboItemType : "—"}</td>
+                  )}
+                  <td className="num">{money(item.unitCost)}</td>
+                  <td className="num">{margin(item.unitCost, item.unitPrice)}</td>
+                  <td className="num">{money(item.unitPrice)}</td>
                   <td>
                     <StockBadge
                       quantity={item.quantityOnHand ? item.quantityOnHand.toNumber() : null}
@@ -89,9 +193,9 @@ export default async function InventoryPage({
       {inactiveCount > 0 && (
         <p className="meta">
           {showInactive ? (
-            <Link href="/inventory">Hide {inactiveCount} inactive item(s)</Link>
+            <Link href={tabHref(type, q, false)}>Hide {inactiveCount} inactive item(s)</Link>
           ) : (
-            <Link href="/inventory?show=all">Show {inactiveCount} inactive item(s)</Link>
+            <Link href={tabHref(type, q, true)}>Show {inactiveCount} inactive item(s)</Link>
           )}
         </p>
       )}

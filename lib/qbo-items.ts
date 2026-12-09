@@ -21,7 +21,9 @@ type QboItem = {
   Id: string;
   Name: string;
   Sku?: string;
+  Description?: string;
   Type: string;
+  SyncToken?: string;
   Active?: boolean;
   UnitPrice?: number;
   PurchaseCost?: number;
@@ -88,6 +90,7 @@ export async function syncItemsFromQuickBooks(userId: string | null): Promise<It
       const data = {
         name: item.Name,
         sku: item.Sku || null,
+        description: item.Description || null,
         unitPrice: decimalOrNull(item.UnitPrice),
         unitCost: decimalOrNull(item.PurchaseCost),
         // Only Inventory items have a stock count in QuickBooks.
@@ -143,4 +146,48 @@ export async function syncItemsFromQuickBooks(userId: string | null): Promise<It
 
   await saveItemSyncSummary(summary, userId);
   return summary;
+}
+
+// ---- App → QuickBooks -------------------------------------------------------
+
+export type ItemEdits = {
+  name: string;
+  sku: string | null;
+  description: string | null;
+  unitCost: number | null;
+  unitPrice: number | null;
+};
+
+// Sends an edited item's fields to QuickBooks (a sparse update, so fields the
+// app doesn't manage, like accounts and stock, are left alone). Throws with a
+// readable message if QuickBooks refuses; the caller then keeps the local
+// item unchanged so the two never drift apart.
+export async function pushItemEditsToQuickBooks(
+  item: { qboItemId: string; qboRealmId: string | null },
+  edits: ItemEdits,
+) {
+  const connection = await getConnection();
+  if (!connection) {
+    throw new Error("QuickBooks isn't connected, so this item can't be updated there.");
+  }
+  if (item.qboRealmId && item.qboRealmId !== connection.realmId) {
+    throw new Error("This item belongs to a different QuickBooks company than the one connected.");
+  }
+
+  const current = await qboFetch<{ Item?: QboItem }>(`/item/${encodeURIComponent(item.qboItemId)}`);
+  if (!current.Item?.SyncToken) throw new Error("QuickBooks didn't return this item.");
+
+  await qboFetch("/item", {
+    method: "POST",
+    body: {
+      sparse: true,
+      Id: item.qboItemId,
+      SyncToken: current.Item.SyncToken,
+      Name: edits.name,
+      Sku: edits.sku ?? "",
+      Description: edits.description ?? "",
+      ...(edits.unitPrice !== null ? { UnitPrice: edits.unitPrice } : {}),
+      ...(edits.unitCost !== null ? { PurchaseCost: edits.unitCost } : {}),
+    },
+  });
 }

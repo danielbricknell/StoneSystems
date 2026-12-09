@@ -99,6 +99,13 @@ const DEFINITIONS = {
       return Array.from(new Set(types));
     },
   } as Definition<QboItemType[]>,
+  // When on, saving a QuickBooks item in the app also updates it in
+  // QuickBooks (two-way). When off, edits stay local and the next sync
+  // overwrites them with QuickBooks' values.
+  "qbo.items.pushEdits": {
+    default: true,
+    parse: (raw: unknown) => (typeof raw === "boolean" ? raw : null),
+  } as Definition<boolean>,
 };
 
 export type SettingKey = keyof typeof DEFINITIONS;

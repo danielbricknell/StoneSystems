@@ -7,7 +7,14 @@ import { isAdminRole, isFieldTechRole } from "@/lib/roles";
 // public so they render on the public /login and /request-service pages
 // too — unlike job attachments under /uploads, which stay gated behind a
 // session on purpose.
-const PUBLIC_PATHS = ["/login", "/api/health", "/request-service", "/logo.png", "/icon.png"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/api/health",
+  "/api/cron",
+  "/request-service",
+  "/logo.png",
+  "/icon.png",
+];
 
 // Field Techs get "job details, schedule, notes, and time entry only" per
 // the spec — everything else (customers, quotes, invoices, inventory,

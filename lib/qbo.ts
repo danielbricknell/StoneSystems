@@ -185,6 +185,25 @@ export async function getConnection() {
   return prisma.qboConnection.findFirst({ orderBy: { updatedAt: "desc" } });
 }
 
+type Connection = NonNullable<Awaited<ReturnType<typeof getConnection>>>;
+
+// Swap the refresh token for a new access + refresh token pair and save
+// them. Intuit's refresh-token window (≈100 days) restarts on every refresh.
+async function refreshConnection(connection: Connection) {
+  if (connection.refreshTokenExpiresAt.getTime() <= Date.now()) {
+    throw new Error("The QuickBooks connection has expired. Please reconnect.");
+  }
+  const tokens = await tokenRequest({
+    grant_type: "refresh_token",
+    refresh_token: decryptToken(connection.refreshTokenEnc),
+  });
+  await prisma.qboConnection.update({
+    where: { id: connection.id },
+    data: tokenFields(tokens),
+  });
+  return tokens;
+}
+
 // Returns a usable access token, refreshing (and saving the rotated refresh
 // token) when the current one is expired or about to expire.
 async function validAccessToken() {
@@ -195,19 +214,22 @@ async function validAccessToken() {
     return { token: decryptToken(connection.accessTokenEnc), realmId: connection.realmId };
   }
 
-  if (connection.refreshTokenExpiresAt.getTime() <= Date.now()) {
-    throw new Error("The QuickBooks connection has expired. Please reconnect.");
-  }
-
-  const tokens = await tokenRequest({
-    grant_type: "refresh_token",
-    refresh_token: decryptToken(connection.refreshTokenEnc),
-  });
-  await prisma.qboConnection.update({
-    where: { id: connection.id },
-    data: tokenFields(tokens),
-  });
+  const tokens = await refreshConnection(connection);
   return { token: tokens.access_token, realmId: connection.realmId };
+}
+
+// Keeps the connection from lapsing when nobody uses QuickBooks for a while:
+// Intuit drops a connection whose refresh token goes unused for ≈100 days, so
+// a daily job (vercel.json → /api/cron/qbo-keepalive) refreshes it. Skips the
+// refresh if it already happened in the last 20 hours.
+const KEEPALIVE_MIN_INTERVAL_MS = 20 * 60 * 60 * 1000;
+
+export async function keepConnectionAlive(): Promise<"not_connected" | "fresh" | "refreshed"> {
+  const connection = await getConnection();
+  if (!connection) return "not_connected";
+  if (Date.now() - connection.updatedAt.getTime() < KEEPALIVE_MIN_INTERVAL_MS) return "fresh";
+  await refreshConnection(connection);
+  return "refreshed";
 }
 
 // GET/POST against the QuickBooks Accounting API for the connected company.
@@ -234,7 +256,16 @@ export async function qboFetch<T = unknown>(
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`QuickBooks API ${res.status}: ${text.slice(0, 300)}`);
+    // QuickBooks explains refusals in Fault.Error[0] (e.g. "Duplicate Name
+    // Exists Error"); surface that instead of the raw JSON when present.
+    let reason = text.slice(0, 300);
+    try {
+      const fault = JSON.parse(text)?.Fault?.Error?.[0];
+      if (fault?.Message) reason = [fault.Message, fault.Detail].filter(Boolean).join(": ");
+    } catch {
+      // Not JSON; keep the raw text.
+    }
+    throw new Error(`QuickBooks API ${res.status}: ${reason}`);
   }
   return (await res.json()) as T;
 }
