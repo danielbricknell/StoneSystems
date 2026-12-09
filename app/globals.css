@@ -619,18 +619,22 @@ tr:last-child td {
   background: #f0f2f5;
 }
 
+/* Red text button (Delete, Reject). Like Jobber's buttons: highlighted on
+   hover, never underlined. */
 .btn-danger {
   background: none;
   color: #b91c1c;
   font-size: 0.8rem;
   font-weight: 600;
   border: none;
-  padding: 0;
+  border-radius: 6px;
+  padding: 0.25rem 0.5rem;
   cursor: pointer;
 }
 
 .btn-danger:hover {
-  text-decoration: underline;
+  background: #fde8e8;
+  text-decoration: none;
 }
 
 .checkbox-list {
