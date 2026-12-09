@@ -1172,3 +1172,168 @@ td.num {
   font-weight: 700;
   padding: 0 0.35rem;
 }
+
+/* ---- My Visits (works offline; laid out like Jobber's mobile app) ---------- */
+
+.visits {
+  max-width: 760px;
+}
+
+.btn-small {
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.btn[aria-disabled="true"],
+.btn[aria-disabled="true"]:hover {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: #eef0f3;
+}
+
+.visits-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: #eef3fa;
+  color: #3d4654;
+  font-size: 0.875rem;
+}
+
+.visits-status-offline {
+  background: #fff4e0;
+  color: #7a4b00;
+}
+
+.visits-back {
+  display: inline-block;
+  margin-bottom: 0.75rem;
+  padding: 0.25rem 0.5rem;
+  margin-left: -0.5rem;
+  border-radius: 6px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.visits-back:hover {
+  background: var(--nav-hover, #dce2eb);
+  text-decoration: none;
+}
+
+.visits-day {
+  margin-bottom: 1.25rem;
+}
+
+.visits-day-heading {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5b6472;
+}
+
+.visits-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.visit-card {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr auto;
+  align-items: start;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #e3e7ee;
+  border-left: 4px solid var(--brand-blue);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+}
+
+.visit-card:hover {
+  background: #f4f7fb;
+  text-decoration: none;
+}
+
+.visit-card-time {
+  display: grid;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.visit-card-time .meta {
+  font-weight: 500;
+}
+
+.visit-card-main {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.visit-client {
+  font-weight: 700;
+  font-size: 1.05rem;
+  margin: 0 0 0.25rem;
+}
+
+.visit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.visit-text {
+  white-space: pre-wrap;
+}
+
+.visit-contacts,
+.visit-lines,
+.visit-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.visit-contacts li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.visit-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.visit-notes li + li {
+  border-top: 1px solid #eef0f3;
+  padding-top: 0.6rem;
+}
+
+.visit-notes p {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .visit-card {
+    grid-template-columns: 4.75rem 1fr;
+  }
+  .visit-card .badge {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

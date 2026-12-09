@@ -9,6 +9,7 @@ import SidebarNav from "@/components/SidebarNav";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { getSetting } from "@/lib/settings";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
+import { ClearOfflineData, OfflineSync } from "@/components/OfflineSync";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -47,6 +48,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <ServiceWorkerRegister />
         {session ? (
           <div className="app-shell">
+            <OfflineSync userId={session.userId} />
             <SidebarNav isFieldTech={isFieldTechRole(session.roleName)} />
             <div className="app-main">
               <header className="topbar">
@@ -67,6 +69,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </div>
         ) : (
           <>
+            <ClearOfflineData />
             <nav className="topnav">
               <Link href="/" className="brand-logo">
                 {/* eslint-disable-next-line @next/next/no-img-element -- small static

@@ -70,6 +70,12 @@ const ICONS = {
       <path d="M3 7.5L12 12l9-4.5M12 12v9" />
     </>,
   ),
+  visits: svg(
+    <>
+      <path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </>,
+  ),
   depots: svg(<path d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10" />),
 };
 
@@ -80,6 +86,7 @@ function groupsFor(isFieldTech: boolean): NavItem[][] {
       [
         { href: "/", label: "Home", icon: ICONS.home },
         { href: "/schedule", label: "Schedule", icon: ICONS.schedule },
+        { href: "/visits", label: "My Visits", icon: ICONS.visits },
       ],
       [
         { href: "/jobs", label: "Jobs", icon: ICONS.jobs },
@@ -91,6 +98,7 @@ function groupsFor(isFieldTech: boolean): NavItem[][] {
     [
       { href: "/", label: "Home", icon: ICONS.home },
       { href: "/schedule", label: "Schedule", icon: ICONS.schedule },
+      { href: "/visits", label: "My Visits", icon: ICONS.visits },
     ],
     [
       { href: "/customers", label: "Customers", icon: ICONS.customers },

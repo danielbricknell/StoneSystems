@@ -1,0 +1,129 @@
+// The "work pack": one person's own visits in the offline window, with what
+// they need to do each job. The phone keeps a copy so "My Visits" works with
+// no signal (see .claude/offline-field-work-plan.md). Server-only.
+
+import { prisma } from "./prisma";
+import { getSetting, type OfflineSettings } from "./settings";
+import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
+
+export type WorkPackVisit = {
+  id: string;
+  start: string; // ISO instant
+  end: string;
+  status: string;
+  job: {
+    id: string;
+    title: string;
+    description: string | null;
+    type: string;
+    status: string;
+    priority: string | null;
+  };
+  customer: { name: string; phone: string | null; email: string | null };
+  property: { label: string | null; address: string | null; accessNotes: string | null };
+  contacts: { name: string; role: string | null; phone: string | null; email: string | null }[];
+  team: string[]; // everyone on this visit's job at the same time, incl. me
+  lineItems: { description: string; quantity: string }[];
+  notes: { body: string; author: string; createdAt: string }[];
+};
+
+export type WorkPack = {
+  version: 1;
+  userId: string;
+  userName: string;
+  generatedAt: string;
+  window: { from: string; to: string }; // Eastern calendar dates, inclusive
+  refreshMinutes: number;
+  keepOffline?: boolean; // set by the endpoint
+  visits: WorkPackVisit[];
+};
+
+export async function buildWorkPack(
+  user: { userId: string; fullName: string },
+  settings?: OfflineSettings,
+  now: Date = new Date(),
+): Promise<WorkPack> {
+  const config = settings ?? (await getSetting("offline.fieldWork"));
+  const today = businessDateString(now);
+  const from = addCalendarDays(today, -config.daysBack);
+  const to = addCalendarDays(today, config.daysAhead);
+  const rangeStart = startOfBusinessDay(from);
+  const rangeEnd = startOfBusinessDay(addCalendarDays(to, 1));
+
+  const appointments = await prisma.appointment.findMany({
+    where: { userId: user.userId, startTime: { lt: rangeEnd }, endTime: { gt: rangeStart } },
+    orderBy: { startTime: "asc" },
+    include: {
+      job: {
+        include: {
+          customer: true,
+          property: { include: { contactProperties: { include: { contact: true } } } },
+          lineItems: { orderBy: { createdAt: "asc" } },
+          notes: { orderBy: { createdAt: "desc" }, include: { user: { select: { fullName: true } } } },
+          appointments: { include: { user: { select: { fullName: true } } } },
+        },
+      },
+    },
+  });
+
+  const phone = (value: string | null) => (config.includePhones ? value : null);
+
+  return {
+    version: 1,
+    userId: user.userId,
+    userName: user.fullName,
+    generatedAt: now.toISOString(),
+    window: { from, to },
+    refreshMinutes: config.refreshMinutes,
+    visits: appointments.map((a) => {
+      const { job } = a;
+      const team = Array.from(
+        new Set(
+          job.appointments
+            .filter((other) => other.startTime < a.endTime && other.endTime > a.startTime)
+            .map((other) => other.user.fullName),
+        ),
+      );
+      return {
+        id: a.id,
+        start: a.startTime.toISOString(),
+        end: a.endTime.toISOString(),
+        status: a.status,
+        job: {
+          id: job.id,
+          title: job.title,
+          description: job.description,
+          type: job.type,
+          status: job.status,
+          priority: job.priority,
+        },
+        customer: {
+          name: job.customer.name,
+          phone: phone(job.customer.phone),
+          email: job.customer.email,
+        },
+        property: {
+          label: job.property.label,
+          address: job.property.address,
+          accessNotes: job.property.accessNotes,
+        },
+        contacts: job.property.contactProperties.map(({ contact }) => ({
+          name: contact.name,
+          role: contact.role,
+          phone: phone(contact.phone),
+          email: contact.email,
+        })),
+        team,
+        lineItems: job.lineItems.map((li) => ({
+          description: li.description,
+          quantity: li.quantity.toString(),
+        })),
+        notes: job.notes.map((n) => ({
+          body: n.body,
+          author: n.user.fullName,
+          createdAt: n.createdAt.toISOString(),
+        })),
+      };
+    }),
+  };
+}
