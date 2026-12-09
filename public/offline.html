@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Offline</title>
+    <style>
+      body { font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #f4f6f8; color: #1a1d21; }
+      main { text-align: center; padding: 2rem; max-width: 22rem; }
+      img { width: 72px; height: 72px; }
+      h1 { font-size: 1.25rem; margin: 1rem 0 0.5rem; }
+      p { color: #5b6470; line-height: 1.5; }
+      button { margin-top: 1rem; padding: 0.6rem 1.2rem; border: 0; border-radius: 6px; background: #2569b0; color: #fff; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
+      button:hover { background: #1d5491; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/icon-192.png" alt="" />
+      <h1>You're offline</h1>
+      <p>Check your internet connection, then try again.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+  </body>
+</html>

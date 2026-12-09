@@ -16,6 +16,11 @@ const PUBLIC_PATHS = [
   "/request-service",
   "/logo.png",
   "/icon.png",
+  // Installable app: the browser fetches these without a session.
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/offline.html",
+  "/icons",
 ];
 
 // Field Techs get "job details, schedule, notes, and time entry only" per

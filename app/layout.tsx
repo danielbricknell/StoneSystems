@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Montserrat } from "next/font/google";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { isAdminRole, isFieldTechRole } from "@/lib/roles";
 import SidebarNav from "@/components/SidebarNav";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { getSetting } from "@/lib/settings";
+import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -26,8 +27,16 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: `${name} — Field Service`,
     description: "Customer, job, scheduling, and QBO sync management.",
+    // Installed on iPhone/iPad (Share → Add to Home Screen) it opens
+    // full-screen like an app.
+    appleWebApp: { capable: true, title: name, statusBarStyle: "default" },
+    icons: { apple: "/icons/apple-touch-icon.png" },
   };
 }
+
+export const viewport: Viewport = {
+  themeColor: "#2569b0",
+};
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
@@ -35,6 +44,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en" className={montserrat.variable}>
       <body>
+        <ServiceWorkerRegister />
         {session ? (
           <div className="app-shell">
             <SidebarNav isFieldTech={isFieldTechRole(session.roleName)} />
