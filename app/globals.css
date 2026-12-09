@@ -1080,3 +1080,91 @@ td.num {
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* ---- Inventory row "…" menu ---------------------------------------------- */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Sits above the row's stretched link so it doesn't open the item. */
+.row-menu-cell {
+  position: relative;
+  z-index: 1;
+  width: 1%;
+  text-align: right;
+}
+
+.row-menu-button {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  padding: 0.15rem 0.55rem;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  color: #374151;
+}
+
+.row-menu-button:hover,
+.row-menu-button[aria-expanded="true"] {
+  background: #eef0f3;
+  border-color: #d5d9df;
+}
+
+.row-menu-list {
+  position: fixed;
+  z-index: 60;
+  min-width: 170px;
+  padding: 0.35rem;
+  background: #fff;
+  border: 1px solid #e3e5e8;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
+  text-align: left;
+}
+
+.row-menu-item {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: #111827;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.row-menu-item:hover,
+.row-menu-item:focus-visible {
+  background: var(--nav-hover);
+  text-decoration: none;
+}
+
+/* Lift the open menu's cell above later rows' menu buttons. */
+.row-menu-cell:has([aria-expanded="true"]) {
+  z-index: 2;
+}
+
+.fieldset {
+  border: 1px solid #e3e5e8;
+  border-radius: 8px;
+  padding: 0.75rem 1rem 0.25rem;
+  margin: 0 0 1rem;
+}
+
+.fieldset legend {
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 0 0.35rem;
+}

@@ -33,6 +33,14 @@ function nonNegativeNumber(raw: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+// QuickBooks account ids (null = automatic) used when creating items there.
+export type ItemAccounts = {
+  income: string | null; // sales of the item
+  expense: string | null; // purchase cost / cost of goods sold
+  asset: string | null; // inventory asset (Inventory items only)
+  adjustment: string | null; // where stock changes made in the app are posted
+};
+
 export type CompanyDetails = {
   name: string;
   phone: string;
@@ -99,13 +107,25 @@ const DEFINITIONS = {
       return Array.from(new Set(types));
     },
   } as Definition<QboItemType[]>,
-  // When on, saving a QuickBooks item in the app also updates it in
-  // QuickBooks (two-way). When off, edits stay local and the next sync
-  // overwrites them with QuickBooks' values.
-  "qbo.items.pushEdits": {
-    default: true,
-    parse: (raw: unknown) => (typeof raw === "boolean" ? raw : null),
-  } as Definition<boolean>,
+  // QuickBooks accounts given to items created from this app, and the account
+  // stock changes made in the app are posted to. null means "automatic": copy
+  // them from an existing QuickBooks item of the same type; for stock changes,
+  // QuickBooks' own "Inventory Shrinkage" account, else the item's
+  // cost-of-goods account.
+  "qbo.items.accounts": {
+    default: { income: null, expense: null, asset: null, adjustment: null } as ItemAccounts,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const id = (v: unknown) => (typeof v === "string" && /^\d+$/.test(v) ? v : null);
+      return {
+        income: id(input.income),
+        expense: id(input.expense),
+        asset: id(input.asset),
+        adjustment: id(input.adjustment),
+      };
+    },
+  } as Definition<ItemAccounts>,
 };
 
 export type SettingKey = keyof typeof DEFINITIONS;
