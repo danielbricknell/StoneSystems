@@ -1,5 +1,9 @@
 # StoneSystems
 
+## Meeting notes
+
+- Planning meetings with Daniel live in `docs/meetings/` (start with `2026-12-08-custom-business-software-planning.md`: scope, Jobber gaps to fix, features to copy). Read them before planning a feature; add new meetings there as `YYYY-MM-DD-<topic>.md`.
+
 ## Git workflow (non-negotiable)
 
 - ALWAYS work on a new branch. Never commit or push directly to `main`.

@@ -22,7 +22,7 @@ export default async function ServiceRequestsPage() {
       {requests.length === 0 ? (
         <p className="empty">No incoming requests yet.</p>
       ) : (
-        <table>
+        <table className="table-clickable">
           <thead>
             <tr>
               <th>Received</th>
@@ -36,7 +36,7 @@ export default async function ServiceRequestsPage() {
             {requests.map((request) => (
               <tr key={request.id}>
                 <td>
-                  <Link href={`/service-requests/${request.id}`}>
+                  <Link href={`/service-requests/${request.id}`} className="row-link">
                     {formatDateTime(request.receivedAt)}
                   </Link>
                 </td>
