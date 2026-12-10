@@ -1,5 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "github": {
+    "silent": true
+  },
   "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in claude/*) echo 'Skipping preview for claude/* branch (previewed locally)'; exit 0;; *) exit 1;; esac",
   "crons": [
     {
