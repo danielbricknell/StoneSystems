@@ -7,8 +7,13 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  // Migrations (prisma migrate deploy, run by every build) use Neon's direct
+  // connection: the lock Prisma takes while migrating is then released as
+  // soon as the build ends. Through the pooled connection it could stay held
+  // and block the next build (production deploy failed 2026-12-10).
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 // ---------------------------------------------------------------------------
