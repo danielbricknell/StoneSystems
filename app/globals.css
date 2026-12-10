@@ -799,6 +799,18 @@ tr:last-child td {
   border: 1px solid #e3e5e8;
 }
 
+/* Phones: a table wider than the screen scrolls sideways inside its own box.
+   Otherwise it widens the whole page, and the bottom tab bar stretches off
+   the screen with it. */
+@media (max-width: 768px) {
+  .app-content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 .table-scroll {
   overflow-x: auto;
 }
@@ -1061,7 +1073,8 @@ tr:last-child td {
 
 @media (max-width: 900px) {
   .settings-layout {
-    grid-template-columns: 1fr;
+    /* minmax(0, ...) so a wide table can't stretch the column past the screen. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
   }
 }
