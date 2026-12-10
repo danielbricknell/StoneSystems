@@ -3,7 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
-import { loadWorkPack, refreshWorkPack, WORK_PACK_EVENT } from "@/lib/offline-store";
+import {
+  discardChange,
+  loadOutbox,
+  loadWorkPack,
+  OUTBOX_EVENT,
+  type OutboxItem,
+  queueChange,
+  refreshWorkPack,
+  syncOutbox,
+  WORK_PACK_EVENT,
+} from "@/lib/offline-store";
 import type { WorkPack, WorkPackVisit } from "@/lib/work-pack";
 
 // Times here use the device's own time zone (the offline-mode exception to
@@ -54,6 +64,49 @@ function useOnline() {
   return online;
 }
 
+function useOutbox(userId: string | undefined) {
+  const [items, setItems] = useState<OutboxItem[]>([]);
+  useEffect(() => {
+    loadOutbox().then(setItems);
+    const onChange = (event: Event) => setItems((event as CustomEvent<OutboxItem[]>).detail);
+    window.addEventListener(OUTBOX_EVENT, onChange);
+    return () => window.removeEventListener(OUTBOX_EVENT, onChange);
+  }, []);
+  // Only this person's own changes are shown (and sent).
+  return items.filter((item) => item.userId === userId);
+}
+
+type OpenTimer = {
+  jobId: string;
+  jobTitle: string;
+  since: string;
+  timeEntryId?: string; // clocked in online
+  clockInChangeId?: string; // clocked in on this device, maybe not sent yet
+};
+
+// Am I clocked in right now? What the server last said, then the changes
+// made on this device since.
+function openTimer(pack: WorkPack, outbox: OutboxItem[]): OpenTimer | null {
+  let open: OpenTimer | null = pack.openEntry
+    ? {
+        jobId: pack.openEntry.jobId,
+        jobTitle: pack.openEntry.jobTitle,
+        since: pack.openEntry.clockIn,
+        timeEntryId: pack.openEntry.id,
+      }
+    : null;
+  for (const item of outbox) {
+    if (item.error) continue;
+    if (item.type === "clock-in") {
+      const title = pack.visits.find((v) => v.job.id === item.jobId)?.job.title ?? "a job";
+      open = { jobId: item.jobId, jobTitle: title, since: item.at, clockInChangeId: item.id };
+    } else if (item.type === "clock-out") {
+      open = null;
+    }
+  }
+  return open;
+}
+
 function useVisitHash() {
   const [visitId, setVisitId] = useState<string | null>(null);
   useEffect(() => {
@@ -73,9 +126,13 @@ export function MyVisits() {
   const [refreshing, setRefreshing] = useState(false);
   // Online, but the server couldn't be reached (or answered with an error).
   const [unreachable, setUnreachable] = useState(false);
+  const outbox = useOutbox(pack?.userId);
+  const waiting = outbox.filter((item) => !item.error);
+  const failed = outbox.filter((item) => item.error);
 
   const refresh = useCallback(async (force: boolean) => {
     setRefreshing(true);
+    await syncOutbox();
     const result = await refreshWorkPack({ force });
     setRefreshing(false);
     if (result.status === "ok") {
@@ -122,11 +179,37 @@ export function MyVisits() {
       ) : (
         <span>{pack ? `Updated ${timeFormat.format(new Date(pack.generatedAt))}` : "Loading…"}</span>
       )}
+      {waiting.length > 0 && (
+        <span className="visits-waiting">
+          {waiting.length} {waiting.length === 1 ? "change" : "changes"} waiting to sync
+        </span>
+      )}
       {online && (
         <button type="button" className="btn btn-secondary btn-small" onClick={() => refresh(true)} disabled={refreshing}>
-          {refreshing ? "Refreshing…" : "Refresh"}
+          {refreshing ? "Syncing…" : waiting.length > 0 ? "Sync now" : "Refresh"}
         </button>
       )}
+    </div>
+  );
+
+  const problems = failed.length > 0 && (
+    <div className="notice notice-danger visits-failed" role="alert">
+      <p>
+        <strong>
+          {failed.length} {failed.length === 1 ? "change" : "changes"} couldn&apos;t be saved.
+        </strong>{" "}
+        Tell the office if it matters, then discard.
+      </p>
+      <ul>
+        {failed.map((item) => (
+          <li key={item.id}>
+            {describeChange(item, pack)} — {item.error}{" "}
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => discardChange(item.id)}>
+              Discard
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 
@@ -150,7 +233,19 @@ export function MyVisits() {
 
   if (visitId) {
     return visit ? (
-      <VisitDetail visit={visit} online={!usingSavedCopy} status={status} />
+      <VisitDetail
+        visit={visit}
+        online={!usingSavedCopy}
+        status={
+          <>
+            {status}
+            {problems}
+          </>
+        }
+        timer={openTimer(pack, outbox)}
+        outbox={outbox}
+        userName={pack.userName}
+      />
     ) : (
       <>
         <a href="#" className="visits-back">
@@ -180,6 +275,7 @@ export function MyVisits() {
         <h1>My Visits</h1>
       </div>
       {status}
+      {problems}
       {groups.length === 0 ? (
         <p className="empty">No visits for you between yesterday and the next few days.</p>
       ) : (
@@ -211,16 +307,65 @@ export function MyVisits() {
   );
 }
 
+function describeChange(item: OutboxItem, pack: WorkPack | null) {
+  const title = pack?.visits.find((v) => v.job.id === item.jobId)?.job.title ?? "a job";
+  const when = dateTimeFormat.format(new Date(item.at));
+  if (item.type === "note") {
+    const text = item.body.length > 120 ? `${item.body.slice(0, 120)}…` : item.body;
+    return `Note on ${title} (${when}): "${text}"`;
+  }
+  return `${item.type === "clock-in" ? "Clock in" : "Clock out"} on ${title} (${when})`;
+}
+
 function VisitDetail({
   visit,
   online,
   status,
+  timer,
+  outbox,
+  userName,
 }: {
   visit: WorkPackVisit;
   online: boolean;
   status: React.ReactNode;
+  timer: OpenTimer | null;
+  outbox: OutboxItem[];
+  userName: string;
 }) {
   const { job, customer, property } = visit;
+  const [noteBody, setNoteBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pendingNotes = outbox.filter(
+    (item): item is Extract<OutboxItem, { type: "note" }> =>
+      item.type === "note" && item.jobId === job.id && !item.error,
+  );
+  const onThisJob = timer?.jobId === job.id;
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+    }
+  }
+  const clockIn = () => run(() => queueChange({ type: "clock-in", jobId: job.id }));
+  const clockOut = (open: OpenTimer) =>
+    run(() =>
+      queueChange({
+        type: "clock-out",
+        jobId: open.jobId,
+        timeEntryId: open.timeEntryId,
+        clockInChangeId: open.timeEntryId ? undefined : open.clockInChangeId,
+      }),
+    );
+  async function addNote(event: React.FormEvent) {
+    event.preventDefault();
+    const body = noteBody.trim();
+    if (!body) return;
+    await run(() => queueChange({ type: "note", jobId: job.id, body }));
+    setNoteBody("");
+  }
   const phone = customer.phone ?? visit.contacts.find((c) => c.phone)?.phone ?? null;
 
   return (
@@ -267,6 +412,35 @@ function VisitDetail({
             </span>
           )}
         </div>
+      </div>
+
+      <div className="card visit-timer">
+        <p className="section-title">Time tracking</p>
+        {timer && onThisJob ? (
+          <>
+            <p>
+              Clocked in since <strong>{timeFormat.format(new Date(timer.since))}</strong>
+            </p>
+            <button type="button" className="btn" onClick={() => clockOut(timer)} disabled={busy}>
+              Clock Out
+            </button>
+          </>
+        ) : timer ? (
+          <>
+            <p>
+              You&apos;re clocked in on <strong>{timer.jobTitle}</strong> since{" "}
+              {timeFormat.format(new Date(timer.since))}. Clock out of it before clocking in here.
+            </p>
+            <button type="button" className="btn btn-secondary" onClick={() => clockOut(timer)} disabled={busy}>
+              Clock out of {timer.jobTitle}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn" onClick={clockIn} disabled={busy}>
+            Clock In
+          </button>
+        )}
+        {!online && <p className="meta">Saved on this device; it syncs when you&apos;re back online.</p>}
       </div>
 
       <div className="card">
@@ -337,10 +511,39 @@ function VisitDetail({
 
       <div className="card">
         <p className="section-title">Notes</p>
-        {visit.notes.length === 0 ? (
+        <form className="stack visit-note-form" onSubmit={addNote}>
+          <label htmlFor="noteBody" className="sr-only">
+            New note
+          </label>
+          <textarea
+            id="noteBody"
+            rows={3}
+            placeholder="Add a note…"
+            value={noteBody}
+            onChange={(e) => setNoteBody(e.target.value)}
+          />
+          <div>
+            <button type="submit" className="btn" disabled={busy || !noteBody.trim()}>
+              Save Note
+            </button>
+          </div>
+        </form>
+        {visit.notes.length === 0 && pendingNotes.length === 0 ? (
           <p className="meta">No notes yet.</p>
         ) : (
           <ul className="visit-notes">
+            {pendingNotes
+              .slice()
+              .reverse()
+              .map((n) => (
+                <li key={n.id}>
+                  <p className="meta">
+                    {userName} · {dateTimeFormat.format(new Date(n.at))}{" "}
+                    <span className="badge badge-warning">Waiting to sync</span>
+                  </p>
+                  <p className="visit-text">{n.body}</p>
+                </li>
+              ))}
             {visit.notes.map((n, i) => (
               <li key={i}>
                 <p className="meta">

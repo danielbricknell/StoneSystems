@@ -324,6 +324,9 @@ model JobNote {
   jobId  String @map("job_id") @db.Uuid
   userId String @map("user_id") @db.Uuid
   body   String
+  // Set when the note was written offline: the phone's id for the change,
+  // so a retried sync never adds it twice.
+  clientChangeId String? @unique @map("client_change_id")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -465,6 +468,12 @@ model TimeEntry {
   approvedAt        DateTime?               @map("approved_at")
   qboTimeActivityId String?                 @map("qbo_time_activity_id")
   qboSyncStatus     QboSyncStatus?          @map("qbo_sync_status")
+  // Offline clock in/out: the phone's ids for those changes (a retried sync
+  // never applies them twice), and why the office should check the entry
+  // (null = nothing to check).
+  clockInChangeId  String? @unique @map("clock_in_change_id")
+  clockOutChangeId String? @unique @map("clock_out_change_id")
+  reviewReason     String? @map("review_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

@@ -35,6 +35,8 @@ export type WorkPack = {
   window: { from: string; to: string }; // Eastern calendar dates, inclusive
   refreshMinutes: number;
   keepOffline?: boolean; // set by the endpoint
+  // My time entry that's clocked in right now (on any job), if any.
+  openEntry: { id: string; jobId: string; jobTitle: string; clockIn: string } | null;
   visits: WorkPackVisit[];
 };
 
@@ -66,6 +68,12 @@ export async function buildWorkPack(
     },
   });
 
+  const open = await prisma.timeEntry.findFirst({
+    where: { userId: user.userId, clockOut: null },
+    orderBy: { clockIn: "desc" },
+    include: { job: { select: { title: true } } },
+  });
+
   const phone = (value: string | null) => (config.includePhones ? value : null);
 
   return {
@@ -75,6 +83,9 @@ export async function buildWorkPack(
     generatedAt: now.toISOString(),
     window: { from, to },
     refreshMinutes: config.refreshMinutes,
+    openEntry: open
+      ? { id: open.id, jobId: open.jobId, jobTitle: open.job.title, clockIn: open.clockIn.toISOString() }
+      : null,
     visits: appointments.map((a) => {
       const { job } = a;
       const team = Array.from(
