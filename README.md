@@ -246,7 +246,8 @@ automatically.
    `prisma generate && prisma migrate deploy && next build`, so every
    deploy applies pending migrations before building).
 3. **Provision storage** from the project's **Storage** tab in Vercel:
-   - **Neon (Postgres)** — creating it sets `DATABASE_URL` for you.
+   - **Neon (Postgres)** — creating it sets `DATABASE_URL` (pooled, used by
+     the app) and `DATABASE_URL_UNPOOLED` (direct, used by migrations) for you.
    - **Blob** — creating it sets `BLOB_READ_WRITE_TOKEN` for you, which is
      what flips `lib/storage.ts` over from local disk to Blob uploads.
 4. **Set the remaining environment variables** under Project Settings →
