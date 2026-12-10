@@ -28,7 +28,7 @@ export default async function JobsPage() {
       {jobs.length === 0 ? (
         <p className="empty">No jobs yet. Create one once you have a customer and property.</p>
       ) : (
-        <table>
+        <table className="table-clickable">
           <thead>
             <tr>
               <th>Title</th>
@@ -43,7 +43,7 @@ export default async function JobsPage() {
             {jobs.map((job) => (
               <tr key={job.id}>
                 <td>
-                  <Link href={`/jobs/${job.id}`}>{job.title}</Link>
+                  <Link href={`/jobs/${job.id}`} className="row-link">{job.title}</Link>
                 </td>
                 <td>{job.customer.name}</td>
                 <td>{job.property.label ?? job.property.address ?? "—"}</td>

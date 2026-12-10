@@ -23,7 +23,7 @@ export default async function QuotesPage() {
       {quotes.length === 0 ? (
         <p className="empty">No quotes yet.</p>
       ) : (
-        <table>
+        <table className="table-clickable">
           <thead>
             <tr>
               <th>Customer</th>
@@ -36,7 +36,7 @@ export default async function QuotesPage() {
             {quotes.map((quote) => (
               <tr key={quote.id}>
                 <td>
-                  <Link href={`/quotes/${quote.id}`}>{quote.customer.name}</Link>
+                  <Link href={`/quotes/${quote.id}`} className="row-link">{quote.customer.name}</Link>
                 </td>
                 <td>{quote.property?.label ?? quote.property?.address ?? "—"}</td>
                 <td>

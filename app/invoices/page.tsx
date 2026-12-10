@@ -25,7 +25,7 @@ export default async function InvoicesPage() {
       {invoices.length === 0 ? (
         <p className="empty">No invoices yet.</p>
       ) : (
-        <table>
+        <table className="table-clickable">
           <thead>
             <tr>
               <th>Job</th>
@@ -38,7 +38,7 @@ export default async function InvoicesPage() {
             {invoices.map((invoice) => (
               <tr key={invoice.id}>
                 <td>
-                  <Link href={`/jobs/${invoice.job.id}`}>{invoice.job.title}</Link>
+                  <Link href={`/jobs/${invoice.job.id}`} className="row-link">{invoice.job.title}</Link>
                 </td>
                 <td>{invoice.job.customer.name}</td>
                 <td>

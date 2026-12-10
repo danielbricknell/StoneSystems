@@ -24,8 +24,28 @@ a {
   text-decoration: none;
 }
 
+/* Jobber-style: links highlight on hover and are never underlined. Plain
+   links (no class) get a soft tinted background; the box-shadow pads the
+   highlight without shifting the surrounding text. Classed links (.btn,
+   .tab-link, .row-link, ...) style their own hover. */
 a:hover {
-  text-decoration: underline;
+  text-decoration: none;
+}
+
+a:not([class]) {
+  border-radius: 4px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+a:not([class]):hover {
+  color: var(--brand-blue-dark);
+  background: #e3edf8;
+  box-shadow: 0 0 0 3px #e3edf8;
+}
+
+a:not([class]):focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
 }
 
 /* Logged-out header (login / public request form). */
@@ -1012,7 +1032,7 @@ td.num {
 }
 
 .table-clickable tbody tr:hover {
-  background: #f5f7fa;
+  background: #e9eef5;
 }
 
 .row-link {

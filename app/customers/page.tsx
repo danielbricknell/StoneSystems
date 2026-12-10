@@ -19,7 +19,7 @@ export default async function CustomersPage() {
       {customers.length === 0 ? (
         <p className="empty">No customers yet. Add your first one to get started.</p>
       ) : (
-        <table>
+        <table className="table-clickable">
           <thead>
             <tr>
               <th>Name</th>
@@ -32,7 +32,7 @@ export default async function CustomersPage() {
             {customers.map((customer) => (
               <tr key={customer.id}>
                 <td>
-                  <Link href={`/customers/${customer.id}`}>{customer.name}</Link>
+                  <Link href={`/customers/${customer.id}`} className="row-link">{customer.name}</Link>
                 </td>
                 <td>{customer.phone ?? "—"}</td>
                 <td>{customer.email ?? "—"}</td>
