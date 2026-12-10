@@ -6,6 +6,18 @@ import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { approveTimeEntry, rejectTimeEntry } from "./actions";
 import { formatDateTime } from "@/lib/time";
 
+// Time entries clocked offline that clashed with something (see
+// lib/field-sync.ts) carry a reason for the office to check.
+function ReviewFlag({ reason }: { reason: string | null }) {
+  if (!reason) return null;
+  return (
+    <div className="review-flag">
+      <span className="badge badge-danger">Needs review</span>
+      <span className="meta">{reason}</span>
+    </div>
+  );
+}
+
 function formatMinutes(clockIn: Date, clockOut: Date | null, breakMinutes: number | null) {
   if (!clockOut) return "—";
   const rawMinutes = Math.round((clockOut.getTime() - clockIn.getTime()) / 60000) - (breakMinutes ?? 0);
@@ -72,6 +84,7 @@ export default async function TimePage() {
                     <span className={statusBadgeClass(entry.approvalStatus)}>
                       {formatEnum(entry.approvalStatus)}
                     </span>
+                    <ReviewFlag reason={entry.reviewReason} />
                   </td>
                 </tr>
               ))}
@@ -104,7 +117,10 @@ export default async function TimePage() {
                 const rejectThisEntry = rejectTimeEntry.bind(null, entry.id);
                 return (
                   <tr key={entry.id}>
-                    <td>{entry.user.fullName}</td>
+                    <td>
+                      {entry.user.fullName}
+                      <ReviewFlag reason={entry.reviewReason} />
+                    </td>
                     <td>
                       <Link href={`/jobs/${entry.jobId}`}>{entry.job.title}</Link>
                     </td>
