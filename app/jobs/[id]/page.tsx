@@ -252,7 +252,7 @@ export default async function JobDetailPage({
             <tbody>
               {job.lineItems.map((item) => (
                 <tr key={item.id}>
-                  <td>{item.description}</td>
+                  <td className="cell-text">{item.description}</td>
                   <td>{item.quantity.toString()}</td>
                   {canViewFinancials && (
                     <>

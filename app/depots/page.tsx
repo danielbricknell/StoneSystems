@@ -42,7 +42,7 @@ export default async function DepotsPage() {
                 <td>
                   <span className="badge">{formatEnum(depot.type)}</span>
                 </td>
-                <td>{depot.address ?? "—"}</td>
+                <td className="cell-text">{depot.address ?? "—"}</td>
                 <td>{depot.assignedUser?.fullName ?? "—"}</td>
                 <td>{depot._count.inventoryItems}</td>
               </tr>

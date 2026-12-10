@@ -809,6 +809,41 @@ tr:last-child td {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
+
+  /* As in Jobber: short values (dates, times, names, statuses, amounts) stay
+     on one line. Free text (job titles, addresses, notes, descriptions) gets
+     room to wrap a line or two instead of one word per line. */
+  .app-content th,
+  .app-content td {
+    white-space: nowrap;
+  }
+
+  .app-content td.cell-text {
+    white-space: normal;
+    min-width: 11rem;
+    max-width: 16rem;
+  }
+
+  /* Inside a .table-scroll box the box does the scrolling, so the table
+     stays a normal table (no second scroll area inside the first). */
+  .app-content .table-scroll table {
+    display: table;
+    max-width: none;
+    overflow: visible;
+  }
+}
+
+/* Any screen size: dates, times and durations never split across lines. */
+td.nowrap,
+th.nowrap {
+  white-space: nowrap;
+}
+
+/* Many-column tables (Timesheet): tighter side padding so they fit. */
+.table-compact th,
+.table-compact td {
+  padding-left: 0.7rem;
+  padding-right: 0.7rem;
 }
 
 .table-scroll {

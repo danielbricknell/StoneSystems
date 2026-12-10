@@ -56,8 +56,8 @@ export default async function CustomerDetailPage({
               {customer.properties.map((property) => (
                 <tr key={property.id}>
                   <td>{property.label ?? "—"}</td>
-                  <td>{property.address ?? "—"}</td>
-                  <td>{property.accessNotes ?? "—"}</td>
+                  <td className="cell-text">{property.address ?? "—"}</td>
+                  <td className="cell-text">{property.accessNotes ?? "—"}</td>
                 </tr>
               ))}
             </tbody>

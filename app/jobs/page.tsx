@@ -42,11 +42,11 @@ export default async function JobsPage() {
           <tbody>
             {jobs.map((job) => (
               <tr key={job.id}>
-                <td>
+                <td className="cell-text">
                   <Link href={`/jobs/${job.id}`} className="row-link">{job.title}</Link>
                 </td>
                 <td>{job.customer.name}</td>
-                <td>{job.property.label ?? job.property.address ?? "—"}</td>
+                <td className="cell-text">{job.property.label ?? job.property.address ?? "—"}</td>
                 <td>{formatEnum(job.type)}</td>
                 <td>
                   <span className={statusBadgeClass(job.status)}>{formatEnum(job.status)}</span>
