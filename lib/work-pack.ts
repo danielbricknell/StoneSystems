@@ -25,6 +25,8 @@ export type WorkPackVisit = {
   team: string[]; // everyone on this visit's job at the same time, incl. me
   lineItems: { description: string; quantity: string }[];
   notes: { body: string; author: string; createdAt: string }[];
+  // Photos on the job (they open only with signal; not kept on the phone).
+  photos: { url: string; category: string | null; author: string; createdAt: string }[];
 };
 
 export type WorkPack = {
@@ -62,6 +64,7 @@ export async function buildWorkPack(
           property: { include: { contactProperties: { include: { contact: true } } } },
           lineItems: { orderBy: { createdAt: "asc" } },
           notes: { orderBy: { createdAt: "desc" }, include: { user: { select: { fullName: true } } } },
+          attachments: { orderBy: { createdAt: "desc" }, include: { uploader: { select: { fullName: true } } } },
           appointments: { include: { user: { select: { fullName: true } } } },
         },
       },
@@ -129,6 +132,14 @@ export async function buildWorkPack(
           description: li.description,
           quantity: li.quantity.toString(),
         })),
+        photos: job.attachments
+          .filter((f) => /\.(jpe?g|png|gif|webp|heic)$/i.test(f.fileUrl))
+          .map((f) => ({
+            url: f.fileUrl,
+            category: f.category,
+            author: f.uploader.fullName,
+            createdAt: f.createdAt.toISOString(),
+          })),
         notes: job.notes.map((n) => ({
           body: n.body,
           author: n.user.fullName,

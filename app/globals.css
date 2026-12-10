@@ -1394,3 +1394,13 @@ td.num {
 .review-flag .badge {
   justify-self: start;
 }
+
+/* My Visits: photos */
+.visit-photo-form { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.visit-photo-form select { width: auto; }
+.visit-photo-form label.btn { cursor: pointer; }
+.visit-photo-form label.btn.is-disabled { opacity: 0.6; pointer-events: none; }
+.visit-photos { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.75rem; }
+.visit-photos li { display: flex; flex-direction: column; gap: 0.25rem; }
+.visit-photos img, .visit-photo-offline { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--color-surface-muted, #f1f3f5); }
+.visit-photo-offline { display: flex; align-items: center; justify-content: center; font-size: 0.85rem; color: var(--color-text-muted, #6b7280); }
