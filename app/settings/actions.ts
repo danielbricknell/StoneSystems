@@ -134,3 +134,26 @@ export async function saveCompanySettings(formData: FormData) {
   revalidatePath("/", "layout");
   redirect("/settings/company?saved=1");
 }
+
+// ---- Offline working --------------------------------------------------------
+
+export async function saveOfflineSettings(formData: FormData) {
+  const session = await requireAdmin();
+  try {
+    await setSetting(
+      "offline.fieldWork",
+      {
+        enabled: formData.get("enabled") === "on",
+        daysBack: formData.get("daysBack"),
+        daysAhead: formData.get("daysAhead"),
+        includePhones: formData.get("includePhones") === "on",
+        refreshMinutes: formData.get("refreshMinutes"),
+      },
+      session.userId,
+    );
+  } catch {
+    redirect("/settings/offline?error=1");
+  }
+  revalidatePath("/", "layout");
+  redirect("/settings/offline?saved=1");
+}

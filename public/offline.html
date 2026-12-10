@@ -11,15 +11,20 @@
       h1 { font-size: 1.25rem; margin: 1rem 0 0.5rem; }
       p { color: #5b6470; line-height: 1.5; }
       button { margin-top: 1rem; padding: 0.6rem 1.2rem; border: 0; border-radius: 6px; background: #2569b0; color: #fff; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
-      button:hover { background: #1d5491; }
+      button:hover, a.btn:hover { background: #1d5491; }
+      a.btn { display: inline-block; margin-top: 0.75rem; padding: 0.6rem 1.2rem; border-radius: 6px; background: #2569b0; color: #fff; font-weight: 600; font-size: 0.95rem; text-decoration: none; }
+      .actions { display: flex; flex-direction: column; align-items: center; }
     </style>
   </head>
   <body>
     <main>
       <img src="/icons/icon-192.png" alt="" />
       <h1>You're offline</h1>
-      <p>Check your internet connection, then try again.</p>
-      <button type="button" onclick="location.reload()">Try again</button>
+      <p>This page needs a connection. Your visits are saved on this device, so My Visits still works.</p>
+      <div class="actions">
+        <a class="btn" href="/visits">Open My Visits</a>
+        <button type="button" onclick="location.reload()">Try again</button>
+      </div>
     </main>
   </body>
 </html>

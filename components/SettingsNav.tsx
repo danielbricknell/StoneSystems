@@ -14,7 +14,10 @@ const GROUPS = [
   },
   {
     title: "Team organization",
-    links: [{ href: "/users", label: "Manage Team" }],
+    links: [
+      { href: "/users", label: "Manage Team" },
+      { href: "/settings/offline", label: "Offline Working" },
+    ],
   },
   {
     title: "Connected apps",

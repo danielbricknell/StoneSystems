@@ -65,6 +65,27 @@ const COMPANY_FIELDS: (keyof CompanyDetails)[] = [
   "zip",
 ];
 
+// Offline working (Settings → Offline Working). Each person's own visits in
+// the window are kept on their phone so "My Visits" opens with no signal.
+export type OfflineSettings = {
+  enabled: boolean;
+  daysBack: number; // days before today whose visits are kept
+  daysAhead: number; // days after today whose visits are kept
+  includePhones: boolean; // keep customer/contact phone numbers on the phone
+  refreshMinutes: number; // how often an open app refreshes its copy
+};
+
+export const OFFLINE_LIMITS = {
+  daysBack: { min: 0, max: 14 },
+  daysAhead: { min: 0, max: 31 },
+  refreshMinutes: { min: 1, max: 60 },
+} as const;
+
+function wholeNumberIn(raw: unknown, min: number, max: number): number | null {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
 const DEFINITIONS = {
   // Company details (Settings → Company Settings), used on customer-facing
   // documents and the browser title.
@@ -91,6 +112,34 @@ const DEFINITIONS = {
       return details.name ? details : null;
     },
   } as Definition<CompanyDetails>,
+  "offline.fieldWork": {
+    default: {
+      enabled: true,
+      daysBack: 1,
+      daysAhead: 7,
+      includePhones: true,
+      refreshMinutes: 5,
+    } as OfflineSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const daysBack = wholeNumberIn(input.daysBack, OFFLINE_LIMITS.daysBack.min, OFFLINE_LIMITS.daysBack.max);
+      const daysAhead = wholeNumberIn(input.daysAhead, OFFLINE_LIMITS.daysAhead.min, OFFLINE_LIMITS.daysAhead.max);
+      const refreshMinutes = wholeNumberIn(
+        input.refreshMinutes,
+        OFFLINE_LIMITS.refreshMinutes.min,
+        OFFLINE_LIMITS.refreshMinutes.max,
+      );
+      if (daysBack === null || daysAhead === null || refreshMinutes === null) return null;
+      return {
+        enabled: input.enabled !== false,
+        daysBack,
+        daysAhead,
+        includePhones: input.includePhones !== false,
+        refreshMinutes,
+      };
+    },
+  } as Definition<OfflineSettings>,
   // Items at or below this quantity show amber ("low") instead of green.
   "inventory.lowStockThreshold": {
     default: 5,

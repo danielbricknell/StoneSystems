@@ -26,7 +26,9 @@ const PUBLIC_PATHS = [
 // Field Techs get "job details, schedule, notes, and time entry only" per
 // the spec — everything else (customers, quotes, invoices, inventory,
 // team/service-request management) is out of reach even by direct URL.
-const FIELD_TECH_ALLOWED_PREFIXES = ["/jobs", "/schedule", "/time", "/search"];
+// "/visits" and "/api/field" are My Visits and the copy of it kept on the
+// phone for offline working.
+const FIELD_TECH_ALLOWED_PREFIXES = ["/jobs", "/schedule", "/time", "/search", "/visits", "/api/field"];
 
 function getSecretKey(): Uint8Array {
   const secret = process.env.SESSION_SECRET;
