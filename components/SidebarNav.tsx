@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type FocusEvent, type MouseEvent } from "react";
+import { groupsFor, isActive, svg } from "@/components/nav-items";
 
 // Jobber-style left sidebar: grouped icon + label items that read as plain
 // text at rest and become rounded buttons on hover; the current page is a
@@ -11,114 +12,6 @@ import { useEffect, useState, type FocusEvent, type MouseEvent, type ReactNode }
 // collapses behind a Menu toggle instead.
 
 const COLLAPSED_KEY = "sidebar-collapsed";
-
-type NavItem = { href: string; label: string; icon: ReactNode };
-
-const svg = (path: ReactNode) => (
-  <svg
-    viewBox="0 0 24 24"
-    width="18"
-    height="18"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    {path}
-  </svg>
-);
-
-const ICONS = {
-  home: svg(<path d="M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10" />),
-  schedule: svg(
-    <>
-      <rect x="3" y="5" width="18" height="16" rx="2" />
-      <path d="M3 10h18M8 3v4M16 3v4" />
-    </>,
-  ),
-  requests: svg(<path d="M4 13l2.5-8h11L20 13M4 13v6h16v-6M4 13h5l1 2h4l1-2h5" />),
-  customers: svg(
-    <>
-      <circle cx="9" cy="8" r="3.5" />
-      <path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.8a3.5 3.5 0 010 6.4M18 14.8c1.8.8 3 2.6 3.5 5.2" />
-    </>,
-  ),
-  quotes: svg(
-    <>
-      <path d="M6 3h9l4 4v14H6z" />
-      <path d="M14 3v5h5M9 13h7M9 17h5" />
-    </>,
-  ),
-  jobs: svg(<path d="M14.5 6.5a4 4 0 00-5.3 5.3L3.5 17.5l3 3 5.7-5.7a4 4 0 005.3-5.3l-2.5 2.5-2.5-.5-.5-2.5z" />),
-  invoices: svg(
-    <>
-      <rect x="5" y="3" width="14" height="18" rx="2" />
-      <path d="M14 8.5c-.5-.8-1.3-1-2-1-1.2 0-2 .6-2 1.5 0 2 4 1 4 3 0 .9-.8 1.5-2 1.5-.8 0-1.6-.3-2-1M12 6.5v1M12 14.5v1" />
-    </>,
-  ),
-  time: svg(
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </>,
-  ),
-  inventory: svg(
-    <>
-      <path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5z" />
-      <path d="M3 7.5L12 12l9-4.5M12 12v9" />
-    </>,
-  ),
-  visits: svg(
-    <>
-      <path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z" />
-      <circle cx="12" cy="9.5" r="2.5" />
-    </>,
-  ),
-  depots: svg(<path d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10" />),
-};
-
-// Team and Settings live in the gear menu (top right), as in Jobber.
-function groupsFor(isFieldTech: boolean): NavItem[][] {
-  if (isFieldTech) {
-    return [
-      [
-        { href: "/", label: "Home", icon: ICONS.home },
-        { href: "/schedule", label: "Schedule", icon: ICONS.schedule },
-        { href: "/visits", label: "My Visits", icon: ICONS.visits },
-      ],
-      [
-        { href: "/jobs", label: "Jobs", icon: ICONS.jobs },
-        { href: "/time", label: "Timesheets", icon: ICONS.time },
-      ],
-    ];
-  }
-  return [
-    [
-      { href: "/", label: "Home", icon: ICONS.home },
-      { href: "/schedule", label: "Schedule", icon: ICONS.schedule },
-      { href: "/visits", label: "My Visits", icon: ICONS.visits },
-    ],
-    [
-      { href: "/customers", label: "Customers", icon: ICONS.customers },
-      { href: "/service-requests", label: "Requests", icon: ICONS.requests },
-      { href: "/quotes", label: "Quotes", icon: ICONS.quotes },
-      { href: "/jobs", label: "Jobs", icon: ICONS.jobs },
-      { href: "/invoices", label: "Invoices", icon: ICONS.invoices },
-    ],
-    [
-      { href: "/inventory", label: "Inventory", icon: ICONS.inventory },
-      { href: "/time", label: "Timesheets", icon: ICONS.time },
-      { href: "/depots", label: "Depots", icon: ICONS.depots },
-    ],
-  ];
-}
-
-function isActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
 
 export default function SidebarNav({ isFieldTech }: { isFieldTech: boolean }) {
   const pathname = usePathname();
