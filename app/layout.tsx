@@ -6,6 +6,7 @@ import "./globals.css";
 import { getSession } from "@/lib/auth";
 import { isAdminRole, isFieldTechRole } from "@/lib/roles";
 import SidebarNav from "@/components/SidebarNav";
+import { MobileTabBar } from "@/components/MobileTabBar";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { getSetting } from "@/lib/settings";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
@@ -37,6 +38,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export const viewport: Viewport = {
   themeColor: "#2569b0",
+  // Lets the phone tab bar pad itself clear of the iPhone home indicator.
+  viewportFit: "cover",
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
@@ -66,6 +69,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </header>
               <div className="app-content">{children}</div>
             </div>
+            <MobileTabBar canCreate={!isFieldTechRole(session.roleName)} />
           </div>
         ) : (
           <>

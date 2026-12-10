@@ -311,108 +311,223 @@ a:not([class]):focus-visible {
   border-top-left-radius: 12px;
 }
 
+/* ---- Phones: Jobber mobile app layout ------------------------------------
+   No sidebar or top bar; a tab bar along the bottom (Home, Schedule,
+   Timesheet, Search, More) instead. Settings, Manage Team and Log Out move
+   to the More page. */
+
+:root {
+  --tabbar-height: 60px;
+}
+
+.mobile-tabbar,
+.mobile-fab,
+.mobile-sheet,
+.mobile-sheet-backdrop {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .app-shell {
     flex-direction: column;
   }
 
-  .sidebar {
-    position: sticky;
-    z-index: 30;
-    height: auto;
-    flex-basis: auto;
-    padding: 0.6rem 1rem;
-    background: var(--shell-bg);
-    border-bottom: 1px solid #d3d9e2;
-  }
-
-  .sidebar-head {
-    padding: 0;
-  }
-
-  .sidebar-toggle {
-    display: inline-block;
-    padding: 0.45rem 0.9rem;
-    border: 1px solid #d3d9e2;
-    border-radius: 8px;
-    background: #fff;
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--brand-navy);
-    cursor: pointer;
-  }
-
-  .sidebar-nav {
-    display: none;
-    padding-top: 0.5rem;
-  }
-
-  .sidebar-open .sidebar-nav {
-    display: block;
-  }
-
-  /* Phones use the Menu drawer; the desktop rail doesn't apply. */
-  .sidebar-collapse {
-    display: none;
-  }
-
-  .sidebar-tooltip {
-    display: none;
-  }
-
-  .sidebar-collapsed {
-    flex-basis: auto;
-    padding: 0.6rem 1rem;
-  }
-
-  .sidebar-collapsed .sidebar-head {
-    justify-content: space-between;
-  }
-
-  .sidebar-collapsed .brand-logo img.brand-full {
-    display: block;
-  }
-
-  .sidebar-collapsed .brand-logo img.brand-mark {
-    display: none;
-  }
-
-  .sidebar-collapsed .sidebar-link {
-    justify-content: flex-start;
-    padding: 0 0.7rem;
-  }
-
-  .sidebar-collapsed .sidebar-link span {
-    display: inline;
-  }
-
-  /* Search and the gear share one row, so the gear menu opens on-screen. */
+  .sidebar,
   .topbar {
-    padding: 0.75rem 1rem;
-  }
-
-  .topbar-search {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .account-menu {
-    width: min(280px, calc(100vw - 2rem));
-  }
-
-  .topbar-search input {
-    width: 100%;
+    display: none;
   }
 
   .app-content {
+    border: none;
     border-radius: 0;
-    border-left: none;
+    background: #fff;
+    padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
   }
 
   .app-content main {
     padding: 1.25rem 1rem;
   }
+
+  .mobile-tabbar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    height: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+    padding: 0 0.25rem env(safe-area-inset-bottom);
+    background: #fff;
+    border-top: 1px solid #e3e5e8;
+  }
+
+  .mobile-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    margin: 4px 2px;
+    border-radius: 8px;
+    color: #4b5563;
+    font-size: 0.68rem;
+    font-weight: 600;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .mobile-tab:hover {
+    text-decoration: none;
+  }
+
+  /* Mouse/trackpad only, so a tapped tab doesn't stay highlighted on a phone. */
+  @media (hover: hover) {
+    .mobile-tab:hover {
+      background: var(--nav-hover);
+      color: var(--brand-navy);
+    }
+  }
+
+  .mobile-tab:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: -2px;
+  }
+
+  /* Jobber marks the current tab with a bar above it. */
+  .mobile-tab.active {
+    color: var(--brand-navy);
+    box-shadow: inset 0 3px 0 var(--brand-navy);
+    border-radius: 0 0 8px 8px;
+  }
+
+  .mobile-fab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    right: 1rem;
+    bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 1rem);
+    z-index: 45;
+    width: 54px;
+    height: 54px;
+    border: none;
+    border-radius: 50%;
+    background: var(--brand-navy);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.3);
+    cursor: pointer;
+    transition: background-color 120ms ease, transform 150ms ease;
+  }
+
+  .mobile-fab:hover {
+    background: var(--brand-blue);
+  }
+
+  .mobile-fab.open {
+    transform: rotate(45deg);
+  }
+
+  .mobile-fab:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 3px;
+  }
+
+  .mobile-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 42;
+    background: rgba(15, 23, 42, 0.35);
+  }
+
+  .mobile-sheet {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+    z-index: 43;
+    padding: 1rem 1rem 5.5rem;
+    background: #fff;
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.15);
+  }
+
+  .mobile-sheet-title {
+    margin: 0 0 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .account-menu {
+    width: min(280px, calc(100vw - 2rem));
+  }
+}
+
+/* ---- More page (and the Create new sheet): Jobber-style list rows -------- */
+
+.mobile-list,
+.card.mobile-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0.35rem;
+}
+
+.mobile-list-item {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 0.75rem;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: #1f2a37;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mobile-list-item svg {
+  flex-shrink: 0;
+  color: #5b6884;
+}
+
+.mobile-list-item:hover {
+  background: var(--nav-hover);
+  color: var(--brand-navy);
+  text-decoration: none;
+}
+
+.mobile-list-item:hover svg {
+  color: var(--brand-blue);
+}
+
+.mobile-list-item:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: -2px;
+}
+
+.mobile-list-chevron {
+  margin-left: auto;
+  display: inline-flex;
+}
+
+.more-profile {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 1rem 1.1rem;
+  margin-bottom: 1rem;
+}
+
+.more-page {
+  max-width: 560px;
 }
 
 main {
@@ -1091,6 +1206,13 @@ td.num {
   padding: 0.75rem 0;
   background: var(--shell-bg);
   border-top: 1px solid #d5d9df;
+}
+
+/* On phones the bar sits just above the bottom tab bar. */
+@media (max-width: 768px) {
+  .form-footer {
+    bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+  }
 }
 
 .form-footer-error {
