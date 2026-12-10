@@ -6,6 +6,9 @@ import { formatEnum, statusBadgeClass } from "@/lib/format";
 import {
   discardChange,
   loadOutbox,
+  loadPhoto,
+  type PhotoChange,
+  queuePhoto,
   loadWorkPack,
   OUTBOX_EVENT,
   type OutboxItem,
@@ -314,6 +317,10 @@ function describeChange(item: OutboxItem, pack: WorkPack | null) {
     const text = item.body.length > 120 ? `${item.body.slice(0, 120)}…` : item.body;
     return `Note on ${title} (${when}): "${text}"`;
   }
+  if (item.type === "photo") return `Photo on ${title} (${when})`;
+  if (item.type === "visit-status") {
+    return `${item.status === "done" ? "Complete visit" : "Mark visit incomplete"} on ${title} (${when})`;
+  }
   return `${item.type === "clock-in" ? "Clock in" : "Clock out"} on ${title} (${when})`;
 }
 
@@ -340,6 +347,18 @@ function VisitDetail({
       item.type === "note" && item.jobId === job.id && !item.error,
   );
   const onThisJob = timer?.jobId === job.id;
+  const pendingStatus = outbox
+    .filter(
+      (item): item is Extract<OutboxItem, { type: "visit-status" }> =>
+        item.type === "visit-status" && item.appointmentId === visit.id && !item.error,
+    )
+    .at(-1);
+  const visitStatus = pendingStatus?.status ?? visit.status;
+  const pendingPhotos = outbox.filter(
+    (item): item is PhotoChange & { error?: string } => item.type === "photo" && item.jobId === job.id && !item.error,
+  );
+  const [photoCategory, setPhotoCategory] = useState<PhotoChange["category"]>("before_photo");
+  const [photoError, setPhotoError] = useState("");
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -366,6 +385,23 @@ function VisitDetail({
     await run(() => queueChange({ type: "note", jobId: job.id, body }));
     setNoteBody("");
   }
+  const setVisitStatus = (next: "done" | "scheduled") =>
+    run(() => queueChange({ type: "visit-status", jobId: job.id, appointmentId: visit.id, status: next }));
+  async function addPhotos(event: React.ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    setPhotoError("");
+    await run(async () => {
+      for (const file of files) {
+        try {
+          await queuePhoto(job.id, photoCategory, file);
+        } catch {
+          setPhotoError("A photo couldn't be saved on this device. Try again.");
+        }
+      }
+    });
+    input.value = "";
+  }
   const phone = customer.phone ?? visit.contacts.find((c) => c.phone)?.phone ?? null;
 
   return (
@@ -375,7 +411,7 @@ function VisitDetail({
       </a>
       <div className="page-header">
         <h1>{job.title}</h1>
-        <span className={statusBadgeClass(visit.status)}>{formatEnum(visit.status)}</span>
+        <span className={statusBadgeClass(visitStatus)}>{formatEnum(visitStatus)}</span>
       </div>
       {status}
 
@@ -387,6 +423,15 @@ function VisitDetail({
           {timeRange(visit)}
         </p>
         <div className="visit-actions">
+          {visitStatus === "done" ? (
+            <button type="button" className="btn btn-secondary" onClick={() => setVisitStatus("scheduled")} disabled={busy}>
+              Mark Incomplete
+            </button>
+          ) : (
+            <button type="button" className="btn" onClick={() => setVisitStatus("done")} disabled={busy}>
+              Complete Visit
+            </button>
+          )}
           {phone && (
             <a className="btn btn-secondary" href={`tel:${phone}`}>
               Call
@@ -510,6 +555,64 @@ function VisitDetail({
       </div>
 
       <div className="card">
+        <p className="section-title">Photos</p>
+        <div className="visit-photo-form">
+          <label htmlFor="photoCategory" className="sr-only">
+            Photo type
+          </label>
+          <select
+            id="photoCategory"
+            value={photoCategory}
+            onChange={(e) => setPhotoCategory(e.target.value as PhotoChange["category"])}
+          >
+            <option value="before_photo">Before photo</option>
+            <option value="after_photo">After photo</option>
+          </select>
+          <label className={`btn${busy ? " is-disabled" : ""}`}>
+            Add Photos
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="sr-only"
+              onChange={addPhotos}
+              disabled={busy}
+            />
+          </label>
+        </div>
+        {photoError && <p className="error-text">{photoError}</p>}
+        {visit.photos.length === 0 && pendingPhotos.length === 0 ? (
+          <p className="meta">No photos yet.</p>
+        ) : (
+          <ul className="visit-photos">
+            {pendingPhotos.map((p) => (
+              <li key={p.id}>
+                <PendingPhoto id={p.id} />
+                <span className="meta">
+                  {formatEnum(p.category)} <span className="badge badge-warning">Waiting to sync</span>
+                </span>
+              </li>
+            ))}
+            {visit.photos.map((p) => (
+              <li key={p.url}>
+                {online ? (
+                  <a href={p.url} target="_blank" rel="noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.url} alt={p.category ? formatEnum(p.category) : "Job photo"} loading="lazy" />
+                  </a>
+                ) : (
+                  <span className="visit-photo-offline">Needs signal</span>
+                )}
+                <span className="meta">
+                  {p.category ? formatEnum(p.category) : "Photo"} · {p.author}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="card">
         <p className="section-title">Notes</p>
         <form className="stack visit-note-form" onSubmit={addNote}>
           <label htmlFor="noteBody" className="sr-only">
@@ -557,4 +660,24 @@ function VisitDetail({
       </div>
     </>
   );
+}
+
+// A photo still on this device, shown from its saved copy.
+function PendingPhoto({ id }: { id: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    void loadPhoto(id).then((blob) => {
+      if (!blob || cancelled) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [id]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return url ? <img src={url} alt="Photo waiting to sync" /> : <span className="visit-photo-offline">Photo</span>;
 }

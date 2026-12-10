@@ -12,6 +12,16 @@ import { formatDateTime } from "./time";
 export type FieldChange =
   | { id: string; userId: string; type: "note"; jobId: string; body: string; at: string }
   | { id: string; userId: string; type: "clock-in"; jobId: string; at: string }
+  // Complete Visit / Mark incomplete on one of my own visits.
+  | {
+      id: string;
+      userId: string;
+      type: "visit-status";
+      jobId: string;
+      at: string;
+      appointmentId: string;
+      status: "done" | "scheduled";
+    }
   | {
       id: string;
       userId: string;
@@ -35,7 +45,7 @@ export type ChangeResult = {
 // treated as wrong (technical constant, not a business setting).
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 const MAX_NOTE_LENGTH = 10_000;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function parseChange(raw: unknown): FieldChange | null {
   if (!raw || typeof raw !== "object") return null;
@@ -47,6 +57,9 @@ function parseChange(raw: unknown): FieldChange | null {
     return typeof c.body === "string" && c.body.trim() ? (c as FieldChange) : null;
   }
   if (c.type === "clock-in") return c as FieldChange;
+  if (c.type === "visit-status") {
+    return ok(c.appointmentId) && (c.status === "done" || c.status === "scheduled") ? (c as FieldChange) : null;
+  }
   if (c.type === "clock-out") {
     if (c.timeEntryId !== undefined && !ok(c.timeEntryId)) return null;
     if (c.clockInChangeId !== undefined && !ok(c.clockInChangeId)) return null;
@@ -56,7 +69,7 @@ function parseChange(raw: unknown): FieldChange | null {
 }
 
 // The phone's time, unless it's in the future (then now, flagged).
-function changeTime(at: string, now: Date): { time: Date; problem: string | null } {
+export function changeTime(at: string, now: Date): { time: Date; problem: string | null } {
   const time = new Date(at);
   if (time.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) {
     return { time: now, problem: `The phone's clock was ahead (it said ${formatDateTime(time)}); the sync time was used.` };
@@ -89,6 +102,18 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
         createdAt: time,
       },
     });
+    return { id, status: "applied" };
+  }
+
+  if (change.type === "visit-status") {
+    const visit = await prisma.appointment.findUnique({ where: { id: change.appointmentId } });
+    if (!visit || visit.userId !== userId || visit.jobId !== change.jobId) {
+      return { id, status: "rejected", message: "The visit wasn't found (it may have been removed)." };
+    }
+    // Setting the same status twice is harmless, so a retry needs no id.
+    if (visit.status !== change.status) {
+      await prisma.appointment.update({ where: { id: visit.id }, data: { status: change.status } });
+    }
     return { id, status: "applied" };
   }
 

@@ -28,7 +28,7 @@ const PUBLIC_PATHS = [
 // team/service-request management) is out of reach even by direct URL.
 // "/visits" and "/api/field" are My Visits and the copy of it kept on the
 // phone for offline working.
-const FIELD_TECH_ALLOWED_PREFIXES = ["/jobs", "/schedule", "/time", "/search", "/visits", "/api/field"];
+const FIELD_TECH_ALLOWED_PREFIXES = ["/jobs", "/schedule", "/time", "/search", "/visits", "/api/field", "/api/files"];
 
 function getSecretKey(): Uint8Array {
   const secret = process.env.SESSION_SECRET;

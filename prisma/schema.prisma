@@ -348,6 +348,9 @@ model JobAttachment {
   fileUrl    String              @map("file_url")
   uploadedBy String              @map("uploaded_by") @db.Uuid
   category   AttachmentCategory?
+  // Set when the photo was taken offline: the phone's id for the change, so
+  // a retried upload never adds it twice.
+  clientChangeId String? @unique @map("client_change_id")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
