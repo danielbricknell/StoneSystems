@@ -15,6 +15,9 @@
 # uploaded job attachments (local disk storage — see README)
 /public/uploads/
 
+# database backups made by a local preview (production keeps them in Vercel Blob)
+/.backups/
+
 # misc
 .DS_Store
 *.pem
