@@ -81,6 +81,14 @@ export const OFFLINE_LIMITS = {
   refreshMinutes: { min: 1, max: 60 },
 } as const;
 
+// Nightly database backups (Settings → Backups).
+export type BackupSettings = {
+  enabled: boolean;
+  retentionDays: number; // copies older than this are removed
+};
+
+export const BACKUP_LIMITS = { retentionDays: { min: 1, max: 365 } } as const;
+
 function wholeNumberIn(raw: unknown, min: number, max: number): number | null {
   const n = typeof raw === "number" ? raw : Number(raw);
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
@@ -140,6 +148,17 @@ const DEFINITIONS = {
       };
     },
   } as Definition<OfflineSettings>,
+  "backups": {
+    default: { enabled: true, retentionDays: 30 } as BackupSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const { min, max } = BACKUP_LIMITS.retentionDays;
+      const retentionDays = wholeNumberIn(input.retentionDays, min, max);
+      if (retentionDays === null) return null;
+      return { enabled: input.enabled !== false, retentionDays };
+    },
+  } as Definition<BackupSettings>,
   // Items at or below this quantity show amber ("low") instead of green.
   "inventory.lowStockThreshold": {
     default: 5,

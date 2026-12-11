@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { disconnect, fetchCompanyName, getConnection } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
 import { DELETE_INVENTORY_PHRASE, setSetting } from "@/lib/settings";
+import { runBackup } from "@/lib/backup";
 
 async function requireAdmin() {
   const session = await requireSession();
@@ -156,4 +157,26 @@ export async function saveOfflineSettings(formData: FormData) {
   }
   revalidatePath("/", "layout");
   redirect("/settings/offline?saved=1");
+}
+
+// ---- Backups ---------------------------------------------------------------------
+
+export async function saveBackupSettings(formData: FormData) {
+  const session = await requireAdmin();
+  try {
+    await setSetting(
+      "backups",
+      { enabled: formData.get("enabled") === "on", retentionDays: Number(formData.get("retentionDays")) },
+      session.userId,
+    );
+  } catch {
+    redirect("/settings/backups?error=retention");
+  }
+  redirect("/settings/backups?saved=1");
+}
+
+export async function backUpNow() {
+  const session = await requireAdmin();
+  const status = await runBackup("manual", session.userId);
+  redirect(`/settings/backups?${status.ok ? "backedUp=1" : "error=backup"}`);
 }

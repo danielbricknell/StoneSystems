@@ -25,7 +25,10 @@ const GROUPS = [
   },
   {
     title: "Data",
-    links: [{ href: "/settings/danger-zone", label: "Danger Zone" }],
+    links: [
+      { href: "/settings/backups", label: "Backups" },
+      { href: "/settings/danger-zone", label: "Danger Zone" },
+    ],
   },
 ];
 
