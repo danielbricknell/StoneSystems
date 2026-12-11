@@ -16,7 +16,8 @@ import { clockIn, clockOut } from "../../time/actions";
 import { createInvoice, updateInvoiceStatus } from "../../invoices/actions";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
-import { formatDateTime } from "@/lib/time";
+import { formatDateTime, formatTime } from "@/lib/time";
+import { LiveTimer } from "@/components/LiveTimer";
 
 const STATUSES = [
   "new",
@@ -314,7 +315,15 @@ export default async function JobDetailPage({
                 <tr key={entry.id}>
                   <td>{entry.user.fullName}</td>
                   <td>{formatDateTime(entry.clockIn)}</td>
-                  <td>{entry.clockOut ? formatDateTime(entry.clockOut) : "In progress"}</td>
+                  <td>
+                    {entry.clockOut ? (
+                      formatDateTime(entry.clockOut)
+                    ) : (
+                      <>
+                        In progress · <LiveTimer since={entry.clockIn} />
+                      </>
+                    )}
+                  </td>
                   <td>{entry.billable ? "Yes" : "No"}</td>
                   <td>
                     <span className={statusBadgeClass(entry.approvalStatus)}>
@@ -329,6 +338,11 @@ export default async function JobDetailPage({
 
         <div className="divider-top">
           {openEntry && openEntry.jobId === job.id ? (
+            <>
+            <p className="timer-row">
+              <LiveTimer since={openEntry.clockIn} className="live-timer-large" />
+              <span className="meta">Clocked in at {formatTime(openEntry.clockIn)}</span>
+            </p>
             <form
               action={clockOut.bind(null, openEntry.id, job.id)}
               className="form-inline"
@@ -355,10 +369,12 @@ export default async function JobDetailPage({
                 Clock Out
               </button>
             </form>
+            </>
           ) : openEntry ? (
             <p className="empty">
               You&apos;re clocked in on{" "}
-              <Link href={`/jobs/${openEntry.jobId}`}>{openEntry.job.title}</Link>. Clock out
+              <Link href={`/jobs/${openEntry.jobId}`}>{openEntry.job.title}</Link> (
+              <LiveTimer since={openEntry.clockIn} />). Clock out
               there before starting this one.
             </p>
           ) : (
