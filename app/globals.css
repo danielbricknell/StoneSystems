@@ -1618,3 +1618,8 @@ td.num {
   flex-wrap: wrap;
   margin: 0 0 0.75rem;
 }
+
+.visit-card-timer {
+  color: var(--brand-blue);
+  font-size: 0.9rem;
+}

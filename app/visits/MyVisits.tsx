@@ -261,6 +261,9 @@ export function MyVisits() {
     );
   }
 
+  // Jobber's schedule list shows the running time on the visit being timed.
+  const runningTimer = openTimer(pack, outbox);
+
   const groups: { key: string; heading: string; visits: WorkPackVisit[] }[] = [];
   for (const v of pack.visits) {
     const start = new Date(v.start);
@@ -298,6 +301,11 @@ export function MyVisits() {
                       <strong>{v.job.title}</strong>
                       <span>{v.customer.name}</span>
                       {v.property.address && <span className="meta">{v.property.address}</span>}
+                      {runningTimer?.jobId === v.job.id && (
+                        <span className="visit-card-timer">
+                          ⏱ <LiveTimer since={runningTimer.since} />
+                        </span>
+                      )}
                     </span>
                     <span className={statusBadgeClass(v.status)}>{formatEnum(v.status)}</span>
                   </a>
@@ -469,7 +477,7 @@ function VisitDetail({
             </p>
             <p className="meta">Clocked in at {timeFormat.format(new Date(timer.since))}</p>
             <button type="button" className="btn" onClick={() => clockOut(timer)} disabled={busy}>
-              Clock Out
+              Clock Out · <LiveTimer since={timer.since} />
             </button>
           </>
         ) : timer ? (
