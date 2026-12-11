@@ -5,6 +5,7 @@
 // A missing or invalid row falls back to the default. Server-only.
 
 import { prisma } from "./prisma";
+import { isDateString } from "./time";
 
 // The phrase an admin must type to delete all inventory. A safety mechanism,
 // not a business value, so it stays in code.
@@ -81,6 +82,24 @@ export const OFFLINE_LIMITS = {
   refreshMinutes: { min: 1, max: 60 },
 } as const;
 
+// Pay periods (Settings → Timesheets), as in Jobber's Timesheets → Settings →
+// Pay periods. Weekly and bi-weekly periods repeat from `startsOn`;
+// semi-monthly ones are the 1st–15th and the 16th–end of each month.
+export const PAY_PERIOD_FREQUENCIES = [
+  { value: "weekly", label: "Weekly" },
+  { value: "biweekly", label: "Bi-weekly" },
+  { value: "semimonthly", label: "Semi-monthly" },
+] as const;
+
+export type PayPeriodFrequency = (typeof PAY_PERIOD_FREQUENCIES)[number]["value"];
+
+export type PayPeriodSettings = {
+  frequency: PayPeriodFrequency;
+  startsOn: string; // "YYYY-MM-DD": the day a past pay period started
+};
+
+const FREQUENCY_VALUES: readonly string[] = PAY_PERIOD_FREQUENCIES.map((f) => f.value);
+
 function wholeNumberIn(raw: unknown, min: number, max: number): number | null {
   const n = typeof raw === "number" ? raw : Number(raw);
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
@@ -140,6 +159,17 @@ const DEFINITIONS = {
       };
     },
   } as Definition<OfflineSettings>,
+  "timesheets.payPeriod": {
+    default: { frequency: "semimonthly", startsOn: "2026-11-29" } as PayPeriodSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const frequency = typeof input.frequency === "string" ? input.frequency : "";
+      const startsOn = typeof input.startsOn === "string" ? input.startsOn : "";
+      if (!FREQUENCY_VALUES.includes(frequency) || !isDateString(startsOn)) return null;
+      return { frequency: frequency as PayPeriodFrequency, startsOn };
+    },
+  } as Definition<PayPeriodSettings>,
   // Items at or below this quantity show amber ("low") instead of green.
   "inventory.lowStockThreshold": {
     default: 5,

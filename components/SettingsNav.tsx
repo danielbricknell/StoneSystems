@@ -16,6 +16,7 @@ const GROUPS = [
     title: "Team organization",
     links: [
       { href: "/users", label: "Manage Team" },
+      { href: "/settings/timesheets", label: "Timesheets" },
       { href: "/settings/offline", label: "Offline Working" },
     ],
   },
