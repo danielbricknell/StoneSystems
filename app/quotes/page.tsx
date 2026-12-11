@@ -38,7 +38,7 @@ export default async function QuotesPage() {
                 <td>
                   <Link href={`/quotes/${quote.id}`} className="row-link">{quote.customer.name}</Link>
                 </td>
-                <td>{quote.property?.label ?? quote.property?.address ?? "—"}</td>
+                <td className="cell-text">{quote.property?.label ?? quote.property?.address ?? "—"}</td>
                 <td>
                   <span className={statusBadgeClass(quote.status)}>{formatEnum(quote.status)}</span>
                 </td>

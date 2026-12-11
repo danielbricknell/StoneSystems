@@ -37,7 +37,7 @@ export default async function InvoicesPage() {
           <tbody>
             {invoices.map((invoice) => (
               <tr key={invoice.id}>
-                <td>
+                <td className="cell-text">
                   <Link href={`/jobs/${invoice.job.id}`} className="row-link">{invoice.job.title}</Link>
                 </td>
                 <td>{invoice.job.customer.name}</td>

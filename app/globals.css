@@ -799,6 +799,53 @@ tr:last-child td {
   border: 1px solid #e3e5e8;
 }
 
+/* Phones: a table wider than the screen scrolls sideways inside its own box.
+   Otherwise it widens the whole page, and the bottom tab bar stretches off
+   the screen with it. */
+@media (max-width: 768px) {
+  .app-content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* As in Jobber: short values (dates, times, names, statuses, amounts) stay
+     on one line. Free text (job titles, addresses, notes, descriptions) gets
+     room to wrap a line or two instead of one word per line. */
+  .app-content th,
+  .app-content td {
+    white-space: nowrap;
+  }
+
+  .app-content td.cell-text {
+    white-space: normal;
+    min-width: 11rem;
+    max-width: 16rem;
+  }
+
+  /* Inside a .table-scroll box the box does the scrolling, so the table
+     stays a normal table (no second scroll area inside the first). */
+  .app-content .table-scroll table {
+    display: table;
+    max-width: none;
+    overflow: visible;
+  }
+}
+
+/* Any screen size: dates, times and durations never split across lines. */
+td.nowrap,
+th.nowrap {
+  white-space: nowrap;
+}
+
+/* Many-column tables (Timesheet): tighter side padding so they fit. */
+.table-compact th,
+.table-compact td {
+  padding-left: 0.7rem;
+  padding-right: 0.7rem;
+}
+
 .table-scroll {
   overflow-x: auto;
 }
@@ -1061,7 +1108,8 @@ tr:last-child td {
 
 @media (max-width: 900px) {
   .settings-layout {
-    grid-template-columns: 1fr;
+    /* minmax(0, ...) so a wide table can't stretch the column past the screen. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
   }
 }

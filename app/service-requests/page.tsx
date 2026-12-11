@@ -42,7 +42,7 @@ export default async function ServiceRequestsPage() {
                 </td>
                 <td>{formatEnum(request.source)}</td>
                 <td>{request.customerName ?? "—"}</td>
-                <td>{request.propertyAddress ?? "—"}</td>
+                <td className="cell-text">{request.propertyAddress ?? "—"}</td>
                 <td>
                   <span className={statusBadgeClass(request.status)}>{formatEnum(request.status)}</span>
                 </td>

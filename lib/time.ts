@@ -27,6 +27,23 @@ export function formatDate(date: Date | string): string {
   return formatter({ dateStyle: "medium" }).format(new Date(date));
 }
 
+/** "3:57 PM" */
+export function formatTime(date: Date | string): string {
+  return formatter({ timeStyle: "short" }).format(new Date(date));
+}
+
+/** "Dec 9", with the year added when it isn't this year: "Dec 30, 2025". */
+export function formatShortDate(date: Date | string): string {
+  const d = new Date(date);
+  const thisYear = businessDateString().slice(0, 4);
+  const sameYear = businessDateString(d).slice(0, 4) === thisYear;
+  return formatter({
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  }).format(d);
+}
+
 /** Any other layout, still in Eastern time. */
 export function formatInZone(date: Date | string, options: Intl.DateTimeFormatOptions): string {
   return formatter(options).format(new Date(date));

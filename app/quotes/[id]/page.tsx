@@ -130,7 +130,7 @@ export default async function QuoteDetailPage({
             <tbody>
               {quote.lineItems.map((item) => (
                 <tr key={item.id}>
-                  <td>{item.description}</td>
+                  <td className="cell-text">{item.description}</td>
                   <td>{item.quantity.toString()}</td>
                   <td>${item.unitPrice.toFixed(2)}</td>
                   <td>${item.lineTotal.toFixed(2)}</td>
