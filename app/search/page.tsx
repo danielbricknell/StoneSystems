@@ -85,6 +85,7 @@ export default async function SearchPage({
         ? prisma.quote.findMany({
             where: {
               OR: [
+                { title: { contains: query, ...insensitive } },
                 { notes: { contains: query, ...insensitive } },
                 { customer: { name: { contains: query, ...insensitive } } },
               ],
@@ -254,7 +255,9 @@ export default async function SearchPage({
           <div className="stack">
             {quotes.map((quote) => (
               <div key={quote.id}>
-                <Link href={`/quotes/${quote.id}`}>Quote for {quote.customer.name}</Link>
+                <Link href={`/quotes/${quote.id}`}>
+                  {quote.title ?? `Quote for ${quote.customer.name}`}
+                </Link>
                 <p className="meta">{formatEnum(quote.status)}</p>
               </div>
             ))}

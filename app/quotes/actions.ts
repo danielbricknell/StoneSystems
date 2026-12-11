@@ -16,6 +16,7 @@ export async function createQuote(formData: FormData) {
   const quote = await prisma.quote.create({
     data: {
       customerId,
+      title: str(formData, "title"),
       propertyId: str(formData, "propertyId"),
       notes: str(formData, "notes"),
       expiresAt: dateOrNull(formData, "expiresAt"),
@@ -89,7 +90,7 @@ export async function convertQuoteToJob(quoteId: string) {
 
   const quote = await prisma.quote.findUniqueOrThrow({
     where: { id: quoteId },
-    include: { lineItems: true },
+    include: { lineItems: true, customer: true },
   });
 
   if (quote.jobId) throw new Error("Quote has already been converted");
@@ -103,7 +104,8 @@ export async function convertQuoteToJob(quoteId: string) {
         customerId: quote.customerId,
         propertyId,
         type: JobType.small_job,
-        title: quote.notes ? quote.notes.slice(0, 80) : "Converted from quote",
+        // Jobber carries the quote's title over to the job.
+        title: quote.title ?? `Job for ${quote.customer.name}`,
       },
     });
 

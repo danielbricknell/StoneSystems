@@ -50,7 +50,7 @@ export default async function QuoteDetailPage({
   return (
     <main>
       <div className="page-header">
-        <h1>Quote for {quote.customer.name}</h1>
+        <h1>{quote.title ?? `Quote for ${quote.customer.name}`}</h1>
         <Link href="/quotes">← All quotes</Link>
       </div>
 
