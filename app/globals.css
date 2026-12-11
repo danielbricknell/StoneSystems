@@ -1147,6 +1147,7 @@ main.narrow {
   border-bottom: 1px solid #d5d9df;
   margin: 1rem 0;
   overflow-x: auto;
+  overflow-y: hidden; /* the active tab's underline overlaps the border by 1px */
 }
 
 .tab-link {
@@ -1594,6 +1595,349 @@ td.num {
 .visit-photos li { display: flex; flex-direction: column; gap: 0.25rem; }
 .visit-photos img, .visit-photo-offline { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--color-surface-muted, #f1f3f5); }
 .visit-photo-offline { display: flex; align-items: center; justify-content: center; font-size: 0.85rem; color: var(--color-text-muted, #6b7280); }
+
+/* ---- Timesheets → Pay period (after Jobber's) ---------------------------- */
+
+.page-header .icon-btn {
+  margin-left: auto;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #d5d9df;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text-dark);
+}
+
+.icon-btn:hover {
+  background: var(--nav-hover);
+  text-decoration: none;
+}
+
+.pay-period-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.pay-period-head > .meta {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.period-picker {
+  position: relative;
+}
+
+.period-picker summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+  cursor: pointer;
+  padding: 0.2rem 0.4rem;
+  margin-left: -0.4rem;
+  border-radius: 6px;
+}
+
+.period-picker summary::-webkit-details-marker {
+  display: none;
+}
+
+.period-picker summary:hover {
+  background: var(--nav-hover);
+}
+
+.period-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.period-chevron {
+  font-size: 1.1rem;
+  line-height: 1;
+  transform: translateY(-0.2rem);
+}
+
+.period-picker[open] .period-chevron {
+  transform: rotate(180deg) translateY(-0.1rem);
+}
+
+.period-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.35rem);
+  left: -0.4rem;
+  min-width: 300px;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #e3e5e8;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
+}
+
+.period-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 6px;
+  color: var(--text-dark);
+  text-decoration: none;
+}
+
+.period-option:hover,
+.period-option.active {
+  background: var(--nav-hover);
+  text-decoration: none;
+}
+
+.period-option-title {
+  font-weight: 700;
+}
+
+.pay-period-actions {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pay-period-approve .btn:disabled {
+  cursor: not-allowed;
+}
+
+.more-menu {
+  position: relative;
+}
+
+.more-menu-button {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 0.7rem;
+  border: 1px solid #d5d9df;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.more-menu-button::-webkit-details-marker {
+  display: none;
+}
+
+.more-menu-button:hover,
+.more-menu[open] .more-menu-button {
+  background: var(--nav-hover);
+}
+
+.more-menu-list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  min-width: 170px;
+  padding: 0.35rem;
+  background: #fff;
+  border: 1px solid #e3e5e8;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
+}
+
+.pay-period-table .person {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 600;
+}
+
+.pay-period-table .avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 0.7rem;
+}
+
+.meta.block {
+  display: block;
+}
+
+.person-badge {
+  margin-left: 0.4rem;
+}
+
+.pay-period-table td {
+  vertical-align: middle;
+}
+
+.hours-link {
+  display: inline-block;
+  padding: 0.2rem 0.4rem;
+  margin-right: -0.4rem;
+  border-radius: 6px;
+  font-weight: 700;
+  color: var(--text-dark);
+}
+
+.hours-link:hover {
+  background: var(--nav-hover);
+  text-decoration: none;
+}
+
+/* Hours drawer: slides over the page from the right, as in Jobber. */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 71;
+  width: min(440px, 100%);
+  overflow-y: auto;
+  padding: 1rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom));
+  background: #fff;
+  box-shadow: -10px 0 30px rgba(15, 23, 42, 0.15);
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.drawer-header h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.drawer-title {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.drawer-subtitle {
+  margin: 0.15rem 0 1rem;
+  color: #4b5563;
+  font-weight: 600;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid #d5d9df;
+  border-radius: 8px;
+}
+
+.tile-label {
+  font-size: 0.75rem;
+  color: #4b5563;
+}
+
+.drawer-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drawer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.75rem 0.4rem;
+  border-bottom: 1px solid #e3e5e8;
+}
+
+.drawer-link {
+  color: var(--text-dark);
+  text-decoration: none;
+}
+
+.drawer-link:hover {
+  background: var(--nav-hover);
+  text-decoration: none;
+}
+
+.muted {
+  color: #9ca3af;
+}
+
+/* On phones each team member is a card with Hours and Breaks underneath,
+   as in Jobber's app, instead of a table to scroll sideways. */
+@media (max-width: 768px) {
+  .app-content .pay-period-table,
+  .app-content .pay-period-table tbody,
+  .app-content .pay-period-table tr {
+    display: block;
+    width: 100%;
+  }
+
+  .app-content .pay-period-table {
+    overflow: visible;
+    border: none;
+  }
+
+  .app-content .pay-period-table thead {
+    display: none;
+  }
+
+  .app-content .pay-period-table tr {
+    padding: 0.6rem 0;
+    border-bottom: 1px solid #e3e5e8;
+  }
+
+  .app-content .pay-period-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    min-width: 0;
+    max-width: none;
+    padding: 0.35rem 0;
+    border: none;
+    text-align: right;
+  }
+
+  .app-content .pay-period-table td.cell-text {
+    white-space: normal;
+    text-align: left;
+  }
+
+  .app-content .pay-period-table td[data-label]::before {
+    content: attr(data-label);
+    color: #4b5563;
+    font-weight: 400;
+  }
+}
 
 /* Live clock-in timer (Jobber shows elapsed time ticking, not "since ..."). */
 .live-timer {

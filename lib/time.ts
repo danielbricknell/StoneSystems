@@ -93,6 +93,11 @@ export function addCalendarDays(day: string, days: number): string {
   return fromUtcDate(d);
 }
 
+/** Whole days from `from` to `to` (negative if `to` is earlier). */
+export function calendarDaysBetween(from: string, to: string): number {
+  return Math.round((toUtcDate(to).getTime() - toUtcDate(from).getTime()) / 86_400_000);
+}
+
 export function addCalendarMonths(day: string, months: number): string {
   const d = toUtcDate(day);
   return fromUtcDate(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1)));

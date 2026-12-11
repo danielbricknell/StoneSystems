@@ -180,6 +180,7 @@ model User {
   appointments        Appointment[]
   timeEntries         TimeEntry[]     @relation("TimeEntryUser")
   approvedTimeEntries TimeEntry[]     @relation("TimeEntryApprovedBy")
+  approvedPayPeriods  PayPeriod[]     @relation("PayPeriodApprovedBy")
   assignedDepots      Depot[]         @relation("DepotAssignedUser")
 
   @@map("users")
@@ -491,6 +492,25 @@ model TimeEntry {
   approver User? @relation("TimeEntryApprovedBy", fields: [approvedBy], references: [id])
 
   @@map("time_entries")
+}
+
+// A pay period someone approved (Timesheets → Pay period). Periods themselves
+// come from the Timesheets setting (frequency + start date); a row exists only
+// once a period is approved. Dates are Eastern calendar dates ("YYYY-MM-DD").
+model PayPeriod {
+  id         String   @id @default(uuid()) @db.Uuid
+  startDate  String   @map("start_date")
+  endDate    String   @map("end_date")
+  approvedBy String   @map("approved_by") @db.Uuid
+  approvedAt DateTime @map("approved_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  approver User @relation("PayPeriodApprovedBy", fields: [approvedBy], references: [id])
+
+  @@unique([startDate, endDate])
+  @@map("pay_periods")
 }
 
 // ---------------------------------------------------------------------------

@@ -6,6 +6,9 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
+import { getSetting } from "@/lib/settings";
+import { isDateString } from "@/lib/time";
+import { payPeriodContaining, payPeriodCanBeApproved, payPeriodInstants } from "@/lib/pay-periods";
 
 export async function clockIn(jobId: string) {
   const session = await requireSession();
@@ -59,24 +62,39 @@ export async function clockOut(timeEntryId: string, jobId: string, formData: For
   revalidatePath("/time");
 }
 
-export async function approveTimeEntry(timeEntryId: string) {
+// Timesheets → Pay period → "Approve pay period" (as in Jobber): approves
+// every finished time entry clocked in during the period. Only from the
+// period's last day on, and not while someone is still clocked in. Approving
+// again later picks up entries added since (e.g. synced from a phone).
+export async function approvePayPeriod(start: string) {
   const session = await requirePermission("approve_timesheets");
-  const entry = await prisma.timeEntry.update({
-    where: { id: timeEntryId },
-    data: { approvalStatus: "approved", approvedBy: session.userId, approvedAt: new Date() },
-  });
+  const settings = await getSetting("timesheets.payPeriod");
+  const back = (query: string) => redirect(`/time/pay-period?period=${encodeURIComponent(start)}&${query}`);
 
-  revalidatePath(`/jobs/${entry.jobId}`);
-  revalidatePath("/time");
-}
+  if (!isDateString(start)) throw new Error("Unknown pay period.");
+  const period = payPeriodContaining(start, settings);
+  if (period.start !== start) back("error=changed");
+  if (!payPeriodCanBeApproved(period)) back("error=not-ended");
 
-export async function rejectTimeEntry(timeEntryId: string) {
-  const session = await requirePermission("approve_timesheets");
-  const entry = await prisma.timeEntry.update({
-    where: { id: timeEntryId },
-    data: { approvalStatus: "rejected", approvedBy: session.userId, approvedAt: new Date() },
-  });
+  const { from, to } = payPeriodInstants(period);
+  const inPeriod = { clockIn: { gte: from, lt: to } };
+  const stillClockedIn = await prisma.timeEntry.count({ where: { ...inPeriod, clockOut: null } });
+  if (stillClockedIn > 0) back("error=clocked-in");
 
-  revalidatePath(`/jobs/${entry.jobId}`);
-  revalidatePath("/time");
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.payPeriod.upsert({
+      where: { startDate_endDate: { startDate: period.start, endDate: period.end } },
+      create: { startDate: period.start, endDate: period.end, approvedBy: session.userId, approvedAt: now },
+      update: { approvedBy: session.userId, approvedAt: now },
+    }),
+    prisma.timeEntry.updateMany({
+      where: { ...inPeriod, clockOut: { not: null }, approvalStatus: "pending" },
+      data: { approvalStatus: "approved", approvedBy: session.userId, approvedAt: now },
+    }),
+  ]);
+
+  revalidatePath("/time", "layout");
+  revalidatePath("/jobs", "layout");
+  back("approved=1");
 }
