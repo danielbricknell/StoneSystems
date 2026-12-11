@@ -47,7 +47,7 @@ export default async function NewInventoryItemPage({
       <p className="meta">
         {toQuickBooks
           ? `The item is also created in QuickBooks (${connection.companyName ?? "the connected company"}).`
-          : "Items added here stay in this app only."}
+          : "QuickBooks isn't connected, so the item is kept in this app only."}
       </p>
       <InventoryItemForm
         item={copy}
