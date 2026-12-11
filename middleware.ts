@@ -72,7 +72,7 @@ export async function middleware(request: NextRequest) {
 
   // manage_users is Admin-only in every seeded role but Admin itself;
   // Settings (incl. QuickBooks) are Admin-only too.
-  const adminOnly = ["/users", "/settings", "/quickbooks", "/api/qbo"].some((prefix) => pathname.startsWith(prefix));
+  const adminOnly = ["/users", "/settings", "/quickbooks", "/api/qbo", "/api/backups"].some((prefix) => pathname.startsWith(prefix));
   if (adminOnly && !isAdminRole(roleName)) {
     return NextResponse.redirect(new URL("/jobs", request.url));
   }

@@ -1938,3 +1938,32 @@ td.num {
     font-weight: 400;
   }
 }
+
+/* Live clock-in timer (Jobber shows elapsed time ticking, not "since ..."). */
+.live-timer {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.live-timer-large,
+.visit-timer-clock .live-timer {
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+.visit-timer .visit-timer-clock {
+  margin-bottom: 0.15rem;
+}
+
+.timer-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0 0 0.75rem;
+}
+
+.visit-card-timer {
+  color: var(--brand-blue);
+  font-size: 0.9rem;
+}

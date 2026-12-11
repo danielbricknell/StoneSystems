@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LiveTimer } from "@/components/LiveTimer";
 import { useCallback, useEffect, useState } from "react";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import {
@@ -260,6 +261,9 @@ export function MyVisits() {
     );
   }
 
+  // Jobber's schedule list shows the running time on the visit being timed.
+  const runningTimer = openTimer(pack, outbox);
+
   const groups: { key: string; heading: string; visits: WorkPackVisit[] }[] = [];
   for (const v of pack.visits) {
     const start = new Date(v.start);
@@ -297,6 +301,11 @@ export function MyVisits() {
                       <strong>{v.job.title}</strong>
                       <span>{v.customer.name}</span>
                       {v.property.address && <span className="meta">{v.property.address}</span>}
+                      {runningTimer?.jobId === v.job.id && (
+                        <span className="visit-card-timer">
+                          ⏱ <LiveTimer since={runningTimer.since} />
+                        </span>
+                      )}
                     </span>
                     <span className={statusBadgeClass(v.status)}>{formatEnum(v.status)}</span>
                   </a>
@@ -463,18 +472,20 @@ function VisitDetail({
         <p className="section-title">Time tracking</p>
         {timer && onThisJob ? (
           <>
-            <p>
-              Clocked in since <strong>{timeFormat.format(new Date(timer.since))}</strong>
+            <p className="visit-timer-clock">
+              <LiveTimer since={timer.since} />
             </p>
+            <p className="meta">Clocked in at {timeFormat.format(new Date(timer.since))}</p>
             <button type="button" className="btn" onClick={() => clockOut(timer)} disabled={busy}>
-              Clock Out
+              Clock Out · <LiveTimer since={timer.since} />
             </button>
           </>
         ) : timer ? (
           <>
             <p>
-              You&apos;re clocked in on <strong>{timer.jobTitle}</strong> since{" "}
-              {timeFormat.format(new Date(timer.since))}. Clock out of it before clocking in here.
+              You&apos;re clocked in on <strong>{timer.jobTitle}</strong> (
+              <LiveTimer since={timer.since} />, since {timeFormat.format(new Date(timer.since))}). Clock out of
+              it before clocking in here.
             </p>
             <button type="button" className="btn btn-secondary" onClick={() => clockOut(timer)} disabled={busy}>
               Clock out of {timer.jobTitle}

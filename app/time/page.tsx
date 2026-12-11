@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LiveTimer } from "@/components/LiveTimer";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -67,7 +68,13 @@ export default async function TimePage() {
                     <td className="nowrap">{formatShortDate(entry.clockIn)}</td>
                     <td className="nowrap">{formatTime(entry.clockIn)}</td>
                     <td className="nowrap">{entry.clockOut ? formatEnd(entry.clockIn, entry.clockOut) : "In progress"}</td>
-                    <td className="nowrap">{formatMinutes(entry.clockIn, entry.clockOut, entry.breakMinutes)}</td>
+                    <td className="nowrap">
+                      {entry.clockOut ? (
+                        formatMinutes(entry.clockIn, entry.clockOut, entry.breakMinutes)
+                      ) : (
+                        <LiveTimer since={entry.clockIn} />
+                      )}
+                    </td>
                     <td>{entry.billable ? "Yes" : "No"}</td>
                     <td>
                       <span className={statusBadgeClass(entry.approvalStatus)}>
