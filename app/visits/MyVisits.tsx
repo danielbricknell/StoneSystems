@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LiveTimer } from "@/components/LiveTimer";
 import { useCallback, useEffect, useState } from "react";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import {
@@ -463,9 +464,10 @@ function VisitDetail({
         <p className="section-title">Time tracking</p>
         {timer && onThisJob ? (
           <>
-            <p>
-              Clocked in since <strong>{timeFormat.format(new Date(timer.since))}</strong>
+            <p className="visit-timer-clock">
+              <LiveTimer since={timer.since} />
             </p>
+            <p className="meta">Clocked in at {timeFormat.format(new Date(timer.since))}</p>
             <button type="button" className="btn" onClick={() => clockOut(timer)} disabled={busy}>
               Clock Out
             </button>
@@ -473,8 +475,9 @@ function VisitDetail({
         ) : timer ? (
           <>
             <p>
-              You&apos;re clocked in on <strong>{timer.jobTitle}</strong> since{" "}
-              {timeFormat.format(new Date(timer.since))}. Clock out of it before clocking in here.
+              You&apos;re clocked in on <strong>{timer.jobTitle}</strong> (
+              <LiveTimer since={timer.since} />, since {timeFormat.format(new Date(timer.since))}). Clock out of
+              it before clocking in here.
             </p>
             <button type="button" className="btn btn-secondary" onClick={() => clockOut(timer)} disabled={busy}>
               Clock out of {timer.jobTitle}
