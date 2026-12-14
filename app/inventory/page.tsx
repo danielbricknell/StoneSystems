@@ -8,6 +8,7 @@ import { StockBadge } from "@/components/StockBadge";
 import { ItemRowMenu } from "@/components/ItemRowMenu";
 import { setInventoryItemActive } from "./actions";
 import { formatDateTime } from "@/lib/time";
+import { getConnection } from "@/lib/qbo";
 
 // Laid out like Jobber's Pricebook: tabs by item type, a search box, and one
 // row per item (name with SKU/description under it) that opens the item.
@@ -86,13 +87,15 @@ export default async function InventoryPage({
       : {}),
   };
 
-  const [items, inactiveCount, lowStockThreshold, lastSync, session] = await Promise.all([
-    prisma.inventoryItem.findMany({ where, orderBy: { name: "asc" }, include: { depot: true } }),
-    prisma.inventoryItem.count({ where: { active: false } }),
-    getSetting("inventory.lowStockThreshold"),
-    getItemSyncSummary(),
-    getSession(),
-  ]);
+  const [items, inactiveCount, lowStockThreshold, lastSync, session, connection] =
+    await Promise.all([
+      prisma.inventoryItem.findMany({ where, orderBy: { name: "asc" }, include: { depot: true } }),
+      prisma.inventoryItem.count({ where: { active: false } }),
+      getSetting("inventory.lowStockThreshold"),
+      getItemSyncSummary(),
+      getSession(),
+      getConnection(),
+    ]);
   const isAdmin = !!session && isAdminRole(session.roleName);
   const saved = searchParams.saved ? SAVED_MESSAGES[searchParams.saved] : undefined;
 
@@ -116,12 +119,20 @@ export default async function InventoryPage({
         </p>
       )}
 
-      <p className="meta">
-        Products, services and stock on hand sync both ways with QuickBooks: changes made here
-        are sent straight away, and changes made in QuickBooks come in with each sync.{" "}
-        {lastSync ? `Last synced ${formatDateTime(lastSync.at)}.` : "Not synced yet."}{" "}
-        {isAdmin && <Link href="/settings/quickbooks">Sync settings</Link>}
-      </p>
+      {connection ? (
+        <p className="meta">
+          Products, services and stock on hand sync both ways with QuickBooks: changes made here
+          are sent straight away, and changes made in QuickBooks come in with each sync.{" "}
+          {lastSync ? `Last synced ${formatDateTime(lastSync.at)}.` : "Not synced yet."}{" "}
+          {isAdmin && <Link href="/settings/quickbooks">Sync settings</Link>}
+        </p>
+      ) : (
+        <p className="meta">
+          QuickBooks isn&apos;t connected, so items added or changed here are kept in this app
+          only.{" "}
+          {isAdmin && <Link href="/settings/quickbooks">Connect QuickBooks</Link>}
+        </p>
+      )}
 
       <nav className="tab-bar" aria-label="Item types">
         {TABS.map((tab) => (
