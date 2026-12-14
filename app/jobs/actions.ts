@@ -8,6 +8,7 @@ import { requireSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
 import { dateOrNull, str } from "@/lib/form-data";
+import { syncJobSchedule } from "@/lib/job-schedule";
 
 export async function createJob(formData: FormData) {
   await requirePermission("edit_jobs");
@@ -97,20 +98,28 @@ export async function scheduleJob(jobId: string, formData: FormData) {
     throw new Error("Start time, end time, and at least one technician are required");
   }
 
-  await prisma.appointment.createMany({
-    data: userIds.map((userId) => ({ jobId, userId, startTime, endTime })),
+  await prisma.$transaction(async (tx) => {
+    await tx.appointment.createMany({
+      data: userIds.map((userId) => ({ jobId, userId, startTime, endTime })),
+    });
+    await syncJobSchedule(tx, jobId);
   });
 
   revalidatePath(`/jobs/${jobId}`);
+  revalidatePath("/jobs");
   revalidatePath("/schedule");
 }
 
 export async function removeAppointment(appointmentId: string, jobId: string) {
   await requirePermission("edit_jobs");
 
-  await prisma.appointment.delete({ where: { id: appointmentId } });
+  await prisma.$transaction(async (tx) => {
+    await tx.appointment.delete({ where: { id: appointmentId } });
+    await syncJobSchedule(tx, jobId);
+  });
 
   revalidatePath(`/jobs/${jobId}`);
+  revalidatePath("/jobs");
   revalidatePath("/schedule");
 }
 
