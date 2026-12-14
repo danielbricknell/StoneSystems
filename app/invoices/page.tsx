@@ -17,10 +17,7 @@ export default async function InvoicesPage() {
         <h1>Invoices</h1>
       </div>
 
-      <p className="meta">
-        QBO is the accounting source of truth once sync exists — this just tracks status and
-        total locally. Create one from a job&apos;s detail page.
-      </p>
+      <p className="meta">To create an invoice, open a job and choose Create Invoice.</p>
 
       {invoices.length === 0 ? (
         <p className="empty">No invoices yet.</p>
