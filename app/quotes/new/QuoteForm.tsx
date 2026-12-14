@@ -17,6 +17,11 @@ export function QuoteForm({ customers }: { customers: Customer[] }) {
   return (
     <form action={createQuote} className="card stack">
       <div className="field">
+        <label htmlFor="title">Title</label>
+        <input id="title" name="title" type="text" maxLength={200} placeholder="e.g. Access control upgrade" />
+      </div>
+
+      <div className="field">
         <label htmlFor="customerId">Customer *</label>
         <select
           id="customerId"

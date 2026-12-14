@@ -26,6 +26,7 @@ export default async function QuotesPage() {
         <table className="table-clickable">
           <thead>
             <tr>
+              <th>Title</th>
               <th>Customer</th>
               <th>Property</th>
               <th>Status</th>
@@ -35,9 +36,12 @@ export default async function QuotesPage() {
           <tbody>
             {quotes.map((quote) => (
               <tr key={quote.id}>
-                <td>
-                  <Link href={`/quotes/${quote.id}`} className="row-link">{quote.customer.name}</Link>
+                <td className="cell-text">
+                  <Link href={`/quotes/${quote.id}`} className="row-link">
+                    {quote.title ?? `Quote for ${quote.customer.name}`}
+                  </Link>
                 </td>
+                <td>{quote.customer.name}</td>
                 <td className="cell-text">{quote.property?.label ?? quote.property?.address ?? "—"}</td>
                 <td>
                   <span className={statusBadgeClass(quote.status)}>{formatEnum(quote.status)}</span>

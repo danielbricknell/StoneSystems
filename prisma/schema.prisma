@@ -371,6 +371,7 @@ model Quote {
   customerId    String         @map("customer_id") @db.Uuid
   propertyId    String?        @map("property_id") @db.Uuid
   jobId         String?        @map("job_id") @db.Uuid
+  title         String?
   status        QuoteStatus    @default(draft)
   notes         String?
   qboEstimateId String?        @map("qbo_estimate_id")
