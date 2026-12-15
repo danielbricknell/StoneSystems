@@ -1,5 +1,12 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { requireSession } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
+import { getSetting } from "@/lib/settings";
+import { SYSTEM_USER_EMAIL } from "@/lib/constants";
+import { ListFilters } from "@/components/ListFilters";
+import { listHref, param, type SearchParams } from "@/lib/list-params";
+import { visitIsLate } from "@/lib/work-status";
 import {
   addCalendarDays,
   addCalendarMonths,
@@ -7,192 +14,248 @@ import {
   calendarDayOfMonth,
   daysInCalendarMonth,
   formatCalendarDate,
+  formatDate,
+  formatShortDate,
+  formatTime,
   isDateString,
   startOfBusinessDay,
   startOfCalendarMonth,
   startOfCalendarWeek,
+  toBusinessDateTimeInput,
 } from "@/lib/time";
+import { ScheduleBoard, type BoardGroup, type BoardVisit } from "./ScheduleBoard";
 
-const SYSTEM_USER_EMAIL = "system@internal.local";
-// Days are Eastern calendar dates ("YYYY-MM-DD"); each runs from Eastern
-// midnight to the next Eastern midnight, whatever the server's time zone.
-function parseDateParam(value: string | undefined): string {
-  return isDateString(value) ? value : businessDateString();
+const PATH = "/schedule";
+const VIEWS = [
+  { key: "month", label: "Month" },
+  { key: "week", label: "Week" },
+  { key: "day", label: "Day" },
+] as const;
+type View = (typeof VIEWS)[number]["key"];
+
+const STATUS_FILTERS = [
+  { value: "", label: "All" },
+  { value: "open", label: "Not completed" },
+  { value: "late", label: "Overdue" },
+  { value: "done", label: "Completed" },
+];
+
+function minutesOf(date: Date): number {
+  const time = toBusinessDateTimeInput(date).slice(11);
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 }
 
-export default async function SchedulePage({
-  searchParams,
-}: {
-  searchParams: { depot?: string; week?: string; view?: string };
-}) {
-  const view = searchParams.view === "month" ? "month" : "week";
-  const refDate = parseDateParam(searchParams.week);
+function rangeTitle(view: View, days: string[]): string {
+  const first = days[0];
+  const last = days[days.length - 1];
+  if (view === "month") return formatCalendarDate(first, { month: "long", year: "numeric" });
+  if (view === "day") {
+    return formatCalendarDate(first, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  }
+  const start = formatCalendarDate(first, { month: "short", day: "numeric" });
+  return `${start} – ${formatCalendarDate(last, { dateStyle: "medium" })}`;
+}
 
-  const firstDay = view === "month" ? startOfCalendarMonth(refDate) : startOfCalendarWeek(refDate);
-  const days = Array.from(
-    { length: view === "month" ? daysInCalendarMonth(firstDay) : 7 },
-    (_, i) => addCalendarDays(firstDay, i),
-  );
-  const rangeStart = startOfBusinessDay(firstDay);
-  const rangeEnd = startOfBusinessDay(addCalendarDays(firstDay, days.length));
+export default async function SchedulePage({ searchParams }: { searchParams: SearchParams }) {
+  const session = await requireSession();
+  const [settings, canEdit] = await Promise.all([
+    getSetting("schedule.view"),
+    hasPermission(session.userId, "edit_jobs"),
+  ]);
 
-  const selectedDepotId = searchParams.depot ?? "";
+  // Days are Eastern calendar dates; each runs from Eastern midnight to the
+  // next, whatever the server's time zone.
+  const today = businessDateString();
+  const view: View = VIEWS.find((v) => v.key === param(searchParams, "view"))?.key ?? "week";
+  const requested = param(searchParams, "date");
+  const date = isDateString(requested) ? requested : today;
+  const first =
+    view === "month" ? startOfCalendarMonth(date) : view === "week" ? startOfCalendarWeek(date, settings.weekStartsOn) : date;
+  const dayCount = view === "month" ? daysInCalendarMonth(first) : view === "week" ? 7 : 1;
+  const days = Array.from({ length: dayCount }, (_, i) => addCalendarDays(first, i));
+  const step = (direction: 1 | -1) =>
+    view === "month" ? addCalendarMonths(first, direction) : addCalendarDays(first, direction * dayCount);
 
-  const depots = await prisma.depot.findMany({
-    where: { type: "office" },
-    orderBy: { name: "asc" },
-  });
+  const depotId = param(searchParams, "depot");
+  const personId = param(searchParams, "person");
+  const status = param(searchParams, "status");
+  const showUnscheduled = param(searchParams, "unscheduled") === "1";
 
-  const technicians = await prisma.user.findMany({
-    where: {
-      active: true,
-      email: { not: SYSTEM_USER_EMAIL },
-      ...(selectedDepotId ? { depotId: selectedDepotId } : {}),
-    },
+  const team = await prisma.user.findMany({
+    where: { active: true, email: { not: SYSTEM_USER_EMAIL } },
     orderBy: { fullName: "asc" },
+    include: { depot: true },
   });
+  const people = team.filter((u) => (!depotId || u.depotId === depotId) && (!personId || u.id === personId));
 
-  const appointments = technicians.length
-    ? await prisma.appointment.findMany({
-        where: {
-          userId: { in: technicians.map((tech) => tech.id) },
-          startTime: { lt: rangeEnd },
-          endTime: { gte: rangeStart },
-        },
-        include: { job: true },
-      })
-    : [];
+  const [visits, unscheduledJobs] = await Promise.all([
+    prisma.appointment.findMany({
+      where: {
+        userId: { in: people.map((u) => u.id) },
+        startTime: { lt: startOfBusinessDay(addCalendarDays(first, dayCount)) },
+        endTime: { gt: startOfBusinessDay(first) },
+      },
+      orderBy: { startTime: "asc" },
+      include: { job: { include: { customer: true } } },
+    }),
+    prisma.job.findMany({
+      where: { status: { in: ["new", "scheduled", "in_progress"] }, appointments: { none: {} } },
+      orderBy: { createdAt: "asc" },
+      include: { customer: true },
+    }),
+  ]);
 
-  const appointmentsByUser = new Map<string, typeof appointments>();
-  for (const appointment of appointments) {
-    const list = appointmentsByUser.get(appointment.userId) ?? [];
-    list.push(appointment);
-    appointmentsByUser.set(appointment.userId, list);
+  // Grouped by depot, which is how the crews are set up.
+  const groups: BoardGroup[] = [];
+  for (const user of people) {
+    let group = groups.find((g) => g.id === user.depotId);
+    if (!group) groups.push((group = { id: user.depotId, name: user.depot.name, people: [] }));
+    group.people.push({ id: user.id, name: user.fullName });
+  }
+  groups.sort((a, b) => a.name.localeCompare(b.name));
+
+  const dayOf = days.map((day) => ({
+    day,
+    start: startOfBusinessDay(day),
+    end: startOfBusinessDay(addCalendarDays(day, 1)),
+  }));
+  const board: BoardVisit[] = visits
+    .map((visit): BoardVisit => {
+      const sameDay = businessDateString(visit.startTime) === businessDateString(visit.endTime);
+      return {
+        id: visit.id,
+        jobId: visit.jobId,
+        userId: visit.userId,
+        days: dayOf.filter((d) => visit.startTime < d.end && visit.endTime > d.start).map((d) => d.day),
+        time: sameDay
+          ? `${formatTime(visit.startTime)} – ${formatTime(visit.endTime)}`
+          : `${formatShortDate(visit.startTime)} – ${formatShortDate(visit.endTime)}`,
+        title: visit.job.title,
+        customer: visit.job.customer.name,
+        state: visit.status === "done" ? "done" : visitIsLate(visit) ? "late" : "open",
+        from: visit.startTime <= dayOf[0].start ? 0 : minutesOf(visit.startTime),
+        to: visit.endTime >= dayOf[0].end ? 24 * 60 : minutesOf(visit.endTime),
+      };
+    })
+    .filter(
+      (visit) =>
+        !status || (status === "open" ? visit.state !== "done" : visit.state === status),
+    );
+
+  // Day view widens to fit a visit outside the usual hours.
+  const hours = { start: settings.dayStartHour, end: settings.dayEndHour };
+  if (view === "day") {
+    for (const visit of board) {
+      hours.start = Math.min(hours.start, Math.floor(visit.from / 60));
+      hours.end = Math.max(hours.end, Math.ceil(visit.to / 60));
+    }
   }
 
-  const prevHref =
-    view === "month"
-      ? `/schedule?depot=${selectedDepotId}&view=month&week=${addCalendarMonths(firstDay, -1)}`
-      : `/schedule?depot=${selectedDepotId}&view=week&week=${addCalendarDays(firstDay, -7)}`;
-  const nextHref =
-    view === "month"
-      ? `/schedule?depot=${selectedDepotId}&view=month&week=${addCalendarMonths(firstDay, 1)}`
-      : `/schedule?depot=${selectedDepotId}&view=week&week=${addCalendarDays(firstDay, 7)}`;
-  const weekViewHref = `/schedule?depot=${selectedDepotId}&view=week&week=${firstDay}`;
-  const monthViewHref = `/schedule?depot=${selectedDepotId}&view=month&week=${firstDay}`;
+  const depots = Array.from(new Map(team.map((u) => [u.depotId, u.depot.name]))).sort((a, b) =>
+    a[1].localeCompare(b[1]),
+  );
+  const keep = { view, date, unscheduled: showUnscheduled ? "1" : "" };
+  const unit = view === "day" ? "day" : view;
 
   return (
     <main>
       <div className="page-header">
         <h1>Schedule</h1>
-      </div>
-
-      <div className="card">
-        <form className="form-inline" method="get">
-          <div className="field">
-            <label htmlFor="depot">Depot</label>
-            <select id="depot" name="depot" defaultValue={selectedDepotId}>
-              <option value="">All depots</option>
-              {depots.map((depot) => (
-                <option key={depot.id} value={depot.id}>
-                  {depot.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <input type="hidden" name="view" value={view} />
-          <input type="hidden" name="week" value={searchParams.week ?? ""} />
-          <button type="submit" className="btn btn-secondary">
-            Filter
-          </button>
-        </form>
-      </div>
-
-      <div className="page-header">
-        <div className="checkbox-list">
-          <Link href={weekViewHref} className={view === "week" ? "btn" : "btn btn-secondary"}>
-            Week
+        {canEdit && (
+          <Link href="/jobs/new" className="btn">
+            New Job
           </Link>
-          <Link href={monthViewHref} className={view === "month" ? "btn" : "btn btn-secondary"}>
-            Month
+        )}
+      </div>
+
+      <div className="schedule-toolbar">
+        <div className="schedule-dates">
+          <Link href={listHref(PATH, searchParams, { date: step(-1) })} className="icon-btn" aria-label={`Previous ${unit}`}>
+            ‹
+          </Link>
+          <Link href={listHref(PATH, searchParams, { date: step(1) })} className="icon-btn" aria-label={`Next ${unit}`}>
+            ›
+          </Link>
+          <h2 className="period-title">{rangeTitle(view, days)}</h2>
+          <Link href={listHref(PATH, searchParams, { date: null })} className="btn btn-secondary">
+            Today
           </Link>
         </div>
-        <span className="meta">
-          {view === "month"
-            ? formatCalendarDate(firstDay, { month: "long", year: "numeric" })
-            : `${formatCalendarDate(firstDay, { dateStyle: "medium" })} – ${formatCalendarDate(
-                addCalendarDays(firstDay, 6),
-                { dateStyle: "medium" },
-              )}`}
-        </span>
+        <div className="schedule-dates">
+          <Link
+            href={listHref(PATH, searchParams, { unscheduled: showUnscheduled ? null : "1" })}
+            className={`btn btn-secondary${showUnscheduled ? " is-on" : ""}`}
+            aria-pressed={showUnscheduled}
+            role="button"
+          >
+            Unscheduled ({unscheduledJobs.length})
+          </Link>
+          <nav className="segmented" aria-label="Calendar view">
+            {VIEWS.map((v) => (
+              <Link
+                key={v.key}
+                href={listHref(PATH, searchParams, { view: v.key, date })}
+                className={v.key === view ? "active" : "segment"}
+                aria-current={v.key === view ? "page" : undefined}
+              >
+                {v.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
       </div>
 
-      <div className="page-header">
-        <Link href={prevHref}>← Previous {view === "month" ? "month" : "week"}</Link>
-        <Link href={nextHref}>Next {view === "month" ? "month" : "week"} →</Link>
-      </div>
+      <ListFilters
+        action={PATH}
+        keep={keep}
+        filters={[
+          {
+            name: "depot",
+            label: "Depot",
+            value: depotId,
+            options: [{ value: "", label: "All" }, ...depots.map(([value, label]) => ({ value, label }))],
+          },
+          {
+            name: "person",
+            label: "Team",
+            value: personId,
+            options: [{ value: "", label: "All" }, ...team.map((u) => ({ value: u.id, label: u.fullName }))],
+          },
+          { name: "status", label: "Status", value: status, options: STATUS_FILTERS },
+        ]}
+      />
 
-      {technicians.length === 0 ? (
-        <p className="empty">
-          No team members{selectedDepotId ? " at this depot" : ""} yet.{" "}
-          <Link href="/users/new">Add one →</Link>
-        </p>
+      {people.length === 0 ? (
+        <p className="empty">No team members match.</p>
       ) : (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Technician</th>
-                {days.map((day) => (
-                  <th
-                    key={day}
-                    title={formatCalendarDate(day, {
-                      weekday: "long",
-                      month: "long",
-                      day: "numeric",
-                    })}
-                  >
-                    {view === "month"
-                      ? calendarDayOfMonth(day)
-                      : formatCalendarDate(day, {
-                          weekday: "short",
-                          month: "short",
-                          day: "numeric",
-                        })}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {technicians.map((tech) => {
-                const techAppointments = appointmentsByUser.get(tech.id) ?? [];
-                return (
-                  <tr key={tech.id}>
-                    <td>{tech.fullName}</td>
-                    {days.map((day) => {
-                      const dayStart = startOfBusinessDay(day);
-                      const dayEnd = startOfBusinessDay(addCalendarDays(day, 1));
-                      const dayAppointments = techAppointments.filter(
-                        (a) => a.startTime < dayEnd && a.endTime > dayStart,
-                      );
-                      return (
-                        <td key={day}>
-                          {dayAppointments.map((appointment) => (
-                            <div key={appointment.id}>
-                              <Link href={`/jobs/${appointment.jobId}`}>
-                                {appointment.job.title}
-                              </Link>
-                            </div>
-                          ))}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ScheduleBoard
+          view={view}
+          canEdit={canEdit}
+          hours={hours}
+          groups={groups}
+          visits={board}
+          days={days.map((day) => {
+            const weekday = formatCalendarDate(day, { weekday: "short" });
+            return {
+              key: day,
+              href: listHref(PATH, searchParams, { view: "day", date: day }),
+              label: view === "month" ? String(calendarDayOfMonth(day)) : `${weekday} ${calendarDayOfMonth(day)}`,
+              title: formatCalendarDate(day, { weekday: "long", month: "long", day: "numeric" }),
+              isToday: day === today,
+              isWeekend: weekday === "Sat" || weekday === "Sun",
+            };
+          })}
+          unscheduled={
+            showUnscheduled
+              ? unscheduledJobs.map((job) => ({
+                  id: job.id,
+                  title: job.title,
+                  customer: job.customer.name,
+                  note: job.scheduledStart ? `Planned for ${formatDate(job.scheduledStart)}, no one assigned` : "",
+                }))
+              : null
+          }
+        />
       )}
     </main>
   );

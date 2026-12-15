@@ -108,6 +108,17 @@ export type BackupSettings = {
 
 export const BACKUP_LIMITS = { retentionDays: { min: 1, max: 365 } } as const;
 
+// How the Schedule looks and what a visit starts out as (Settings → Schedule).
+export type ScheduleSettings = {
+  weekStartsOn: "sunday" | "monday";
+  dayStartHour: number; // first hour shown in Day view
+  dayEndHour: number; // last hour shown in Day view
+  visitStart: string; // "HH:MM": start time given to a job dragged onto a day
+  visitMinutes: number; // length given to a new visit
+};
+
+export const SCHEDULE_LIMITS = { visitMinutes: { min: 15, max: 1440 } } as const;
+
 function wholeNumberIn(raw: unknown, min: number, max: number): number | null {
   const n = typeof raw === "number" ? raw : Number(raw);
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
@@ -178,6 +189,33 @@ const DEFINITIONS = {
       return { frequency: frequency as PayPeriodFrequency, startsOn };
     },
   } as Definition<PayPeriodSettings>,
+  "schedule.view": {
+    default: {
+      weekStartsOn: "sunday",
+      dayStartHour: 7,
+      dayEndHour: 18,
+      visitStart: "08:00",
+      visitMinutes: 120,
+    } as ScheduleSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const dayStartHour = wholeNumberIn(input.dayStartHour, 0, 23);
+      const dayEndHour = wholeNumberIn(input.dayEndHour, 1, 24);
+      const { min, max } = SCHEDULE_LIMITS.visitMinutes;
+      const visitMinutes = wholeNumberIn(input.visitMinutes, min, max);
+      const visitStart = typeof input.visitStart === "string" ? input.visitStart : "";
+      if (dayStartHour === null || dayEndHour === null || visitMinutes === null) return null;
+      if (dayEndHour <= dayStartHour || !/^([01]\d|2[0-3]):[0-5]\d$/.test(visitStart)) return null;
+      return {
+        weekStartsOn: input.weekStartsOn === "monday" ? "monday" : "sunday",
+        dayStartHour,
+        dayEndHour,
+        visitStart,
+        visitMinutes,
+      };
+    },
+  } as Definition<ScheduleSettings>,
   "backups": {
     default: { enabled: true, retentionDays: 30 } as BackupSettings,
     parse: (raw: unknown) => {

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { isAdminRole } from "@/lib/roles";
 import { getSetting } from "@/lib/settings";
+import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import {
   businessDateString,
   formatCalendarDate,
@@ -34,7 +35,6 @@ import { ReviewFlag } from "../ReviewFlag";
 // approve the whole period at once.
 
 const PERIODS_LISTED = 6;
-const SYSTEM_USER_EMAIL = "system@internal.local";
 
 const ERRORS: Record<string, string> = {
   "not-ended":
@@ -424,6 +424,9 @@ export default async function PayPeriodPage({
                               " (next day)"}
                           </div>
                           <ReviewFlag reason={e.reviewReason} />
+                          <Link href={`/time/${e.id}`} className="btn-text">
+                            Edit
+                          </Link>
                         </div>
                         <strong className="nowrap">
                           {formatDecimalHours(workedMinutes(e))}

@@ -4,62 +4,195 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { requirePermission } from "@/lib/permissions";
-import { str } from "@/lib/form-data";
+import { hasPermission, requirePermission } from "@/lib/permissions";
+import { dateOrNull, numberOrNull, str } from "@/lib/form-data";
 import { getSetting } from "@/lib/settings";
-import { isDateString } from "@/lib/time";
+import { businessDateString, isDateString } from "@/lib/time";
 import { payPeriodContaining, payPeriodCanBeApproved, payPeriodInstants } from "@/lib/pay-periods";
+
+function refreshTime(...jobIds: string[]) {
+  revalidatePath("/time", "layout");
+  revalidatePath("/");
+  for (const jobId of Array.from(new Set(jobIds))) revalidatePath(`/jobs/${jobId}`);
+}
+
+// Starts a timer unless they already have one running. Wrapped in a
+// transaction so the "is there an open entry" check and the create happen
+// against the same snapshot, closing most of the window for a
+// double-click/two-tab race to create two open entries for one person.
+async function startTimer(userId: string, jobId: string): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    if (await tx.timeEntry.findFirst({ where: { userId, clockOut: null } })) return false;
+    await tx.timeEntry.create({ data: { userId, jobId, clockIn: new Date() } });
+    return true;
+  });
+}
+
+/** People may only touch their own time; approvers may touch anyone's. */
+async function requireTimeAccess(userId: string) {
+  const session = await requireSession();
+  const canApprove = await hasPermission(session.userId, "approve_timesheets");
+  if (userId !== session.userId && !canApprove) throw new Error("You can only change your own time");
+  return { session, canApprove };
+}
 
 export async function clockIn(jobId: string) {
   const session = await requireSession();
-
-  // Wrapped in a transaction so the "is there an open entry" check and the
-  // create happen against the same snapshot, closing most of the window for
-  // a double-click/two-tab race to create two open entries for one user.
-  const alreadyClockedIn = await prisma.$transaction(async (tx) => {
-    const openEntry = await tx.timeEntry.findFirst({
-      where: { userId: session.userId, clockOut: null },
-    });
-
-    if (openEntry) return true;
-
-    await tx.timeEntry.create({
-      data: { userId: session.userId, jobId, clockIn: new Date() },
-    });
-
-    return false;
-  });
-
-  if (alreadyClockedIn) {
-    redirect(`/jobs/${jobId}?error=already-clocked-in`);
-  }
-
-  revalidatePath(`/jobs/${jobId}`);
-  revalidatePath("/time");
+  if (!(await startTimer(session.userId, jobId))) redirect(`/jobs/${jobId}?error=already-clocked-in`);
+  refreshTime(jobId);
 }
 
-export async function clockOut(timeEntryId: string, jobId: string, formData: FormData) {
+// Clock In on the Timesheets page: choose the job and, for approvers, who
+// (managers clock in for their team).
+export async function clockInFromTimesheets(formData: FormData) {
   const session = await requireSession();
+  const userId = str(formData, "userId") ?? session.userId;
+  const jobId = str(formData, "jobId");
+  await requireTimeAccess(userId);
+  if (!jobId) redirect("/time?error=missing");
+  await prisma.user.findFirstOrThrow({ where: { id: userId, active: true } });
+  if (!(await startTimer(userId, jobId))) redirect("/time?error=open");
+  refreshTime(jobId);
+  redirect("/time");
+}
 
+export async function clockOut(timeEntryId: string, formData: FormData) {
   const entry = await prisma.timeEntry.findUniqueOrThrow({ where: { id: timeEntryId } });
-  if (entry.userId !== session.userId) {
-    throw new Error("You can only clock yourself out");
-  }
+  await requireTimeAccess(entry.userId);
+  if (entry.clockOut) return; // already clocked out, e.g. in another tab
 
-  const breakMinutes = Number(str(formData, "breakMinutes") ?? "0");
+  const now = new Date();
+  const minutes = Math.floor((now.getTime() - entry.clockIn.getTime()) / 60_000);
+  const breakMinutes = Math.round(numberOrNull(formData, "breakMinutes") ?? 0);
 
   await prisma.timeEntry.update({
     where: { id: timeEntryId },
     data: {
-      clockOut: new Date(),
-      breakMinutes: Number.isFinite(breakMinutes) ? breakMinutes : 0,
+      clockOut: now,
+      breakMinutes: Math.min(Math.max(breakMinutes, 0), Math.max(minutes, 0)),
       billable: formData.get("billable") === "on",
       notes: str(formData, "notes"),
     },
   });
+  refreshTime(entry.jobId);
+}
 
-  revalidatePath(`/jobs/${jobId}`);
-  revalidatePath("/time");
+// ---- Adding and correcting entries by hand -------------------------------------
+
+type EntryInput = {
+  userId: string;
+  jobId: string;
+  clockIn: Date;
+  clockOut: Date | null;
+  breakMinutes: number;
+  billable: boolean;
+  notes: string | null;
+};
+
+// The form only holds minutes. If a time wasn't changed, keep it to the second,
+// so an untouched start can't slip in front of the previous entry's end.
+function keepSeconds(typed: Date | null, stored: Date | null | undefined): Date | null {
+  if (typed && stored && typed.getTime() === Math.floor(stored.getTime() / 60_000) * 60_000) return stored;
+  return typed;
+}
+
+/** Reads the form, or returns the code of what's wrong with it. */
+async function readEntry(
+  formData: FormData,
+  existing: { id: string; clockIn: Date; clockOut: Date | null } | null,
+): Promise<EntryInput | string> {
+  const userId = str(formData, "userId");
+  const jobId = str(formData, "jobId");
+  const start = keepSeconds(dateOrNull(formData, "clockIn"), existing?.clockIn);
+  const end = keepSeconds(dateOrNull(formData, "clockOut"), existing?.clockOut);
+  if (!userId || !jobId || !start) return "missing";
+
+  // Only a timer that's still running may be saved without an end.
+  const running = existing !== null && existing.clockOut === null;
+  if (!end && !running) return "end";
+  if (end && end <= start) return "end";
+  const now = new Date();
+  if (start > now || (end && end > now)) return "future";
+
+  const breakMinutes = Math.round(numberOrNull(formData, "breakMinutes") ?? 0);
+  if (breakMinutes < 0 || (end && breakMinutes * 60_000 > end.getTime() - start.getTime())) return "break";
+
+  const overlapping = await prisma.timeEntry.count({
+    where: {
+      userId,
+      id: existing ? { not: existing.id } : undefined,
+      clockIn: { lt: end ?? now },
+      OR: [{ clockOut: null }, { clockOut: { gt: start } }],
+    },
+  });
+  if (overlapping > 0) return "overlap";
+
+  return {
+    userId,
+    jobId,
+    clockIn: start,
+    clockOut: end,
+    breakMinutes,
+    billable: formData.get("billable") === "on",
+    notes: str(formData, "notes"),
+  };
+}
+
+function dayHref(entry: { clockIn: Date }) {
+  return `/time?view=day&date=${businessDateString(entry.clockIn)}`;
+}
+
+export async function createTimeEntry(formData: FormData) {
+  const session = await requireSession();
+  if (!formData.get("userId")) formData.set("userId", session.userId);
+  await requireTimeAccess(str(formData, "userId") ?? session.userId);
+
+  const input = await readEntry(formData, null);
+  if (typeof input === "string") {
+    const date = (str(formData, "clockIn") ?? "").slice(0, 10);
+    const person = str(formData, "userId") ?? "";
+    redirect(`/time/new?${new URLSearchParams({ error: input, date, person })}`);
+  }
+  await prisma.timeEntry.create({ data: input });
+  refreshTime(input.jobId);
+  redirect(dayHref(input));
+}
+
+// A correction to approved time has to be approved again. Saving by an
+// approver also clears a "Needs review" flag, since they've now checked it.
+export async function updateTimeEntry(entryId: string, formData: FormData) {
+  const entry = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entryId } });
+  const { canApprove } = await requireTimeAccess(entry.userId);
+  if (entry.approvalStatus === "approved" && !canApprove) {
+    throw new Error("Approved time can only be changed by someone who approves timesheets");
+  }
+  formData.set("userId", entry.userId);
+
+  const input = await readEntry(formData, entry);
+  if (typeof input === "string") redirect(`/time/${entryId}?error=${input}`);
+  await prisma.timeEntry.update({
+    where: { id: entryId },
+    data: {
+      ...input,
+      approvalStatus: "pending",
+      approvedBy: null,
+      approvedAt: null,
+      ...(canApprove ? { reviewReason: null } : {}),
+    },
+  });
+  refreshTime(entry.jobId, input.jobId);
+  redirect(dayHref(input));
+}
+
+export async function deleteTimeEntry(entryId: string) {
+  const entry = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entryId } });
+  const { canApprove } = await requireTimeAccess(entry.userId);
+  if (entry.approvalStatus === "approved" && !canApprove) {
+    throw new Error("Approved time can only be deleted by someone who approves timesheets");
+  }
+  await prisma.timeEntry.delete({ where: { id: entryId } });
+  refreshTime(entry.jobId);
+  redirect(dayHref(entry));
 }
 
 // Timesheets → Pay period → "Approve pay period" (as in Jobber): approves

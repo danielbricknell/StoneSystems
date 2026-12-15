@@ -103,9 +103,10 @@ export function addCalendarMonths(day: string, months: number): string {
   return fromUtcDate(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1)));
 }
 
-/** Monday of the week containing `day`. */
-export function startOfCalendarWeek(day: string): string {
+/** First day of the week containing `day`. */
+export function startOfCalendarWeek(day: string, startsOn: "sunday" | "monday" = "sunday"): string {
   const weekday = toUtcDate(day).getUTCDay(); // 0 = Sunday
+  if (startsOn === "sunday") return addCalendarDays(day, -weekday);
   return addCalendarDays(day, weekday === 0 ? -6 : 1 - weekday);
 }
 

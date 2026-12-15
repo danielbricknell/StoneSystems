@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 
-const SYSTEM_USER_EMAIL = "system@internal.local";
-
-export default async function UsersPage() {
+export default async function UsersPage({ searchParams }: { searchParams: { saved?: string } }) {
   const users = await prisma.user.findMany({
     where: { email: { not: SYSTEM_USER_EMAIL } },
     orderBy: { fullName: "asc" },
@@ -15,14 +14,20 @@ export default async function UsersPage() {
       <div className="page-header">
         <h1>Manage Team</h1>
         <Link href="/users/new" className="btn">
-          + New Team Member
+          New Team Member
         </Link>
       </div>
+
+      {searchParams.saved && (
+        <p className="notice notice-success" role="status">
+          Team member saved.
+        </p>
+      )}
 
       {users.length === 0 ? (
         <p className="empty">No team members yet.</p>
       ) : (
-        <table>
+        <table className="table-clickable">
           <thead>
             <tr>
               <th>Name</th>
@@ -35,7 +40,11 @@ export default async function UsersPage() {
           <tbody>
             {users.map((user) => (
               <tr key={user.id}>
-                <td>{user.fullName}</td>
+                <td>
+                  <Link href={`/users/${user.id}`} className="row-link">
+                    {user.fullName}
+                  </Link>
+                </td>
                 <td>{user.role.name}</td>
                 <td>{user.depot.name}</td>
                 <td>{user.email}</td>

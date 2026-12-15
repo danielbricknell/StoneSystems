@@ -4,9 +4,10 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { isFieldTechRole } from "@/lib/roles";
 import { formatEnum } from "@/lib/format";
+import { quoteStatusLabel } from "@/lib/work-status";
+import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 
 const RESULT_LIMIT = 10;
-const SYSTEM_USER_EMAIL = "system@internal.local";
 const insensitive = { mode: "insensitive" as const };
 
 export default async function SearchPage({
@@ -258,7 +259,7 @@ export default async function SearchPage({
                 <Link href={`/quotes/${quote.id}`}>
                   {quote.title ?? `Quote for ${quote.customer.name}`}
                 </Link>
-                <p className="meta">{formatEnum(quote.status)}</p>
+                <p className="meta">{quoteStatusLabel(quote.status)}</p>
               </div>
             ))}
           </div>
@@ -267,7 +268,7 @@ export default async function SearchPage({
 
       {serviceRequests.length > 0 && (
         <div className="card">
-          <p className="section-title">Service Requests</p>
+          <p className="section-title">Requests</p>
           <div className="stack">
             {serviceRequests.map((request) => (
               <div key={request.id}>
@@ -287,7 +288,7 @@ export default async function SearchPage({
           <div className="stack">
             {inventoryItems.map((item) => (
               <div key={item.id}>
-                <Link href="/inventory">{item.name}</Link>
+                <Link href={`/inventory/${item.id}`}>{item.name}</Link>
                 <p className="meta">{item.sku ?? "—"}</p>
               </div>
             ))}
@@ -301,7 +302,7 @@ export default async function SearchPage({
           <div className="stack">
             {depots.map((depot) => (
               <div key={depot.id}>
-                <Link href="/depots">{depot.name}</Link>
+                <Link href={`/depots/${depot.id}`}>{depot.name}</Link>
                 <p className="meta">{formatEnum(depot.type)}</p>
               </div>
             ))}
@@ -315,7 +316,7 @@ export default async function SearchPage({
           <div className="stack">
             {users.map((user) => (
               <div key={user.id}>
-                <Link href="/users">{user.fullName}</Link>
+                <Link href={`/users/${user.id}`}>{user.fullName}</Link>
                 <p className="meta">{user.email}</p>
               </div>
             ))}

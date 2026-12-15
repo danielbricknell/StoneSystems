@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
@@ -56,9 +57,17 @@ export async function getSession(): Promise<SessionPayload | null> {
   return verifySessionToken(token);
 }
 
+// Looked up once per request, however many times it's asked.
+const isActiveUser = cache(async (userId: string): Promise<boolean> => {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { active: true } });
+  return user?.active === true;
+});
+
+// Someone deactivated in Manage Team is signed out on their next click, not
+// when their 7-day sign-in runs out.
 export async function requireSession(): Promise<SessionPayload> {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session || !(await isActiveUser(session.userId))) redirect("/login");
   return session;
 }
 

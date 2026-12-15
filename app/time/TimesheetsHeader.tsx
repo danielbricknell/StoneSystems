@@ -7,7 +7,7 @@ export function TimesheetsHeader({
   canApprove,
   isAdmin,
 }: {
-  active: "mine" | "pay-period";
+  active: "timesheets" | "pay-period";
   canApprove: boolean;
   isAdmin: boolean;
 }) {
@@ -26,8 +26,8 @@ export function TimesheetsHeader({
       </div>
       {canApprove && (
         <nav className="tab-bar" aria-label="Timesheets">
-          <Link href="/time" className={`tab-link${active === "mine" ? " tab-link-active" : ""}`}>
-            My time
+          <Link href="/time" className={`tab-link${active === "timesheets" ? " tab-link-active" : ""}`}>
+            Timesheets
           </Link>
           <Link href="/time/pay-period" className={`tab-link${active === "pay-period" ? " tab-link-active" : ""}`}>
             Pay period

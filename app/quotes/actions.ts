@@ -6,6 +6,33 @@ import { JobType, Prisma, QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { dateOrNull, str } from "@/lib/form-data";
+import { lineItemData } from "@/lib/line-items";
+
+function refreshQuote(quoteId: string) {
+  revalidatePath(`/quotes/${quoteId}`);
+  revalidatePath("/quotes");
+  revalidatePath("/customers", "layout");
+}
+
+// The property has to be one of the customer's own.
+async function ownProperty(customerId: string, propertyId: string | null) {
+  if (!propertyId) return null;
+  const property = await prisma.property.findFirst({ where: { id: propertyId, customerId } });
+  if (!property) throw new Error("That property belongs to another customer");
+  return property.id;
+}
+
+// A converted quote is the record of what was agreed, so it stays as it was.
+async function requireOpenQuote(quoteId: string) {
+  const quote = await prisma.quote.findUniqueOrThrow({ where: { id: quoteId } });
+  if (quote.status === QuoteStatus.converted) throw new Error("This quote has already been converted to a job");
+  return quote;
+}
+
+async function updateTotal(tx: Prisma.TransactionClient, quoteId: string) {
+  const sum = await tx.quoteLineItem.aggregate({ where: { quoteId }, _sum: { lineTotal: true } });
+  await tx.quote.update({ where: { id: quoteId }, data: { total: sum._sum.lineTotal ?? 0 } });
+}
 
 export async function createQuote(formData: FormData) {
   const session = await requirePermission("view_financials");
@@ -17,7 +44,7 @@ export async function createQuote(formData: FormData) {
     data: {
       customerId,
       title: str(formData, "title"),
-      propertyId: str(formData, "propertyId"),
+      propertyId: await ownProperty(customerId, str(formData, "propertyId")),
       notes: str(formData, "notes"),
       expiresAt: dateOrNull(formData, "expiresAt"),
       createdBy: session.userId,
@@ -25,61 +52,112 @@ export async function createQuote(formData: FormData) {
     },
   });
 
-  revalidatePath("/quotes");
+  refreshQuote(quote.id);
   redirect(`/quotes/${quote.id}`);
+}
+
+export async function updateQuote(quoteId: string, formData: FormData) {
+  await requirePermission("view_financials");
+  const quote = await requireOpenQuote(quoteId);
+  await prisma.quote.update({
+    where: { id: quoteId },
+    data: {
+      title: str(formData, "title"),
+      propertyId: await ownProperty(quote.customerId, str(formData, "propertyId")),
+      notes: str(formData, "notes"),
+      expiresAt: dateOrNull(formData, "expiresAt"),
+    },
+  });
+  refreshQuote(quoteId);
+  redirect(`/quotes/${quoteId}`);
+}
+
+export async function deleteQuote(quoteId: string) {
+  await requirePermission("view_financials");
+  await requireOpenQuote(quoteId);
+  await prisma.$transaction([
+    prisma.quoteLineItem.deleteMany({ where: { quoteId } }),
+    prisma.quote.delete({ where: { id: quoteId } }),
+  ]);
+  revalidatePath("/quotes");
+  revalidatePath("/customers", "layout");
+  redirect("/quotes");
+}
+
+// Jobber's "Create Similar Quote": a new draft with the same lines.
+export async function createSimilarQuote(quoteId: string) {
+  const session = await requirePermission("view_financials");
+  const quote = await prisma.quote.findUniqueOrThrow({
+    where: { id: quoteId },
+    include: { lineItems: { orderBy: { createdAt: "asc" } } },
+  });
+  const copy = await prisma.quote.create({
+    data: {
+      customerId: quote.customerId,
+      propertyId: quote.propertyId,
+      title: quote.title,
+      notes: quote.notes,
+      createdBy: session.userId,
+      total: quote.total,
+      lineItems: {
+        create: quote.lineItems.map((item) => ({
+          inventoryItemId: item.inventoryItemId,
+          description: item.description,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: item.lineTotal,
+        })),
+      },
+    },
+  });
+  refreshQuote(copy.id);
+  redirect(`/quotes/${copy.id}`);
 }
 
 export async function addQuoteLineItem(quoteId: string, formData: FormData) {
   await requirePermission("view_financials");
-
-  const description = str(formData, "description");
-  const quantityRaw = str(formData, "quantity");
-  const unitPriceRaw = str(formData, "unitPrice");
-  const inventoryItemId = str(formData, "inventoryItemId");
-
-  if (!description || !quantityRaw || !unitPriceRaw) {
-    throw new Error("Description, quantity, and unit price are required");
-  }
-
-  const quantity = Number(quantityRaw);
-  const unitPrice = Number(unitPriceRaw);
-
-  if (!Number.isFinite(quantity) || !Number.isFinite(unitPrice)) {
-    throw new Error("Description, quantity, and unit price are required");
-  }
-
-  const lineTotal = quantity * unitPrice;
-
-  await prisma.$transaction([
-    prisma.quoteLineItem.create({
-      data: { quoteId, inventoryItemId, description, quantity, unitPrice, lineTotal },
-    }),
-    prisma.quote.update({
-      where: { id: quoteId },
-      data: { total: { increment: lineTotal } },
-    }),
-  ]);
-
-  revalidatePath(`/quotes/${quoteId}`);
-  revalidatePath("/quotes");
+  await requireOpenQuote(quoteId);
+  const data = lineItemData(formData);
+  await prisma.$transaction(async (tx) => {
+    await tx.quoteLineItem.create({ data: { quoteId, inventoryItemId: str(formData, "inventoryItemId"), ...data } });
+    await updateTotal(tx, quoteId);
+  });
+  refreshQuote(quoteId);
 }
 
-export async function updateQuoteStatus(quoteId: string, formData: FormData) {
+export async function updateQuoteLineItem(quoteId: string, itemId: string, formData: FormData) {
   await requirePermission("view_financials");
+  await requireOpenQuote(quoteId);
+  const data = lineItemData(formData);
+  await prisma.$transaction(async (tx) => {
+    await tx.quoteLineItem.update({ where: { id: itemId, quoteId }, data });
+    await updateTotal(tx, quoteId);
+  });
+  refreshQuote(quoteId);
+}
 
-  const status = formData.get("status");
-  if (typeof status !== "string") return;
+export async function deleteQuoteLineItem(quoteId: string, itemId: string) {
+  await requirePermission("view_financials");
+  await requireOpenQuote(quoteId);
+  await prisma.$transaction(async (tx) => {
+    await tx.quoteLineItem.delete({ where: { id: itemId, quoteId } });
+    await updateTotal(tx, quoteId);
+  });
+  refreshQuote(quoteId);
+}
 
-  const data: Prisma.QuoteUpdateInput = { status: status as QuoteStatus };
-  if (status === "sent") {
-    const quote = await prisma.quote.findUnique({ where: { id: quoteId } });
-    if (quote && !quote.sentAt) data.sentAt = new Date();
-  }
+// "Mark as…" in the More menu. Converting has its own action.
+const MARKABLE: QuoteStatus[] = ["draft", "sent", "accepted", "declined", "expired"];
 
-  await prisma.quote.update({ where: { id: quoteId }, data });
-
-  revalidatePath(`/quotes/${quoteId}`);
-  revalidatePath("/quotes");
+export async function markQuote(quoteId: string, status: QuoteStatus) {
+  await requirePermission("view_financials");
+  if (!MARKABLE.includes(status)) throw new Error("Unknown quote status");
+  const quote = await requireOpenQuote(quoteId);
+  await prisma.quote.update({
+    where: { id: quoteId },
+    data: { status, ...(status === "sent" && !quote.sentAt ? { sentAt: new Date() } : {}) },
+  });
+  refreshQuote(quoteId);
 }
 
 export async function convertQuoteToJob(quoteId: string) {
@@ -90,7 +168,7 @@ export async function convertQuoteToJob(quoteId: string) {
 
   const quote = await prisma.quote.findUniqueOrThrow({
     where: { id: quoteId },
-    include: { lineItems: true, customer: true },
+    include: { lineItems: { orderBy: { createdAt: "asc" } }, customer: true },
   });
 
   if (quote.jobId) throw new Error("Quote has already been converted");
@@ -130,8 +208,7 @@ export async function convertQuoteToJob(quoteId: string) {
     return newJob;
   });
 
-  revalidatePath(`/quotes/${quoteId}`);
-  revalidatePath("/quotes");
+  refreshQuote(quoteId);
   revalidatePath("/jobs");
   redirect(`/jobs/${job.id}`);
 }
