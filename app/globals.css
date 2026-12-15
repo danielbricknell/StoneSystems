@@ -536,6 +536,16 @@ main {
   padding: 2rem;
 }
 
+/* Desktop: pages inside the app fill the width of the main panel, as in
+   Jobber (no cap; 24px of padding each side), so tables fit without
+   scrolling sideways. Log In and Request Service keep the centred column. */
+@media (min-width: 769px) {
+  .app-content main {
+    max-width: none;
+    padding: 1.5rem;
+  }
+}
+
 .page-header {
   display: flex;
   align-items: baseline;
@@ -848,6 +858,9 @@ th.nowrap {
 
 .table-scroll {
   overflow-x: auto;
+  /* Keeps hidden screen-reader labels (position: absolute) inside the box,
+     so they can't widen the whole page on a phone. */
+  position: relative;
 }
 
 .table-scroll table {
@@ -1054,6 +1067,12 @@ th.nowrap {
   align-items: start;
 }
 
+/* Settings pages share the width with the settings menu, so long values
+   (e-mail addresses) wrap instead of pushing the table past the panel. */
+.settings-layout td {
+  overflow-wrap: anywhere;
+}
+
 .settings-nav-title {
   margin: 0 0 1rem;
   font-size: 1.3rem;
@@ -1116,8 +1135,11 @@ th.nowrap {
 
 /* ---- Inventory list + item page (Jobber Pricebook layout) ---------------- */
 
+/* Forms and single-item pages: centred and up to 1024px wide, like
+   Jobber's New Client form. */
 main.narrow {
-  max-width: 820px;
+  max-width: 1024px;
+  margin: 0 auto;
 }
 
 .back-link {
@@ -1366,8 +1388,9 @@ td.num {
 
 /* ---- My Visits (works offline; laid out like Jobber's mobile app) ---------- */
 
-.visits {
-  max-width: 760px;
+main.visits {
+  max-width: 1024px;
+  margin: 0 auto;
 }
 
 .btn-small {
