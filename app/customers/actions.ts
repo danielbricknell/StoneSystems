@@ -3,68 +3,159 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
 
-export async function createCustomer(formData: FormData) {
-  await requireSession();
-
+function customerData(formData: FormData) {
   const name = str(formData, "name");
   if (!name) throw new Error("Customer name is required");
+  return {
+    name,
+    phone: str(formData, "phone"),
+    email: str(formData, "email"),
+    billingAddress: str(formData, "billingAddress"),
+    notes: str(formData, "notes"),
+  };
+}
+
+export async function createCustomer(formData: FormData) {
+  await requirePermission("edit_jobs");
+  const data = customerData(formData);
+
+  const label = str(formData, "propertyLabel");
+  const accessNotes = str(formData, "accessNotes");
+  const address =
+    str(formData, "propertyAddress") ?? (formData.get("sameAsBilling") === "on" ? data.billingAddress : null);
 
   const customer = await prisma.customer.create({
     data: {
-      name,
-      phone: str(formData, "phone"),
-      email: str(formData, "email"),
-      billingAddress: str(formData, "billingAddress"),
-      notes: str(formData, "notes"),
+      ...data,
+      properties: label || address || accessNotes ? { create: { label, address, accessNotes } } : undefined,
     },
   });
 
   revalidatePath("/customers");
-  redirect(`/customers/${customer.id}`);
+  redirect(formData.get("another") ? "/customers/new?saved=1" : `/customers/${customer.id}`);
+}
+
+export async function updateCustomer(customerId: string, formData: FormData) {
+  await requirePermission("edit_jobs");
+  await prisma.customer.update({ where: { id: customerId }, data: customerData(formData) });
+  revalidatePath("/customers", "layout");
+  redirect(`/customers/${customerId}`);
+}
+
+// Only for a customer entered by mistake: anyone with work on record stays.
+export async function deleteCustomer(customerId: string) {
+  await requirePermission("edit_jobs");
+  await prisma.$transaction(async (tx) => {
+    const customer = await tx.customer.findUniqueOrThrow({
+      where: { id: customerId },
+      include: { _count: { select: { jobs: true, quotes: true, serviceRequests: true } } },
+    });
+    const { jobs, quotes, serviceRequests } = customer._count;
+    if (jobs + quotes + serviceRequests > 0) {
+      throw new Error("This customer has requests, quotes or jobs, so they can't be deleted.");
+    }
+    await tx.contactProperty.deleteMany({ where: { contact: { customerId } } });
+    await tx.contact.deleteMany({ where: { customerId } });
+    await tx.property.deleteMany({ where: { customerId } });
+    await tx.customer.delete({ where: { id: customerId } });
+  });
+  revalidatePath("/customers", "layout");
+  redirect("/customers");
+}
+
+// ---- Properties ---------------------------------------------------------------
+
+function propertyData(formData: FormData) {
+  return {
+    label: str(formData, "label"),
+    address: str(formData, "address"),
+    accessNotes: str(formData, "accessNotes"),
+  };
 }
 
 export async function addProperty(customerId: string, formData: FormData) {
-  await requireSession();
-
-  await prisma.property.create({
-    data: {
-      customerId,
-      label: str(formData, "label"),
-      address: str(formData, "address"),
-      accessNotes: str(formData, "accessNotes"),
-    },
-  });
-
+  await requirePermission("edit_jobs");
+  const data = propertyData(formData);
+  if (!data.label && !data.address) return; // nothing filled in
+  await prisma.property.create({ data: { customerId, ...data } });
   revalidatePath(`/customers/${customerId}`);
 }
 
-export async function addContact(customerId: string, formData: FormData) {
-  await requireSession();
+export async function updateProperty(customerId: string, propertyId: string, formData: FormData) {
+  await requirePermission("edit_jobs");
+  await prisma.property.update({ where: { id: propertyId, customerId }, data: propertyData(formData) });
+  revalidatePath("/customers", "layout");
+  redirect(`/customers/${customerId}`);
+}
 
+export async function deleteProperty(customerId: string, propertyId: string) {
+  await requirePermission("edit_jobs");
+  await prisma.$transaction(async (tx) => {
+    const property = await tx.property.findFirstOrThrow({
+      where: { id: propertyId, customerId },
+      include: { _count: { select: { jobs: true, quotes: true } } },
+    });
+    if (property._count.jobs + property._count.quotes > 0) {
+      throw new Error("This property has jobs or quotes, so it can't be deleted.");
+    }
+    await tx.contactProperty.deleteMany({ where: { propertyId } });
+    await tx.property.delete({ where: { id: propertyId } });
+  });
+  revalidatePath("/customers", "layout");
+  redirect(`/customers/${customerId}`);
+}
+
+// ---- Contacts -----------------------------------------------------------------
+
+function contactData(formData: FormData) {
   const name = str(formData, "name");
   if (!name) throw new Error("Contact name is required");
+  return {
+    name,
+    role: str(formData, "role"),
+    phone: str(formData, "phone"),
+    email: str(formData, "email"),
+    isPrimary: formData.get("isPrimary") === "on",
+  };
+}
 
-  const propertyIds = formData
-    .getAll("propertyIds")
-    .filter((value): value is string => typeof value === "string");
+// Only this customer's own properties count.
+async function chosenProperties(customerId: string, formData: FormData) {
+  const ids = formData.getAll("propertyIds").filter((v): v is string => typeof v === "string");
+  if (ids.length === 0) return [];
+  const own = await prisma.property.findMany({ where: { customerId, id: { in: ids } }, select: { id: true } });
+  return own.map((property) => ({ propertyId: property.id }));
+}
 
+export async function addContact(customerId: string, formData: FormData) {
+  await requirePermission("edit_jobs");
+  const properties = await chosenProperties(customerId, formData);
   await prisma.contact.create({
-    data: {
-      customerId,
-      name,
-      role: str(formData, "role"),
-      phone: str(formData, "phone"),
-      email: str(formData, "email"),
-      isPrimary: formData.get("isPrimary") === "on",
-      contactProperties:
-        propertyIds.length > 0
-          ? { create: propertyIds.map((propertyId) => ({ propertyId })) }
-          : undefined,
-    },
+    data: { customerId, ...contactData(formData), contactProperties: { create: properties } },
   });
-
   revalidatePath(`/customers/${customerId}`);
+}
+
+export async function updateContact(customerId: string, contactId: string, formData: FormData) {
+  await requirePermission("edit_jobs");
+  const properties = await chosenProperties(customerId, formData);
+  await prisma.contact.update({
+    where: { id: contactId, customerId },
+    data: { ...contactData(formData), contactProperties: { deleteMany: {}, create: properties } },
+  });
+  revalidatePath("/customers", "layout");
+  redirect(`/customers/${customerId}`);
+}
+
+export async function deleteContact(customerId: string, contactId: string) {
+  await requirePermission("edit_jobs");
+  await prisma.$transaction([
+    prisma.contactProperty.deleteMany({ where: { contactId, contact: { customerId } } }),
+    prisma.contact.delete({ where: { id: contactId, customerId } }),
+  ]);
+  revalidatePath("/customers", "layout");
+  redirect(`/customers/${customerId}`);
 }

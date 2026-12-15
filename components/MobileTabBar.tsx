@@ -3,17 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { MOBILE_TABS, icon, isActive, type IconName } from "@/components/nav-items";
+import { CREATE_ITEMS, MOBILE_TABS, icon, isActive } from "@/components/nav-items";
 
 // Phones only (CSS hides it on wider screens): the tab bar along the bottom
 // of Jobber's mobile app (Home, Schedule, Timesheet, Search, More) and, on
 // Home, its round "+" button that opens a "Create new" list.
-
-const CREATE_ITEMS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/customers/new", label: "Customer", icon: "customers" },
-  { href: "/quotes/new", label: "Quote", icon: "quotes" },
-  { href: "/jobs/new", label: "Job", icon: "jobs" },
-];
 
 // The page that lights up a tab. Pages reached from More (Customers, Jobs,
 // ...) light up More, as in Jobber.

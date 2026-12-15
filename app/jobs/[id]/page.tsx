@@ -8,25 +8,28 @@ import {
   addJobAttachment,
   addJobLineItem,
   addJobNote,
-  removeAppointment,
+  createSimilarJob,
+  deleteJob,
+  deleteJobLineItem,
+  reopenJob,
   scheduleJob,
-  updateJobStatus,
+  setJobStatus,
+  setVisitDone,
+  updateJobLineItem,
 } from "../actions";
 import { clockIn, clockOut } from "../../time/actions";
 import { createInvoice, updateInvoiceStatus } from "../../invoices/actions";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { LineItemsTable } from "@/components/LineItemsTable";
+import { MoreMenu } from "@/components/MoreMenu";
+import { PrintButton } from "@/components/PrintButton";
+import { SYSTEM_USER_EMAIL } from "@/lib/constants";
+import { money } from "@/lib/money";
+import { JOB_STATUS_TONES, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
-import { formatDateTime, formatTime } from "@/lib/time";
+import { businessDateString, formatDateTime, formatTime } from "@/lib/time";
 import { LiveTimer } from "@/components/LiveTimer";
-
-const STATUSES = [
-  "new",
-  "scheduled",
-  "in_progress",
-  "completed",
-  "invoiced",
-  "closed",
-] as const;
 
 const INVOICE_STATUSES = ["draft", "sent", "paid", "overdue", "void"] as const;
 
@@ -39,7 +42,10 @@ const ATTACHMENT_CATEGORIES = [
 
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
 
-const SYSTEM_USER_EMAIL = "system@internal.local";
+const ERRORS: Record<string, string> = {
+  "visit-missing": "Visit not added. Pick at least one team member, a start and an end.",
+  "visit-times": "Visit not added. It has to end after it starts.",
+};
 
 export default async function JobDetailPage({
   params,
@@ -63,6 +69,7 @@ export default async function JobDetailPage({
         invoices: { orderBy: { createdAt: "desc" } },
         notes: { orderBy: { createdAt: "desc" }, include: { user: true } },
         attachments: { orderBy: { createdAt: "desc" }, include: { uploader: true } },
+        quotes: true,
       },
     }),
     prisma.user.findMany({
@@ -80,7 +87,6 @@ export default async function JobDetailPage({
 
   if (!job) notFound();
 
-  const updateStatusForJob = updateJobStatus.bind(null, job.id);
   const addLineItemForJob = addJobLineItem.bind(null, job.id);
   const scheduleThisJob = scheduleJob.bind(null, job.id);
   const clockInToThisJob = clockIn.bind(null, job.id);
@@ -96,126 +102,258 @@ export default async function JobDetailPage({
   }));
   const lowStockThreshold = await getSetting("inventory.lowStockThreshold");
 
+  const listStatus = jobListStatus(job);
+  const isArchived = listStatus === "archived";
+  const canDelete =
+    job.timeEntries.length + job.invoices.length + job.attachments.length + job.notes.length === 0;
+  const address = job.property.address;
+
   return (
     <main>
-      <div className="page-header">
-        <h1>{job.title}</h1>
-        <Link href="/jobs">← All jobs</Link>
-      </div>
-
-      <div className="card">
-        <p className="section-title">Details</p>
-        <p className="meta">
-          Customer: <Link href={`/customers/${job.customer.id}`}>{job.customer.name}</Link>
-        </p>
-        <p className="meta">
-          Property: {job.property.label ?? job.property.address ?? "—"}
-        </p>
-        <p className="meta">Type: {formatEnum(job.type)}</p>
-        <p className="meta">Priority: {job.priority ? formatEnum(job.priority) : "—"}</p>
-        <p className="meta">
-          Scheduled:{" "}
-          {job.scheduledStart ? formatDateTime(job.scheduledStart) : "—"}
-          {job.scheduledEnd ? ` – ${formatDateTime(job.scheduledEnd)}` : ""}
-        </p>
-        {job.description && <p className="meta">Description: {job.description}</p>}
-      </div>
-
-      <div className="card">
-        <p className="section-title">Status</p>
-        <p className="meta">
-          Current: <span className={statusBadgeClass(job.status)}>{formatEnum(job.status)}</span>
-        </p>
+      <div className="record-header">
+        <span>
+          <span className={JOB_STATUS_TONES[listStatus]}>{jobStatusLabel(listStatus)}</span>{" "}
+          {(isArchived || job.status === "in_progress") && (
+            <span className={statusBadgeClass(job.status)}>{formatEnum(job.status)}</span>
+          )}
+        </span>
         {canEditJobs && (
-          <form action={updateStatusForJob} className="form-inline">
-            <div className="field">
-              <label htmlFor="status">Change status</label>
-              <select id="status" name="status" defaultValue={job.status}>
-                {STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {formatEnum(status)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button type="submit" className="btn btn-secondary">
-              Update Status
-            </button>
-          </form>
+          <div className="record-actions no-print">
+            <Link href={`/jobs/${job.id}/edit`} className="btn btn-secondary">
+              Edit
+            </Link>
+            <MoreMenu>
+              {!isArchived && job.status !== "in_progress" && (
+                <form action={setJobStatus.bind(null, job.id, "in_progress")}>
+                  <button type="submit" className="row-menu-item">
+                    Mark as In Progress
+                  </button>
+                </form>
+              )}
+              {job.status !== "closed" && (
+                <form action={setJobStatus.bind(null, job.id, "closed")}>
+                  <button type="submit" className="row-menu-item">
+                    Close Job
+                  </button>
+                </form>
+              )}
+              <form action={createSimilarJob.bind(null, job.id)}>
+                <button type="submit" className="row-menu-item">
+                  Create Similar Job
+                </button>
+              </form>
+              <PrintButton />
+              {canDelete && (
+                <ConfirmButton
+                  action={deleteJob.bind(null, job.id)}
+                  label="Delete"
+                  question="Delete this job and its visits?"
+                  className="row-menu-item danger"
+                />
+              )}
+            </MoreMenu>
+            {job.status === "completed" || job.status === "closed" ? (
+              <form action={reopenJob.bind(null, job.id)}>
+                <button type="submit" className="btn btn-secondary">
+                  Reopen Job
+                </button>
+              </form>
+            ) : (
+              job.status !== "invoiced" && (
+                <form action={setJobStatus.bind(null, job.id, "completed")}>
+                  <button type="submit" className="btn">
+                    Complete Job
+                  </button>
+                </form>
+              )
+            )}
+          </div>
+        )}
+      </div>
+      <h1 className="record-title">{job.title}</h1>
+
+      {searchParams.error && ERRORS[searchParams.error] && (
+        <p className="notice notice-danger" role="alert">
+          {ERRORS[searchParams.error]}
+        </p>
+      )}
+
+      <div className="card detail-grid">
+        <div>
+          <p className="detail-label">Customer</p>
+          <p>
+            {canEditJobs ? (
+              <Link href={`/customers/${job.customer.id}`}>{job.customer.name}</Link>
+            ) : (
+              job.customer.name
+            )}
+          </p>
+          {job.customer.phone && (
+            <p>
+              <a href={`tel:${job.customer.phone}`}>{job.customer.phone}</a>
+            </p>
+          )}
+        </div>
+        <div>
+          <p className="detail-label">Property address</p>
+          {job.property.label && <p>{job.property.label}</p>}
+          {address ? (
+            <p>
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`}
+                target="_blank"
+                rel="noreferrer"
+                title="Open in Google Maps"
+              >
+                {address}
+              </a>
+            </p>
+          ) : (
+            !job.property.label && <p>—</p>
+          )}
+          {job.property.accessNotes && <p className="meta">{job.property.accessNotes}</p>}
+        </div>
+        <div>
+          <p className="detail-label">Job details</p>
+          <dl className="detail-list">
+            <dt>Job type</dt>
+            <dd>{formatEnum(job.type)}</dd>
+            <dt>Priority</dt>
+            <dd>{job.priority ? formatEnum(job.priority) : "—"}</dd>
+            <dt>Starts</dt>
+            <dd>{job.scheduledStart ? formatDateTime(job.scheduledStart) : "—"}</dd>
+            <dt>Ends</dt>
+            <dd>{job.scheduledEnd ? formatDateTime(job.scheduledEnd) : "—"}</dd>
+            {canViewFinancials && job.quotes[0] && (
+              <>
+                <dt>From quote</dt>
+                <dd>
+                  <Link href={`/quotes/${job.quotes[0].id}`}>{job.quotes[0].title ?? "Open quote"}</Link>
+                </dd>
+              </>
+            )}
+          </dl>
+        </div>
+      </div>
+
+      {job.description && (
+        <div className="card">
+          <p className="section-title">Instructions</p>
+          <p className="pre-line">{job.description}</p>
+        </div>
+      )}
+
+      <div className="card">
+        <p className="section-title">Product / Service</p>
+        {job.lineItems.length === 0 ? (
+          <p className="empty">No line items yet.</p>
+        ) : (
+          <LineItemsTable
+            canEdit={canEditJobs}
+            showMoney={canViewFinancials}
+            items={job.lineItems.map((item) => ({
+              id: item.id,
+              description: item.description,
+              quantity: item.quantity.toNumber(),
+              // Prices stay on the server for people who may not see them.
+              unitPrice: canViewFinancials ? item.unitPrice.toNumber() : 0,
+              lineTotal: canViewFinancials ? item.lineTotal.toNumber() : 0,
+              update: updateJobLineItem.bind(null, job.id, item.id),
+              remove: deleteJobLineItem.bind(null, job.id, item.id),
+            }))}
+            footer={[{ label: "Total", value: money(total), strong: true }]}
+          />
+        )}
+        {canEditJobs && job.invoices.length > 0 && (
+          <p className="meta no-print">The invoice keeps its own total: changing lines here doesn&apos;t change it.</p>
+        )}
+
+        {canEditJobs && (
+          <div className="no-print">
+            <LineItemForm
+              key={job.lineItems.length}
+              action={addLineItemForJob}
+              inventoryItems={inventoryOptions}
+              lowStockThreshold={lowStockThreshold}
+            />
+          </div>
         )}
       </div>
 
       <div className="card">
-        <p className="section-title">Scheduling</p>
+        <p className="section-title">Scheduled visits</p>
         {job.appointments.length === 0 ? (
           <p className="empty">Not scheduled yet.</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Technician</th>
-                <th>Start</th>
-                <th>End</th>
-                <th>Status</th>
-                {canEditJobs && <th></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {job.appointments.map((appointment) => {
-                const removeThisAppointment = removeAppointment.bind(
-                  null,
-                  appointment.id,
-                  job.id,
-                );
-                return (
-                  <tr key={appointment.id}>
-                    <td>{appointment.user.fullName}</td>
-                    <td>{formatDateTime(appointment.startTime)}</td>
-                    <td>{formatDateTime(appointment.endTime)}</td>
-                    <td>
-                      <span className={statusBadgeClass(appointment.status)}>
-                        {formatEnum(appointment.status)}
-                      </span>
-                    </td>
-                    {canEditJobs && (
-                      <td>
-                        <form action={removeThisAppointment}>
-                          <button type="submit" className="btn-danger">
-                            Remove
-                          </button>
-                        </form>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date and time</th>
+                  <th>Assigned</th>
+                  <th>Status</th>
+                  <th className="no-print">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {job.appointments.map((visit) => {
+                  const done = visit.status === "done";
+                  const sameDay = businessDateString(visit.startTime) === businessDateString(visit.endTime);
+                  return (
+                    <tr key={visit.id}>
+                      <td className="nowrap">
+                        {formatDateTime(visit.startTime)} –{" "}
+                        {sameDay ? formatTime(visit.endTime) : formatDateTime(visit.endTime)}
                       </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      <td>{visit.user.fullName}</td>
+                      <td>
+                        {visitIsLate(visit) ? (
+                          <span className="badge badge-danger">Overdue</span>
+                        ) : (
+                          <span className={statusBadgeClass(visit.status)}>
+                            {done ? "Completed" : formatEnum(visit.status)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="row-actions no-print">
+                        {(canEditJobs || visit.userId === session.userId) && (
+                          <form action={setVisitDone.bind(null, visit.id, job.id, !done)}>
+                            <button type="submit" className="btn-text">
+                              {done ? "Mark Incomplete" : "Complete"}
+                            </button>
+                          </form>
+                        )}
+                        {canEditJobs && (
+                          <Link href={`/jobs/${job.id}/visits/${visit.id}`} className="btn-text">
+                            Edit
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
 
-        {canEditJobs &&
-          (technicians.length === 0 ? (
-            <p className="empty">
-              Add a team member before scheduling. <Link href="/users/new">New team member →</Link>
-            </p>
-          ) : (
-            <form
-              key={job.appointments.length}
-              action={scheduleThisJob}
-              className="stack divider-top"
-            >
+        {canEditJobs && (
+          <details className="add-panel no-print" key={job.appointments.length}>
+            <summary className="btn btn-secondary">New Visit</summary>
+            <form action={scheduleThisJob} className="stack divider-top">
               <div className="field">
-                <label>Technicians</label>
+                <span className="field-label">Team</span>
                 <div className="checkbox-list">
                   {technicians.map((tech) => (
                     <label key={tech.id} className="field-inline">
-                      <input type="checkbox" name="userIds" value={tech.id} />
-                      {tech.fullName}
+                      <input type="checkbox" name="userIds" value={tech.id} /> {tech.fullName}
                     </label>
                   ))}
                 </div>
               </div>
-              <div className="form-inline">
+              <div className="form-grid">
                 <div className="field">
                   <label htmlFor="startTime">Start</label>
                   <input id="startTime" name="startTime" type="datetime-local" required />
@@ -224,73 +362,19 @@ export default async function JobDetailPage({
                   <label htmlFor="endTime">End</label>
                   <input id="endTime" name="endTime" type="datetime-local" required />
                 </div>
-                <button type="submit" className="btn btn-secondary">
-                  Schedule
+              </div>
+              <div>
+                <button type="submit" className="btn">
+                  Save Visit
                 </button>
               </div>
             </form>
-          ))}
-      </div>
-
-      <div className="card">
-        <p className="section-title">Line Items</p>
-        {job.lineItems.length === 0 ? (
-          <p className="empty">No line items yet.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Description</th>
-                <th>Qty</th>
-                {canViewFinancials && (
-                  <>
-                    <th>Unit Price</th>
-                    <th>Line Total</th>
-                  </>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {job.lineItems.map((item) => (
-                <tr key={item.id}>
-                  <td className="cell-text">{item.description}</td>
-                  <td>{item.quantity.toString()}</td>
-                  {canViewFinancials && (
-                    <>
-                      <td>${item.unitPrice.toFixed(2)}</td>
-                      <td>${item.lineTotal.toFixed(2)}</td>
-                    </>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-            {canViewFinancials && (
-              <tfoot>
-                <tr>
-                  <td colSpan={2}>
-                    <strong>Total</strong>
-                  </td>
-                  <td colSpan={2}>
-                    <strong>${total.toFixed(2)}</strong>
-                  </td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        )}
-
-        {canEditJobs && (
-          <LineItemForm
-            key={job.lineItems.length}
-            action={addLineItemForJob}
-            inventoryItems={inventoryOptions}
-          lowStockThreshold={lowStockThreshold}
-          />
+          </details>
         )}
       </div>
 
       <div className="card">
-        <p className="section-title">Time Tracking</p>
+        <p className="section-title">Labor</p>
         {searchParams.error === "already-clocked-in" && (
           <p className="empty error-text">
             You&apos;re already clocked in on another job. Clock out there first.
@@ -344,7 +428,7 @@ export default async function JobDetailPage({
               <span className="meta">Clocked in at {formatTime(openEntry.clockIn)}</span>
             </p>
             <form
-              action={clockOut.bind(null, openEntry.id, job.id)}
+              action={clockOut.bind(null, openEntry.id)}
               className="form-inline"
             >
               <div className="field">
@@ -486,7 +570,7 @@ export default async function JobDetailPage({
           {job.invoices.length === 0 ? (
             <form action={createInvoiceForJob}>
               <button type="submit" className="btn">
-                Create Invoice (${total.toFixed(2)})
+                Create Invoice ({money(total)})
               </button>
             </form>
           ) : (
@@ -500,7 +584,7 @@ export default async function JobDetailPage({
                 return (
                   <div key={invoice.id}>
                     <p className="meta">
-                      Total: ${invoice.total?.toFixed(2) ?? "0.00"} — Current:{" "}
+                      Total: {money(invoice.total)} — Current:{" "}
                       <span className={statusBadgeClass(invoice.status)}>
                         {formatEnum(invoice.status)}
                       </span>

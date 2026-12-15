@@ -1,21 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import { createDepot } from "../actions";
+import Link from "next/link";
 
 type Technician = { id: string; fullName: string };
 
-export function DepotForm({ technicians }: { technicians: Technician[] }) {
-  const [type, setType] = useState<"office" | "vehicle">("office");
+type DepotValues = { name: string; type: "office" | "vehicle"; address: string | null; assignedUserId: string | null };
+
+export function DepotForm({
+  technicians,
+  depot,
+  action,
+}: {
+  technicians: Technician[];
+  depot?: DepotValues;
+  action: (formData: FormData) => Promise<void>;
+}) {
+  const [type, setType] = useState<"office" | "vehicle">(depot?.type ?? "office");
 
   return (
-    <form action={createDepot} className="card stack">
+    <form action={action} className="card stack">
       <div className="field">
         <label htmlFor="name">Name *</label>
         <input
           id="name"
           name="name"
           required
+          defaultValue={depot?.name}
           placeholder={type === "vehicle" ? "Truck 4" : "Downtown Office"}
         />
       </div>
@@ -37,12 +48,12 @@ export function DepotForm({ technicians }: { technicians: Technician[] }) {
       {type === "office" ? (
         <div className="field">
           <label htmlFor="address">Address</label>
-          <input id="address" name="address" />
+          <input id="address" name="address" defaultValue={depot?.address ?? ""} />
         </div>
       ) : (
         <div className="field">
           <label htmlFor="assignedUserId">Assigned technician</label>
-          <select id="assignedUserId" name="assignedUserId" defaultValue="">
+          <select id="assignedUserId" name="assignedUserId" defaultValue={depot?.assignedUserId ?? ""}>
             <option value="">Unassigned</option>
             {technicians.map((tech) => (
               <option key={tech.id} value={tech.id}>
@@ -53,10 +64,13 @@ export function DepotForm({ technicians }: { technicians: Technician[] }) {
         </div>
       )}
 
-      <div>
+      <div className="button-row">
         <button type="submit" className="btn">
-          Create Depot
+          Save Depot
         </button>
+        <Link href="/depots" className="btn btn-secondary">
+          Cancel
+        </Link>
       </div>
     </form>
   );

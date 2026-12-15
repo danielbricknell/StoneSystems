@@ -1,0 +1,133 @@
+"use client";
+
+import { useState } from "react";
+import { ConfirmButton } from "./ConfirmButton";
+
+export type LineItemRow = {
+  id: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+  update: (formData: FormData) => Promise<void>;
+  remove: () => Promise<void>;
+};
+
+const usd = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// Line items on a quote or job. As in Jobber they can be changed or removed
+// after they're added.
+export function LineItemsTable({
+  items,
+  canEdit,
+  showMoney = true,
+  footer,
+}: {
+  items: LineItemRow[];
+  canEdit: boolean;
+  showMoney?: boolean;
+  footer?: { label: string; value: string; strong?: boolean }[];
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const columns = 2 + (showMoney ? 2 : 0) + (canEdit ? 1 : 0);
+
+  return (
+    <div className="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Line item</th>
+            <th className="num">Quantity</th>
+            {showMoney && (
+              <>
+                <th className="num">Unit price</th>
+                <th className="num">Total</th>
+              </>
+            )}
+            {canEdit && (
+              <th className="no-print">
+                <span className="visually-hidden">Actions</span>
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) =>
+            editing === item.id ? (
+              <tr key={item.id}>
+                <td colSpan={columns}>
+                  <form
+                    className="line-item-edit"
+                    action={async (formData) => {
+                      await item.update(formData);
+                      setEditing(null);
+                    }}
+                  >
+                    <div className="field line-item-description">
+                      <label htmlFor={`d-${item.id}`}>Description</label>
+                      <textarea id={`d-${item.id}`} name="description" rows={2} required defaultValue={item.description} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`q-${item.id}`}>Quantity</label>
+                      <input id={`q-${item.id}`} name="quantity" type="number" step="0.01" required defaultValue={item.quantity} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`p-${item.id}`}>Unit price</label>
+                      <input id={`p-${item.id}`} name="unitPrice" type="number" step="0.01" required defaultValue={item.unitPrice} />
+                    </div>
+                    <div className="button-row">
+                      <button type="submit" className="btn">
+                        Save
+                      </button>
+                      <button type="button" className="btn btn-secondary" onClick={() => setEditing(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                </td>
+              </tr>
+            ) : (
+              <tr key={item.id}>
+                <td className="cell-text pre-line">{item.description}</td>
+                <td className="num">{item.quantity}</td>
+                {showMoney && (
+                  <>
+                    <td className="num">{usd(item.unitPrice)}</td>
+                    <td className="num">{usd(item.lineTotal)}</td>
+                  </>
+                )}
+                {canEdit && (
+                  <td className="row-actions no-print">
+                    <button
+                      type="button"
+                      className="btn-text"
+                      aria-label={`Edit ${item.description}`}
+                      onClick={() => setEditing(item.id)}
+                    >
+                      Edit
+                    </button>
+                    <ConfirmButton action={item.remove} label="Delete" question="Delete this line item?" />
+                  </td>
+                )}
+              </tr>
+            ),
+          )}
+        </tbody>
+        {showMoney && footer && (
+          <tfoot>
+            {footer.map((line) => (
+              <tr key={line.label}>
+                <td colSpan={3} className="num">
+                  {line.strong ? <strong>{line.label}</strong> : line.label}
+                </td>
+                <td className="num">{line.strong ? <strong>{line.value}</strong> : line.value}</td>
+                {canEdit && <td className="no-print" />}
+              </tr>
+            ))}
+          </tfoot>
+        )}
+      </table>
+    </div>
+  );
+}

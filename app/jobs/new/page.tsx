@@ -1,39 +1,47 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
+import { SYSTEM_USER_EMAIL } from "@/lib/constants";
+import { createJob } from "../actions";
 import { JobForm } from "./JobForm";
 
-export default async function NewJobPage() {
+export default async function NewJobPage({ searchParams }: { searchParams: { customer?: string } }) {
   await requirePermissionOrRedirect("edit_jobs", "/jobs");
 
-  const customers = await prisma.customer.findMany({
-    orderBy: { name: "asc" },
-    include: { properties: { orderBy: { createdAt: "asc" } } },
-  });
+  const [customers, team] = await Promise.all([
+    prisma.customer.findMany({
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        properties: { orderBy: { createdAt: "asc" }, select: { id: true, label: true, address: true } },
+      },
+    }),
+    prisma.user.findMany({
+      where: { active: true, email: { not: SYSTEM_USER_EMAIL } },
+      orderBy: { fullName: "asc" },
+      select: { id: true, fullName: true },
+    }),
+  ]);
+  const initial = customers.find((customer) => customer.id === searchParams.customer)?.id;
 
   return (
-    <main>
+    <main className="narrow">
       <div className="page-header">
         <h1>New Job</h1>
-        <Link href="/jobs">Cancel</Link>
       </div>
 
       {customers.length === 0 ? (
         <p className="empty">
-          Add a customer (with a property) before creating a job.{" "}
-          <Link href="/customers/new">New customer →</Link>
+          Add a customer (with a property) before creating a job. <Link href="/customers/new">New customer →</Link>
         </p>
       ) : (
         <JobForm
-          customers={customers.map((customer) => ({
-            id: customer.id,
-            name: customer.name,
-            properties: customer.properties.map((property) => ({
-              id: property.id,
-              label: property.label,
-              address: property.address,
-            })),
-          }))}
+          customers={customers}
+          team={team}
+          initialCustomerId={initial}
+          action={createJob}
+          cancelHref={initial ? `/customers/${initial}` : "/jobs"}
         />
       )}
     </main>

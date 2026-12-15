@@ -1,179 +1,455 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { addContact, addProperty } from "../actions";
+import { requireSession } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
+import { formatEnum, statusBadgeClass } from "@/lib/format";
+import { money } from "@/lib/money";
+import { formatDate, formatDateTime } from "@/lib/time";
+import {
+  JOB_STATUS_TONES,
+  customerStatus,
+  jobListDate,
+  jobListStatus,
+  jobStatusLabel,
+  quoteStatusLabel,
+  visitIsLate,
+  visitIsOpen,
+} from "@/lib/work-status";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { MoreMenu } from "@/components/MoreMenu";
+import { addContact, addProperty, deleteCustomer } from "../actions";
+import { ContactFields } from "../ContactFields";
 
+const WORK_TABS = [
+  { key: "", label: "All" },
+  { key: "requests", label: "Requests" },
+  { key: "quotes", label: "Quotes" },
+  { key: "jobs", label: "Jobs" },
+  { key: "invoices", label: "Invoices" },
+] as const;
+
+type WorkRow = {
+  key: string;
+  kind: string;
+  title: string;
+  href: string;
+  date: Date | null;
+  status: string;
+  badge: string;
+  amount: number | null;
+};
+
+// Laid out like a client in Jobber: details, properties, contacts and a work
+// overview on the left; balance and notes on the right.
 export default async function CustomerDetailPage({
   params,
+  searchParams,
 }: {
   params: { id: string };
+  searchParams: { work?: string };
 }) {
-  const customer = await prisma.customer.findUnique({
-    where: { id: params.id },
-    include: {
-      properties: { orderBy: { createdAt: "asc" } },
-      contacts: {
-        orderBy: { createdAt: "asc" },
-        include: { contactProperties: { include: { property: true } } },
+  const session = await requireSession();
+  const canViewFinancials = await hasPermission(session.userId, "view_financials");
+  const customer = await prisma.customer
+    .findUnique({
+      where: { id: params.id },
+      include: {
+        properties: { orderBy: { createdAt: "asc" } },
+        contacts: {
+          orderBy: { createdAt: "asc" },
+          include: { contactProperties: { include: { property: true } } },
+        },
+        serviceRequests: { orderBy: { receivedAt: "desc" } },
+        quotes: { orderBy: { createdAt: "desc" } },
+        jobs: {
+          orderBy: { createdAt: "desc" },
+          include: {
+            lineItems: true,
+            invoices: true,
+            appointments: { orderBy: { startTime: "asc" }, include: { user: true } },
+          },
+        },
       },
-    },
-  });
-
+    })
+    .catch(() => null);
   if (!customer) notFound();
 
-  const addPropertyForCustomer = addProperty.bind(null, customer.id);
-  const addContactForCustomer = addContact.bind(null, customer.id);
+  const status = customerStatus(customer.jobs.length);
+  const invoices = customer.jobs.flatMap((job) => job.invoices.map((invoice) => ({ invoice, job })));
+  const sumInvoices = (statuses: string[]) =>
+    invoices
+      .filter(({ invoice }) => statuses.includes(invoice.status))
+      .reduce((sum, { invoice }) => sum + (invoice.total?.toNumber() ?? 0), 0);
+
+  const work: WorkRow[] = [
+    ...customer.serviceRequests.map((r) => ({
+      key: r.id,
+      kind: "requests",
+      title: `Request: ${(r.description ?? "No details").slice(0, 80)}`,
+      href: `/service-requests/${r.id}`,
+      date: r.receivedAt,
+      status: formatEnum(r.status),
+      badge: statusBadgeClass(r.status),
+      amount: null,
+    })),
+    ...(canViewFinancials
+      ? customer.quotes.map((quote) => ({
+          key: quote.id,
+          kind: "quotes",
+          title: `Quote: ${quote.title ?? customer.name}`,
+          href: `/quotes/${quote.id}`,
+          date: quote.createdAt,
+          status: quoteStatusLabel(quote.status),
+          badge: statusBadgeClass(quote.status),
+          amount: quote.total?.toNumber() ?? 0,
+        }))
+      : []),
+    ...customer.jobs.map((job) => {
+      const jobStatus = jobListStatus(job);
+      return {
+        key: job.id,
+        kind: "jobs",
+        title: `Job: ${job.title}`,
+        href: `/jobs/${job.id}`,
+        date: jobListDate(job),
+        status: jobStatusLabel(jobStatus),
+        badge: JOB_STATUS_TONES[jobStatus],
+        amount: canViewFinancials ? job.lineItems.reduce((s, i) => s + i.lineTotal.toNumber(), 0) : null,
+      };
+    }),
+    ...(canViewFinancials
+      ? invoices.map(({ invoice, job }) => ({
+          key: invoice.id,
+          kind: "invoices",
+          title: `Invoice: ${job.title}`,
+          href: `/jobs/${job.id}`,
+          date: invoice.createdAt,
+          status: formatEnum(invoice.status),
+          badge: statusBadgeClass(invoice.status),
+          amount: invoice.total?.toNumber() ?? 0,
+        }))
+      : []),
+  ];
+  const tab = WORK_TABS.some((t) => t.key === searchParams.work) ? searchParams.work! : "";
+  const workShown = work.filter((row) => !tab || row.kind === tab);
+
+  // What's coming up first, then the most recent past visits.
+  const visits = customer.jobs.flatMap((job) => job.appointments.map((visit) => ({ visit, job })));
+  const openVisits = visits
+    .filter(({ visit }) => visitIsOpen(visit))
+    .sort((a, b) => a.visit.startTime.getTime() - b.visit.startTime.getTime());
+  const pastVisits = visits
+    .filter(({ visit }) => !visitIsOpen(visit))
+    .sort((a, b) => b.visit.startTime.getTime() - a.visit.startTime.getTime());
+  const schedule = [...openVisits, ...pastVisits].slice(0, 10);
+
+  const canDelete = customer.jobs.length + customer.quotes.length + customer.serviceRequests.length === 0;
 
   return (
     <main>
-      <div className="page-header">
-        <h1>{customer.name}</h1>
-        <Link href="/customers">← All customers</Link>
+      <div className="record-header">
+        <span className={status === "active" ? "badge badge-success" : "badge badge-info"}>
+          {status === "active" ? "Active" : "Lead"}
+        </span>
+        <div className="record-actions no-print">
+          <Link href={`/customers/${customer.id}/edit`} className="btn btn-secondary">
+            Edit
+          </Link>
+          {canDelete && (
+            <MoreMenu>
+              <ConfirmButton
+                action={deleteCustomer.bind(null, customer.id)}
+                label="Delete"
+                question={`Delete ${customer.name}?`}
+                className="row-menu-item danger"
+              />
+            </MoreMenu>
+          )}
+          <MoreMenu label="Create">
+            {canViewFinancials && (
+              <Link href={`/quotes/new?customer=${customer.id}`} className="row-menu-item">
+                Quote
+              </Link>
+            )}
+            <Link href={`/jobs/new?customer=${customer.id}`} className="row-menu-item">
+              Job
+            </Link>
+          </MoreMenu>
+        </div>
       </div>
+      <h1 className="record-title">{customer.name}</h1>
 
-      <div className="card">
-        <p className="section-title">Details</p>
-        <p className="meta">Phone: {customer.phone ?? "—"}</p>
-        <p className="meta">Email: {customer.email ?? "—"}</p>
-        <p className="meta">Billing address: {customer.billingAddress ?? "—"}</p>
-        {customer.notes && <p className="meta">Notes: {customer.notes}</p>}
-      </div>
-
-      <div className="card">
-        <p className="section-title">Properties</p>
-        {customer.properties.length === 0 ? (
-          <p className="empty">No properties yet.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Label</th>
-                <th>Address</th>
-                <th>Property notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {customer.properties.map((property) => (
-                <tr key={property.id}>
-                  <td>{property.label ?? "—"}</td>
-                  <td className="cell-text">{property.address ?? "—"}</td>
-                  <td className="cell-text">{property.accessNotes ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        <form
-          key={customer.properties.length}
-          action={addPropertyForCustomer}
-          className="form-inline"
-        >
-          <div className="field">
-            <label htmlFor="label">Label</label>
-            <input id="label" name="label" placeholder="Main Office" />
-          </div>
-          <div className="field">
-            <label htmlFor="address">Address</label>
-            <input id="address" name="address" />
-          </div>
-          <div className="field">
-            <label htmlFor="accessNotes">Property notes</label>
-            <input id="accessNotes" name="accessNotes" placeholder="Gate code, parking, etc." />
-          </div>
-          <button type="submit" className="btn btn-secondary">
-            + Add Property
-          </button>
-        </form>
-      </div>
-
-      <div className="card">
-        <p className="section-title">Contacts</p>
-        {customer.contacts.length === 0 ? (
-          <p className="empty">No contacts yet.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Role</th>
-                <th>Phone</th>
-                <th>Email</th>
-                <th>Scope</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {customer.contacts.map((contact) => (
-                <tr key={contact.id}>
-                  <td>{contact.name}</td>
-                  <td>{contact.role ?? "—"}</td>
-                  <td>{contact.phone ?? "—"}</td>
-                  <td>{contact.email ?? "—"}</td>
-                  <td>
-                    {contact.contactProperties.length === 0 ? (
-                      <span className="badge">All properties</span>
-                    ) : (
-                      contact.contactProperties
-                        .map((cp) => cp.property.label ?? cp.property.address ?? "Unlabeled")
-                        .join(", ")
-                    )}
-                  </td>
-                  <td>{contact.isPrimary && <span className="badge">Billing</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        <form
-          key={customer.contacts.length}
-          action={addContactForCustomer}
-          className="stack divider-top"
-        >
-          <div className="form-inline">
-            <div className="field">
-              <label htmlFor="contactName">Name</label>
-              <input id="contactName" name="name" required />
+      <div className="record-layout">
+        <div>
+          <div className="card detail-grid">
+            <div>
+              <p className="detail-label">Main phone</p>
+              <p>{customer.phone ? <a href={`tel:${customer.phone}`}>{customer.phone}</a> : "—"}</p>
             </div>
-            <div className="field">
-              <label htmlFor="role">Role</label>
-              <input id="role" name="role" placeholder="Property Manager" />
+            <div>
+              <p className="detail-label">Main email</p>
+              <p>{customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : "—"}</p>
             </div>
-            <div className="field">
-              <label htmlFor="contactPhone">Phone</label>
-              <input id="contactPhone" name="phone" />
-            </div>
-            <div className="field">
-              <label htmlFor="contactEmail">Email</label>
-              <input id="contactEmail" name="email" type="email" />
-            </div>
-            <div className="field field-inline">
-              <input id="isPrimary" name="isPrimary" type="checkbox" />
-              <label htmlFor="isPrimary">Billing</label>
+            <div>
+              <p className="detail-label">Billing address</p>
+              <p>{customer.billingAddress ?? "—"}</p>
             </div>
           </div>
 
-          {customer.properties.length > 0 && (
-            <div className="field">
-              <label>Scope to properties (leave unchecked for account-wide)</label>
-              <div className="checkbox-list">
-                {customer.properties.map((property) => (
-                  <label key={property.id} className="field-inline">
-                    <input type="checkbox" name="propertyIds" value={property.id} />
-                    {property.label ?? property.address ?? "Unlabeled property"}
-                  </label>
-                ))}
+          <div className="card">
+            <p className="section-title">Properties</p>
+            {customer.properties.length === 0 ? (
+              <p className="empty">No properties yet.</p>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Property</th>
+                      <th>Property notes</th>
+                      <th>
+                        <span className="visually-hidden">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {customer.properties.map((property) => (
+                      <tr key={property.id}>
+                        <td className="cell-text">
+                          {property.label && <strong>{property.label}</strong>}
+                          {property.address && (
+                            <div>
+                              <a
+                                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(property.address)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Open in Google Maps"
+                              >
+                                {property.address}
+                              </a>
+                            </div>
+                          )}
+                          {!property.label && !property.address && "—"}
+                        </td>
+                        <td className="cell-text">{property.accessNotes ?? "—"}</td>
+                        <td className="row-actions">
+                          <Link
+                            href={`/customers/${customer.id}/properties/${property.id}`}
+                            className="btn-text"
+                            aria-label={`Edit ${property.label ?? property.address ?? "property"}`}
+                          >
+                            Edit
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
+            )}
+            <details className="add-panel" key={`p${customer.properties.length}`}>
+              <summary className="btn btn-secondary">New Property</summary>
+              <form action={addProperty.bind(null, customer.id)} className="stack divider-top">
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="label">Property name</label>
+                    <input id="label" name="label" placeholder="Main Office" />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="address">Address</label>
+                    <input id="address" name="address" required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="accessNotes">Property notes</label>
+                    <input id="accessNotes" name="accessNotes" placeholder="Gate code, parking, etc." />
+                  </div>
+                </div>
+                <div>
+                  <button type="submit" className="btn">
+                    Save Property
+                  </button>
+                </div>
+              </form>
+            </details>
+          </div>
+
+          <div className="card">
+            <p className="section-title">Contacts</p>
+            {customer.contacts.length === 0 ? (
+              <p className="empty">Add contacts to keep track of everyone you communicate with.</p>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Phone</th>
+                      <th>Email</th>
+                      <th>Properties</th>
+                      <th>
+                        <span className="visually-hidden">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {customer.contacts.map((contact) => (
+                      <tr key={contact.id}>
+                        <td>
+                          {contact.name} {contact.isPrimary && <span className="badge">Billing</span>}
+                          {contact.role && <div className="row-sub">{contact.role}</div>}
+                        </td>
+                        <td className="nowrap">{contact.phone ?? "—"}</td>
+                        <td>{contact.email ?? "—"}</td>
+                        <td className="cell-text">
+                          {contact.contactProperties.length === 0
+                            ? "All properties"
+                            : contact.contactProperties
+                                .map((cp) => cp.property.label ?? cp.property.address ?? "Unlabeled")
+                                .join(", ")}
+                        </td>
+                        <td className="row-actions">
+                          <Link
+                            href={`/customers/${customer.id}/contacts/${contact.id}`}
+                            className="btn-text"
+                            aria-label={`Edit ${contact.name}`}
+                          >
+                            Edit
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <details className="add-panel" key={`c${customer.contacts.length}`}>
+              <summary className="btn btn-secondary">Add Contact</summary>
+              <form action={addContact.bind(null, customer.id)} className="stack divider-top">
+                <ContactFields properties={customer.properties} />
+                <div>
+                  <button type="submit" className="btn">
+                    Save Contact
+                  </button>
+                </div>
+              </form>
+            </details>
+          </div>
+
+          <div className="card">
+            <p className="section-title">Work overview</p>
+            <nav className="tab-bar" aria-label="Work overview">
+              {WORK_TABS.filter((t) => canViewFinancials || (t.key !== "quotes" && t.key !== "invoices")).map((t) => (
+                <Link
+                  key={t.key}
+                  href={t.key ? `/customers/${customer.id}?work=${t.key}` : `/customers/${customer.id}`}
+                  scroll={false}
+                  className={`tab-link${t.key === tab ? " tab-link-active" : ""}`}
+                  aria-current={t.key === tab ? "page" : undefined}
+                >
+                  {t.label}
+                </Link>
+              ))}
+            </nav>
+            {workShown.length === 0 ? (
+              <p className="empty">Nothing here yet.</p>
+            ) : (
+              <div className="table-scroll">
+                <table className="table-clickable">
+                  <thead>
+                    <tr>
+                      <th>Item</th>
+                      <th>Date</th>
+                      <th>Status</th>
+                      {canViewFinancials && <th className="num">Amount</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workShown.map((row) => (
+                      <tr key={row.key}>
+                        <td className="cell-text">
+                          <Link href={row.href} className="row-link">
+                            {row.title}
+                          </Link>
+                        </td>
+                        <td className="nowrap">{row.date ? formatDate(row.date) : "—"}</td>
+                        <td>
+                          <span className={row.badge}>{row.status}</span>
+                        </td>
+                        {canViewFinancials && <td className="num">{row.amount === null ? "—" : money(row.amount)}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <p className="section-title">Customer schedule</p>
+            {schedule.length === 0 ? (
+              <p className="empty">No visits booked.</p>
+            ) : (
+              <div className="table-scroll">
+                <table className="table-clickable">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Visit</th>
+                      <th>Assigned</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {schedule.map(({ visit, job }) => (
+                      <tr key={visit.id}>
+                        <td className="nowrap">{formatDateTime(visit.startTime)}</td>
+                        <td className="cell-text">
+                          <Link href={`/jobs/${job.id}`} className="row-link">
+                            {job.title}
+                          </Link>
+                        </td>
+                        <td>{visit.user.fullName}</td>
+                        <td>
+                          {visitIsLate(visit) ? (
+                            <span className="badge badge-danger">Overdue</span>
+                          ) : (
+                            <span className={statusBadgeClass(visit.status)}>
+                              {visit.status === "done" ? "Completed" : formatEnum(visit.status)}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <aside>
+          {canViewFinancials && (
+            <div className="card">
+              <p className="section-title">Overview</p>
+              <p className="side-figure">
+                <strong>{money(sumInvoices(["paid"]))}</strong>
+                <span className="meta">Lifetime value (paid invoices)</span>
+              </p>
+              <p className="side-figure">
+                <strong>{money(sumInvoices(["sent", "overdue"]))}</strong>
+                <span className="meta">Current balance</span>
+              </p>
             </div>
           )}
-
-          <div>
-            <button type="submit" className="btn btn-secondary">
-              + Add Contact
-            </button>
+          <div className="card">
+            <p className="section-title">Notes</p>
+            {customer.notes ? <p className="pre-line">{customer.notes}</p> : <p className="empty">No notes yet.</p>}
+            <Link href={`/customers/${customer.id}/edit`} className="btn btn-secondary btn-small">
+              Edit notes
+            </Link>
           </div>
-        </form>
+        </aside>
       </div>
     </main>
   );

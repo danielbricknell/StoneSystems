@@ -153,6 +153,29 @@ export async function saveTimesheetSettings(formData: FormData) {
   redirect("/settings/timesheets?saved=1");
 }
 
+// ---- Schedule ---------------------------------------------------------------
+
+export async function saveScheduleSettings(formData: FormData) {
+  const session = await requireAdmin();
+  try {
+    await setSetting(
+      "schedule.view",
+      {
+        weekStartsOn: formData.get("weekStartsOn"),
+        dayStartHour: formData.get("dayStartHour"),
+        dayEndHour: formData.get("dayEndHour"),
+        visitStart: formData.get("visitStart"),
+        visitMinutes: formData.get("visitMinutes"),
+      },
+      session.userId,
+    );
+  } catch {
+    redirect("/settings/schedule?error=1");
+  }
+  revalidatePath("/schedule");
+  redirect("/settings/schedule?saved=1");
+}
+
 // ---- Offline working --------------------------------------------------------
 
 export async function saveOfflineSettings(formData: FormData) {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type FocusEvent, type MouseEvent } from "react";
+import { CreateMenu } from "@/components/CreateMenu";
 import { groupsFor, isActive, svg } from "@/components/nav-items";
 
 // Jobber-style left sidebar: grouped icon + label items that read as plain
@@ -81,6 +82,7 @@ export default function SidebarNav({ isFieldTech }: { isFieldTech: boolean }) {
         </button>
       </div>
       <nav id="sidebar-nav" className="sidebar-nav" aria-label="Main">
+        {!isFieldTech && <CreateMenu collapsed={collapsed} />}
         {groupsFor(isFieldTech).map((group, i) => (
           <ul key={i} className="sidebar-group">
             {group.map((item) => {

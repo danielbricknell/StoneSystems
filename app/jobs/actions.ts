@@ -2,13 +2,31 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { AttachmentCategory, JobPriority, JobStatus, JobType } from "@prisma/client";
+import { AppointmentStatus, AttachmentCategory, JobPriority, JobStatus, JobType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
 import { dateOrNull, str } from "@/lib/form-data";
 import { syncJobSchedule } from "@/lib/job-schedule";
+import { lineItemData } from "@/lib/line-items";
+
+function refreshJob(jobId: string) {
+  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath("/jobs");
+  revalidatePath("/schedule");
+  revalidatePath("/customers", "layout");
+}
+
+async function requireOwnProperty(customerId: string, propertyId: string) {
+  const property = await prisma.property.findFirst({ where: { id: propertyId, customerId } });
+  if (!property) throw new Error("That property belongs to another customer");
+}
+
+function userIdsFrom(formData: FormData): string[] {
+  const ids = formData.getAll("userIds").filter((v): v is string => typeof v === "string");
+  return Array.from(new Set(ids));
+}
 
 export async function createJob(formData: FormData) {
   await requirePermission("edit_jobs");
@@ -21,82 +39,180 @@ export async function createJob(formData: FormData) {
   if (!customerId || !propertyId || !title || !type) {
     throw new Error("Customer, property, title, and type are required");
   }
+  await requireOwnProperty(customerId, propertyId);
 
-  const job = await prisma.job.create({
+  const start = dateOrNull(formData, "scheduledStart");
+  const end = dateOrNull(formData, "scheduledEnd");
+  if (start && end && end <= start) throw new Error("The job has to end after it starts");
+  const userIds = userIdsFrom(formData);
+  if (userIds.length > 0 && (!start || !end)) {
+    throw new Error("Start and end times are required to assign the team");
+  }
+
+  const job = await prisma.$transaction(async (tx) => {
+    const created = await tx.job.create({
+      data: {
+        customerId,
+        propertyId,
+        title,
+        type,
+        priority: (str(formData, "priority") as JobPriority | null) ?? undefined,
+        description: str(formData, "description"),
+        scheduledStart: start,
+        scheduledEnd: end,
+      },
+    });
+    if (userIds.length > 0) {
+      await tx.appointment.createMany({
+        data: userIds.map((userId) => ({ jobId: created.id, userId, startTime: start!, endTime: end! })),
+      });
+      await syncJobSchedule(tx, created.id);
+    }
+    return created;
+  });
+
+  refreshJob(job.id);
+  redirect(`/jobs/${job.id}`);
+}
+
+export async function updateJob(jobId: string, formData: FormData) {
+  await requirePermission("edit_jobs");
+  const propertyId = str(formData, "propertyId");
+  const title = str(formData, "title");
+  const type = str(formData, "type") as JobType | null;
+  if (!propertyId || !title || !type) throw new Error("Property, title, and type are required");
+
+  const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
+  await requireOwnProperty(job.customerId, propertyId);
+  await prisma.job.update({
+    where: { id: jobId },
     data: {
-      customerId,
       propertyId,
       title,
       type,
-      priority: (str(formData, "priority") as JobPriority | null) ?? undefined,
+      priority: str(formData, "priority") as JobPriority | null,
       description: str(formData, "description"),
-      scheduledStart: dateOrNull(formData, "scheduledStart"),
-      scheduledEnd: dateOrNull(formData, "scheduledEnd"),
     },
   });
+  refreshJob(jobId);
+  redirect(`/jobs/${jobId}`);
+}
 
+// Jobber's "Create Similar Job": same customer, property and line items, not
+// scheduled yet.
+export async function createSimilarJob(jobId: string) {
+  await requirePermission("edit_jobs");
+  const job = await prisma.job.findUniqueOrThrow({
+    where: { id: jobId },
+    include: { lineItems: { orderBy: { createdAt: "asc" } } },
+  });
+  const copy = await prisma.job.create({
+    data: {
+      customerId: job.customerId,
+      propertyId: job.propertyId,
+      type: job.type,
+      title: job.title,
+      description: job.description,
+      priority: job.priority,
+      lineItems: {
+        create: job.lineItems.map((item) => ({
+          inventoryItemId: item.inventoryItemId,
+          description: item.description,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: item.lineTotal,
+        })),
+      },
+    },
+  });
+  refreshJob(copy.id);
+  redirect(`/jobs/${copy.id}`);
+}
+
+// Only for a job made by mistake. Once there's time, files or an invoice on
+// it, it can be closed but not deleted.
+export async function deleteJob(jobId: string) {
+  await requirePermission("edit_jobs");
+  await prisma.$transaction(async (tx) => {
+    const job = await tx.job.findUniqueOrThrow({
+      where: { id: jobId },
+      include: { _count: { select: { timeEntries: true, invoices: true, attachments: true, notes: true, subJobs: true } } },
+    });
+    if (Object.values(job._count).some((n) => n > 0)) {
+      throw new Error("This job has time, files, notes or an invoice on it, so it can't be deleted. Close it instead.");
+    }
+    // What it came from goes back to how it was before converting.
+    await tx.quote.updateMany({ where: { jobId }, data: { jobId: null, status: "accepted" } });
+    await tx.serviceRequest.updateMany({
+      where: { convertedJobId: jobId },
+      data: { convertedJobId: null, status: "reviewed" },
+    });
+    await tx.appointment.deleteMany({ where: { jobId } });
+    await tx.jobLineItem.deleteMany({ where: { jobId } });
+    await tx.job.delete({ where: { id: jobId } });
+  });
+  revalidatePath("/quotes", "layout");
+  revalidatePath("/service-requests", "layout");
+  revalidatePath("/schedule");
   revalidatePath("/jobs");
-  redirect(`/jobs/${job.id}`);
+  redirect("/jobs");
 }
 
 export async function addJobLineItem(jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
-
-  const description = str(formData, "description");
-  const quantityRaw = str(formData, "quantity");
-  const unitPriceRaw = str(formData, "unitPrice");
-  const inventoryItemId = str(formData, "inventoryItemId");
-
-  if (!description || !quantityRaw || !unitPriceRaw) {
-    throw new Error("Description, quantity, and unit price are required");
-  }
-
-  const quantity = Number(quantityRaw);
-  const unitPrice = Number(unitPriceRaw);
-
-  if (!Number.isFinite(quantity) || !Number.isFinite(unitPrice)) {
-    throw new Error("Description, quantity, and unit price are required");
-  }
-
   await prisma.jobLineItem.create({
-    data: {
-      jobId,
-      inventoryItemId,
-      description,
-      quantity,
-      unitPrice,
-      lineTotal: quantity * unitPrice,
-    },
+    data: { jobId, inventoryItemId: str(formData, "inventoryItemId"), ...lineItemData(formData) },
   });
-
-  revalidatePath(`/jobs/${jobId}`);
+  refreshJob(jobId);
 }
 
-export async function updateJobStatus(jobId: string, formData: FormData) {
+export async function updateJobLineItem(jobId: string, itemId: string, formData: FormData) {
   await requirePermission("edit_jobs");
-
-  const status = formData.get("status");
-  if (typeof status !== "string") return;
-
-  await prisma.job.update({
-    where: { id: jobId },
-    data: { status: status as JobStatus },
-  });
-
-  revalidatePath(`/jobs/${jobId}`);
-  revalidatePath("/jobs");
+  await prisma.jobLineItem.update({ where: { id: itemId, jobId }, data: lineItemData(formData) });
+  refreshJob(jobId);
 }
+
+export async function deleteJobLineItem(jobId: string, itemId: string) {
+  await requirePermission("edit_jobs");
+  await prisma.jobLineItem.delete({ where: { id: itemId, jobId } });
+  refreshJob(jobId);
+}
+
+// Invoiced is set by creating an invoice, never by hand.
+const SETTABLE: JobStatus[] = ["in_progress", "completed", "closed"];
+
+export async function setJobStatus(jobId: string, status: JobStatus) {
+  await requirePermission("edit_jobs");
+  if (!SETTABLE.includes(status)) throw new Error("Unknown job status");
+  await prisma.job.update({ where: { id: jobId }, data: { status } });
+  refreshJob(jobId);
+}
+
+// Back to open: Scheduled or New, depending on its visits.
+export async function reopenJob(jobId: string) {
+  await requirePermission("edit_jobs");
+  await prisma.$transaction(async (tx) => {
+    const job = await tx.job.update({
+      where: { id: jobId },
+      data: { status: "new" },
+      include: { _count: { select: { appointments: true } } },
+    });
+    if (job._count.appointments > 0) await syncJobSchedule(tx, jobId);
+  });
+  refreshJob(jobId);
+}
+
+// ---- Visits -------------------------------------------------------------------
 
 export async function scheduleJob(jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
 
   const startTime = dateOrNull(formData, "startTime");
   const endTime = dateOrNull(formData, "endTime");
-  const userIds = formData.getAll("userIds").filter((v): v is string => typeof v === "string");
+  const userIds = userIdsFrom(formData);
 
-  if (!startTime || !endTime || userIds.length === 0) {
-    throw new Error("Start time, end time, and at least one technician are required");
-  }
+  if (!startTime || !endTime || userIds.length === 0) redirect(`/jobs/${jobId}?error=visit-missing`);
+  if (endTime <= startTime) redirect(`/jobs/${jobId}?error=visit-times`);
 
   await prisma.$transaction(async (tx) => {
     await tx.appointment.createMany({
@@ -104,23 +220,50 @@ export async function scheduleJob(jobId: string, formData: FormData) {
     });
     await syncJobSchedule(tx, jobId);
   });
+  refreshJob(jobId);
+}
 
-  revalidatePath(`/jobs/${jobId}`);
-  revalidatePath("/jobs");
-  revalidatePath("/schedule");
+export async function updateAppointment(appointmentId: string, jobId: string, formData: FormData) {
+  await requirePermission("edit_jobs");
+  const startTime = dateOrNull(formData, "startTime");
+  const endTime = dateOrNull(formData, "endTime");
+  const userId = str(formData, "userId");
+  const status = str(formData, "status") as AppointmentStatus | null;
+  if (!startTime || !endTime || !userId || !status || endTime <= startTime) {
+    redirect(`/jobs/${jobId}/visits/${appointmentId}?error=1`);
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.appointment.update({
+      where: { id: appointmentId, jobId },
+      data: { startTime, endTime, userId, status },
+    });
+    await syncJobSchedule(tx, jobId);
+  });
+  refreshJob(jobId);
+  redirect(`/jobs/${jobId}`);
+}
+
+// The office can complete any visit; a technician only their own.
+export async function setVisitDone(appointmentId: string, jobId: string, done: boolean) {
+  const session = await requireSession();
+  const visit = await prisma.appointment.findFirstOrThrow({ where: { id: appointmentId, jobId } });
+  if (visit.userId !== session.userId) await requirePermission("edit_jobs");
+  await prisma.appointment.update({
+    where: { id: visit.id },
+    data: { status: done ? "done" : "scheduled" },
+  });
+  refreshJob(jobId);
 }
 
 export async function removeAppointment(appointmentId: string, jobId: string) {
   await requirePermission("edit_jobs");
 
   await prisma.$transaction(async (tx) => {
-    await tx.appointment.delete({ where: { id: appointmentId } });
+    await tx.appointment.delete({ where: { id: appointmentId, jobId } });
     await syncJobSchedule(tx, jobId);
   });
-
-  revalidatePath(`/jobs/${jobId}`);
-  revalidatePath("/jobs");
-  revalidatePath("/schedule");
+  refreshJob(jobId);
+  redirect(`/jobs/${jobId}`);
 }
 
 export async function addJobNote(jobId: string, formData: FormData) {

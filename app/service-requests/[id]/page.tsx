@@ -31,7 +31,7 @@ export default async function ServiceRequestDetailPage({
   return (
     <main>
       <div className="page-header">
-        <h1>Service Request</h1>
+        <h1>Request</h1>
         <Link href="/service-requests">← All requests</Link>
       </div>
 

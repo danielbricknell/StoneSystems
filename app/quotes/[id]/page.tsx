@@ -1,152 +1,221 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
-import { formatEnum, statusBadgeClass } from "@/lib/format";
-import { addQuoteLineItem, convertQuoteToJob, updateQuoteStatus } from "../actions";
-import { LineItemForm } from "@/components/LineItemForm";
+import { statusBadgeClass } from "@/lib/format";
+import { money } from "@/lib/money";
+import { quoteStatusLabel } from "@/lib/work-status";
 import { getSetting } from "@/lib/settings";
 import { formatDate } from "@/lib/time";
+import { LineItemForm } from "@/components/LineItemForm";
+import { LineItemsTable } from "@/components/LineItemsTable";
+import { MoreMenu } from "@/components/MoreMenu";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { PrintButton } from "@/components/PrintButton";
+import {
+  addQuoteLineItem,
+  convertQuoteToJob,
+  createSimilarQuote,
+  deleteQuote,
+  deleteQuoteLineItem,
+  markQuote,
+  updateQuoteLineItem,
+} from "../actions";
 
-const EDITABLE_STATUSES = ["draft", "sent", "accepted", "declined", "expired"] as const;
+const MARK_AS: { status: QuoteStatus; label: string }[] = [
+  { status: "draft", label: "Mark as Draft" },
+  { status: "sent", label: "Mark as Awaiting Response" },
+  { status: "accepted", label: "Mark as Approved" },
+  { status: "declined", label: "Mark as Declined" },
+  { status: "expired", label: "Archive" },
+];
 
-export default async function QuoteDetailPage({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default async function QuoteDetailPage({ params }: { params: { id: string } }) {
   await requirePermissionOrRedirect("view_financials", "/quotes");
 
-  const [quote, inventoryItems] = await Promise.all([
-    prisma.quote.findUnique({
-      where: { id: params.id },
-      include: {
-        customer: true,
-        property: true,
-        lineItems: { orderBy: { createdAt: "asc" } },
-        job: true,
-      },
-    }),
+  const [quote, inventoryItems, lowStockThreshold] = await Promise.all([
+    prisma.quote
+      .findUnique({
+        where: { id: params.id },
+        include: {
+          customer: { include: { contacts: { where: { isPrimary: true }, take: 1 } } },
+          property: true,
+          creator: true,
+          lineItems: { orderBy: { createdAt: "asc" } },
+          job: true,
+        },
+      })
+      .catch(() => null),
     prisma.inventoryItem.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    getSetting("inventory.lowStockThreshold"),
   ]);
-
   if (!quote) notFound();
 
-  const updateStatusForQuote = updateQuoteStatus.bind(null, quote.id);
-  const addLineItemForQuote = addQuoteLineItem.bind(null, quote.id);
-  const convertThisQuote = convertQuoteToJob.bind(null, quote.id);
   const inventoryOptions = inventoryItems.map((item) => ({
     id: item.id,
     name: item.name,
     unitPrice: item.unitPrice ? item.unitPrice.toNumber() : null,
     quantityOnHand: item.quantityOnHand ? item.quantityOnHand.toNumber() : null,
   }));
-  const lowStockThreshold = await getSetting("inventory.lowStockThreshold");
-
-  const canConvert = quote.status === "accepted" && !quote.jobId && !!quote.propertyId;
-  const missingPropertyForConvert =
-    quote.status === "accepted" && !quote.jobId && !quote.propertyId;
+  const isOpen = quote.status !== "converted";
+  const canConvert = isOpen && !quote.jobId && !!quote.propertyId;
+  // The one button that moves the quote along, as at the top of Jobber's page.
+  const next: { status: QuoteStatus; label: string } | null =
+    quote.status === "draft"
+      ? { status: "sent", label: "Mark as Sent" }
+      : quote.status === "sent"
+        ? { status: "accepted", label: "Mark as Approved" }
+        : null;
+  const email = quote.customer.email ?? quote.customer.contacts[0]?.email;
 
   return (
     <main>
-      <div className="page-header">
-        <h1>{quote.title ?? `Quote for ${quote.customer.name}`}</h1>
-        <Link href="/quotes">← All quotes</Link>
+      <div className="record-header">
+        <span className={statusBadgeClass(quote.status)}>{quoteStatusLabel(quote.status)}</span>
+        <div className="record-actions no-print">
+          {isOpen && (
+            <Link href={`/quotes/${quote.id}/edit`} className="btn btn-secondary">
+              Edit
+            </Link>
+          )}
+          <MoreMenu>
+            {canConvert && (
+              <form action={convertQuoteToJob.bind(null, quote.id)}>
+                <button type="submit" className="row-menu-item">
+                  Convert to Job
+                </button>
+              </form>
+            )}
+            <form action={createSimilarQuote.bind(null, quote.id)}>
+              <button type="submit" className="row-menu-item">
+                Create Similar Quote
+              </button>
+            </form>
+            {isOpen &&
+              MARK_AS.filter((option) => option.status !== quote.status).map((option) => (
+                <form key={option.status} action={markQuote.bind(null, quote.id, option.status)}>
+                  <button type="submit" className="row-menu-item">
+                    {option.label}
+                  </button>
+                </form>
+              ))}
+            <PrintButton />
+            {isOpen && (
+              <ConfirmButton
+                action={deleteQuote.bind(null, quote.id)}
+                label="Delete"
+                question="Delete this quote?"
+                className="row-menu-item danger"
+              />
+            )}
+          </MoreMenu>
+          {next && (
+            <form action={markQuote.bind(null, quote.id, next.status)}>
+              <button type="submit" className="btn">
+                {next.label}
+              </button>
+            </form>
+          )}
+          {quote.status === "accepted" && canConvert && (
+            <form action={convertQuoteToJob.bind(null, quote.id)}>
+              <button type="submit" className="btn">
+                Convert to Job
+              </button>
+            </form>
+          )}
+        </div>
       </div>
+      <h1 className="record-title">{quote.title ?? `Quote for ${quote.customer.name}`}</h1>
 
-      <div className="card">
-        <p className="section-title">Details</p>
-        <p className="meta">
-          Customer: <Link href={`/customers/${quote.customer.id}`}>{quote.customer.name}</Link>
+      {isOpen && !quote.propertyId && (
+        <p className="notice notice-info no-print">
+          Add a property before converting this quote to a job.{" "}
+          <Link href={`/quotes/${quote.id}/edit`}>Edit quote</Link>
         </p>
-        <p className="meta">
-          Property:{" "}
-          {quote.property ? quote.property.label ?? quote.property.address ?? "—" : "Not set"}
-        </p>
-        <p className="meta">Total: ${quote.total?.toFixed(2) ?? "0.00"}</p>
-        {quote.notes && <p className="meta">Notes: {quote.notes}</p>}
-        <p className="meta">Expires: {quote.expiresAt ? formatDate(quote.expiresAt) : "—"}</p>
-        <p className="meta">Sent: {quote.sentAt ? formatDate(quote.sentAt) : "—"}</p>
-        {quote.job && (
-          <p className="meta">
-            Converted to job:{" "}
-            <Link href={`/jobs/${quote.job.id}`}>{quote.job.title}</Link>
+      )}
+
+      <div className="card detail-grid">
+        <div>
+          <p className="detail-label">Customer</p>
+          <p>
+            <Link href={`/customers/${quote.customer.id}`}>{quote.customer.name}</Link>
           </p>
-        )}
+          {quote.customer.phone && <p className="meta">{quote.customer.phone}</p>}
+          {email && <p className="meta">{email}</p>}
+        </div>
+        <div>
+          <p className="detail-label">Property address</p>
+          {quote.property ? (
+            <>
+              {quote.property.label && <p>{quote.property.label}</p>}
+              {quote.property.address && <p>{quote.property.address}</p>}
+            </>
+          ) : (
+            <p>—</p>
+          )}
+        </div>
+        <div>
+          <p className="detail-label">Quote details</p>
+          <dl className="detail-list">
+            <dt>Created</dt>
+            <dd>{formatDate(quote.createdAt)}</dd>
+            <dt>Created by</dt>
+            <dd>{quote.creator.fullName}</dd>
+            <dt>Sent</dt>
+            <dd>{quote.sentAt ? formatDate(quote.sentAt) : "—"}</dd>
+            <dt>Expires</dt>
+            <dd>{quote.expiresAt ? formatDate(quote.expiresAt) : "—"}</dd>
+            {quote.job && (
+              <>
+                <dt>Job</dt>
+                <dd>
+                  <Link href={`/jobs/${quote.job.id}`}>{quote.job.title}</Link>
+                </dd>
+              </>
+            )}
+          </dl>
+        </div>
       </div>
 
       <div className="card">
-        <p className="section-title">Status</p>
-        <p className="meta">
-          Current: <span className={statusBadgeClass(quote.status)}>{formatEnum(quote.status)}</span>
-        </p>
-
-        {quote.status !== "converted" && (
-          <form action={updateStatusForQuote} className="form-inline">
-            <div className="field">
-              <label htmlFor="status">Change status</label>
-              <select id="status" name="status" defaultValue={quote.status}>
-                {EDITABLE_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {formatEnum(status)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button type="submit" className="btn btn-secondary">
-              Update Status
-            </button>
-          </form>
-        )}
-
-        {canConvert && (
-          <form action={convertThisQuote} className="form-inline">
-            <button type="submit" className="btn">
-              Convert to Job
-            </button>
-          </form>
-        )}
-        {missingPropertyForConvert && (
-          <p className="empty">
-            This quote has no property attached, so it can&apos;t convert to a job yet.
-          </p>
-        )}
-      </div>
-
-      <div className="card">
-        <p className="section-title">Line Items</p>
+        <p className="section-title">Product / Service</p>
         {quote.lineItems.length === 0 ? (
           <p className="empty">No line items yet.</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Description</th>
-                <th>Qty</th>
-                <th>Unit Price</th>
-                <th>Line Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {quote.lineItems.map((item) => (
-                <tr key={item.id}>
-                  <td className="cell-text">{item.description}</td>
-                  <td>{item.quantity.toString()}</td>
-                  <td>${item.unitPrice.toFixed(2)}</td>
-                  <td>${item.lineTotal.toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <LineItemsTable
+            canEdit={isOpen}
+            items={quote.lineItems.map((item) => ({
+              id: item.id,
+              description: item.description,
+              quantity: item.quantity.toNumber(),
+              unitPrice: item.unitPrice.toNumber(),
+              lineTotal: item.lineTotal.toNumber(),
+              update: updateQuoteLineItem.bind(null, quote.id, item.id),
+              remove: deleteQuoteLineItem.bind(null, quote.id, item.id),
+            }))}
+            footer={[{ label: "Total", value: money(quote.total), strong: true }]}
+          />
         )}
 
-        <LineItemForm
-          key={quote.lineItems.length}
-          action={addLineItemForQuote}
-          inventoryItems={inventoryOptions}
-          lowStockThreshold={lowStockThreshold}
-        />
+        {isOpen && (
+          <div className="no-print">
+            <LineItemForm
+              key={quote.lineItems.length}
+              action={addQuoteLineItem.bind(null, quote.id)}
+              inventoryItems={inventoryOptions}
+              lowStockThreshold={lowStockThreshold}
+            />
+          </div>
+        )}
       </div>
+
+      {quote.notes && (
+        <div className="card">
+          <p className="section-title">Notes</p>
+          <p className="pre-line">{quote.notes}</p>
+        </div>
+      )}
     </main>
   );
 }

@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { SYSTEM_USER_EMAIL } from "@/lib/constants";
+import { createDepot } from "../actions";
 import { DepotForm } from "./DepotForm";
-
-const SYSTEM_USER_EMAIL = "system@internal.local";
 
 export default async function NewDepotPage() {
   const technicians = await prisma.user.findMany({
@@ -11,13 +10,12 @@ export default async function NewDepotPage() {
   });
 
   return (
-    <main>
+    <main className="narrow">
       <div className="page-header">
         <h1>New Depot</h1>
-        <Link href="/depots">Cancel</Link>
       </div>
 
-      <DepotForm technicians={technicians.map((tech) => ({ id: tech.id, fullName: tech.fullName }))} />
+      <DepotForm action={createDepot} technicians={technicians.map((tech) => ({ id: tech.id, fullName: tech.fullName }))} />
     </main>
   );
 }

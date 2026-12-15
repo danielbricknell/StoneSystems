@@ -138,6 +138,14 @@ export function groupsFor(isFieldTech: boolean): NavItem[][] {
   ];
 }
 
+// What "Create" offers: the menu at the top of the sidebar on a computer, the
+// round "+" button on a phone.
+export const CREATE_ITEMS: { href: string; label: string; icon: IconName }[] = [
+  { href: "/customers/new", label: "Customer", icon: "customers" },
+  { href: "/quotes/new", label: "Quote", icon: "quotes" },
+  { href: "/jobs/new", label: "Job", icon: "jobs" },
+];
+
 // Jobber's mobile app tabs along the bottom of the screen. Everything else
 // is under More.
 export const MOBILE_TABS: { href: string; label: string; icon: IconName }[] = [
