@@ -49,6 +49,18 @@ const PATHS = {
       <path d="M14 8.5c-.5-.8-1.3-1-2-1-1.2 0-2 .6-2 1.5 0 2 4 1 4 3 0 .9-.8 1.5-2 1.5-.8 0-1.6-.3-2-1M12 6.5v1M12 14.5v1" />
     </>
   ),
+  payments: (
+    <>
+      <rect x="2.5" y="5.5" width="19" height="13" rx="2" />
+      <path d="M2.5 10h19M6.5 14.5h4" />
+    </>
+  ),
+  expenses: (
+    <>
+      <path d="M5 3l2 1.5L9 3l2 1.5L13 3l2 1.5L17 3l2 1.5V21l-2-1.5L15 21l-2-1.5L11 21l-2-1.5L7 21l-2-1.5z" />
+      <path d="M9 9h6M9 13h6" />
+    </>
+  ),
   time: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -113,6 +125,7 @@ export function groupsFor(isFieldTech: boolean): NavItem[][] {
       ],
       [
         { href: "/jobs", label: "Jobs", icon: icon("jobs") },
+        { href: "/expenses", label: "Expenses", icon: icon("expenses") },
         { href: "/time", label: "Timesheets", icon: icon("time") },
       ],
     ];
@@ -129,9 +142,11 @@ export function groupsFor(isFieldTech: boolean): NavItem[][] {
       { href: "/quotes", label: "Quotes", icon: icon("quotes") },
       { href: "/jobs", label: "Jobs", icon: icon("jobs") },
       { href: "/invoices", label: "Invoices", icon: icon("invoices") },
+      { href: "/payments", label: "Payments", icon: icon("payments") },
     ],
     [
       { href: "/inventory", label: "Inventory", icon: icon("inventory") },
+      { href: "/expenses", label: "Expenses", icon: icon("expenses") },
       { href: "/time", label: "Timesheets", icon: icon("time") },
       { href: "/depots", label: "Depots", icon: icon("depots") },
     ],
@@ -142,8 +157,10 @@ export function groupsFor(isFieldTech: boolean): NavItem[][] {
 // round "+" button on a phone.
 export const CREATE_ITEMS: { href: string; label: string; icon: IconName }[] = [
   { href: "/customers/new", label: "Customer", icon: "customers" },
+  { href: "/service-requests/new", label: "Request", icon: "requests" },
   { href: "/quotes/new", label: "Quote", icon: "quotes" },
   { href: "/jobs/new", label: "Job", icon: "jobs" },
+  { href: "/invoices/new", label: "Invoice", icon: "invoices" },
 ];
 
 // Jobber's mobile app tabs along the bottom of the screen. Everything else

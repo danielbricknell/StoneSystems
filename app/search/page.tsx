@@ -4,7 +4,8 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { isFieldTechRole } from "@/lib/roles";
 import { formatEnum } from "@/lib/format";
-import { quoteStatusLabel } from "@/lib/work-status";
+import { invoiceDisplayStatus } from "@/lib/invoices";
+import { invoiceStatusLabel, quoteStatusLabel } from "@/lib/work-status";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 
 const RESULT_LIMIT = 10;
@@ -17,18 +18,23 @@ export default async function SearchPage({
 }) {
   const session = await requireSession();
   const query = (searchParams.q ?? "").trim();
-  const canSearch = query.length >= 2;
+  // "12" or "#12" also finds that quote, job or invoice number.
+  const number = /^#?(\d{1,9})$/.exec(query);
+  const byNumber = number ? [{ number: Number(number[1]) }] : [];
+  const canSearch = query.length >= 2 || number !== null;
 
   const isFieldTech = isFieldTechRole(session.roleName);
   const canSearchGeneral = canSearch && !isFieldTech;
+  const canSearchMoney = canSearchGeneral && (await hasPermission(session.userId, "view_financials"));
   const canSearchUsers = canSearchGeneral && (await hasPermission(session.userId, "manage_users"));
 
-  const [jobs, customers, properties, contacts, quotes, serviceRequests, inventoryItems, depots, users] =
+  const [jobs, customers, properties, contacts, quotes, invoices, serviceRequests, inventoryItems, depots, users] =
     await Promise.all([
       canSearch
         ? prisma.job.findMany({
             where: {
               OR: [
+                ...byNumber,
                 { title: { contains: query, ...insensitive } },
                 { description: { contains: query, ...insensitive } },
               ],
@@ -82,10 +88,11 @@ export default async function SearchPage({
             orderBy: { createdAt: "desc" },
           })
         : [],
-      canSearchGeneral
+      canSearchMoney
         ? prisma.quote.findMany({
             where: {
               OR: [
+                ...byNumber,
                 { title: { contains: query, ...insensitive } },
                 { notes: { contains: query, ...insensitive } },
                 { customer: { name: { contains: query, ...insensitive } } },
@@ -96,10 +103,25 @@ export default async function SearchPage({
             orderBy: { createdAt: "desc" },
           })
         : [],
+      canSearchMoney
+        ? prisma.invoice.findMany({
+            where: {
+              OR: [
+                ...byNumber,
+                { subject: { contains: query, ...insensitive } },
+                { job: { customer: { name: { contains: query, ...insensitive } } } },
+              ],
+            },
+            include: { payments: true, job: { include: { customer: true } } },
+            take: RESULT_LIMIT,
+            orderBy: { createdAt: "desc" },
+          })
+        : [],
       canSearchGeneral
         ? prisma.serviceRequest.findMany({
             where: {
               OR: [
+                { title: { contains: query, ...insensitive } },
                 { customerName: { contains: query, ...insensitive } },
                 { customerEmail: { contains: query, ...insensitive } },
                 { customerPhone: { contains: query, ...insensitive } },
@@ -156,6 +178,7 @@ export default async function SearchPage({
     properties.length +
     contacts.length +
     quotes.length +
+    invoices.length +
     serviceRequests.length +
     inventoryItems.length +
     depots.length +
@@ -195,7 +218,9 @@ export default async function SearchPage({
           <div className="stack">
             {jobs.map((job) => (
               <div key={job.id}>
-                <Link href={`/jobs/${job.id}`}>{job.title}</Link>
+                <Link href={`/jobs/${job.id}`}>
+                  #{job.number} {job.title}
+                </Link>
                 <p className="meta">{job.customer.name}</p>
               </div>
             ))}
@@ -257,9 +282,27 @@ export default async function SearchPage({
             {quotes.map((quote) => (
               <div key={quote.id}>
                 <Link href={`/quotes/${quote.id}`}>
-                  {quote.title ?? `Quote for ${quote.customer.name}`}
+                  #{quote.number} {quote.title ?? `Quote for ${quote.customer.name}`}
                 </Link>
                 <p className="meta">{quoteStatusLabel(quote.status)}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {invoices.length > 0 && (
+        <div className="card">
+          <p className="section-title">Invoices</p>
+          <div className="stack">
+            {invoices.map((invoice) => (
+              <div key={invoice.id}>
+                <Link href={`/invoices/${invoice.id}`}>
+                  #{invoice.number} {invoice.subject ?? invoice.job.title}
+                </Link>
+                <p className="meta">
+                  {invoice.job.customer.name} — {invoiceStatusLabel(invoiceDisplayStatus(invoice))}
+                </p>
               </div>
             ))}
           </div>
@@ -273,7 +316,7 @@ export default async function SearchPage({
             {serviceRequests.map((request) => (
               <div key={request.id}>
                 <Link href={`/service-requests/${request.id}`}>
-                  {request.customerName ?? "Unnamed request"}
+                  {request.title ?? request.customerName ?? "Unnamed request"}
                 </Link>
                 <p className="meta">{request.propertyAddress ?? request.description ?? "—"}</p>
               </div>

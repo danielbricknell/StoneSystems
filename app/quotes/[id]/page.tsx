@@ -4,7 +4,7 @@ import type { QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
-import { money } from "@/lib/money";
+import { totalsFooter, totalsFor } from "@/lib/totals";
 import { quoteStatusLabel } from "@/lib/work-status";
 import { getSetting } from "@/lib/settings";
 import { formatDate } from "@/lib/time";
@@ -12,7 +12,9 @@ import { LineItemForm } from "@/components/LineItemForm";
 import { LineItemsTable } from "@/components/LineItemsTable";
 import { MoreMenu } from "@/components/MoreMenu";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { PricingForm } from "@/components/PricingForm";
 import { PrintButton } from "@/components/PrintButton";
+import { PrintHeader } from "@/components/PrintHeader";
 import {
   addQuoteLineItem,
   convertQuoteToJob,
@@ -21,6 +23,7 @@ import {
   deleteQuoteLineItem,
   markQuote,
   updateQuoteLineItem,
+  updateQuotePricing,
 } from "../actions";
 
 const MARK_AS: { status: QuoteStatus; label: string }[] = [
@@ -34,7 +37,7 @@ const MARK_AS: { status: QuoteStatus; label: string }[] = [
 export default async function QuoteDetailPage({ params }: { params: { id: string } }) {
   await requirePermissionOrRedirect("view_financials", "/quotes");
 
-  const [quote, inventoryItems, lowStockThreshold] = await Promise.all([
+  const [quote, inventoryItems, lowStockThreshold, taxRates] = await Promise.all([
     prisma.quote
       .findUnique({
         where: { id: params.id },
@@ -44,11 +47,13 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
           creator: true,
           lineItems: { orderBy: { createdAt: "asc" } },
           job: true,
+          serviceRequest: true,
         },
       })
       .catch(() => null),
     prisma.inventoryItem.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
     getSetting("inventory.lowStockThreshold"),
+    getSetting("billing.taxRates"),
   ]);
   if (!quote) notFound();
 
@@ -56,6 +61,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
     id: item.id,
     name: item.name,
     unitPrice: item.unitPrice ? item.unitPrice.toNumber() : null,
+    unitCost: item.unitCost ? item.unitCost.toNumber() : null,
     quantityOnHand: item.quantityOnHand ? item.quantityOnHand.toNumber() : null,
   }));
   const isOpen = quote.status !== "converted";
@@ -71,6 +77,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
 
   return (
     <main>
+      <PrintHeader />
       <div className="record-header">
         <span className={statusBadgeClass(quote.status)}>{quoteStatusLabel(quote.status)}</span>
         <div className="record-actions no-print">
@@ -126,7 +133,10 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
           )}
         </div>
       </div>
-      <h1 className="record-title">{quote.title ?? `Quote for ${quote.customer.name}`}</h1>
+      <h1 className="record-title">
+        <span className="record-number">Quote #{quote.number}</span>
+        {quote.title ?? `Quote for ${quote.customer.name}`}
+      </h1>
 
       {isOpen && !quote.propertyId && (
         <p className="notice notice-info no-print">
@@ -170,7 +180,19 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
               <>
                 <dt>Job</dt>
                 <dd>
-                  <Link href={`/jobs/${quote.job.id}`}>{quote.job.title}</Link>
+                  <Link href={`/jobs/${quote.job.id}`}>
+                    #{quote.job.number} {quote.job.title}
+                  </Link>
+                </dd>
+              </>
+            )}
+            {quote.serviceRequest && (
+              <>
+                <dt className="no-print">Request</dt>
+                <dd className="no-print">
+                  <Link href={`/service-requests/${quote.serviceRequest.id}`}>
+                    {quote.serviceRequest.title ?? "Open request"}
+                  </Link>
                 </dd>
               </>
             )}
@@ -191,10 +213,12 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
               quantity: item.quantity.toNumber(),
               unitPrice: item.unitPrice.toNumber(),
               lineTotal: item.lineTotal.toNumber(),
+              taxable: item.taxable,
+              unitCost: item.unitCost?.toNumber() ?? null,
               update: updateQuoteLineItem.bind(null, quote.id, item.id),
               remove: deleteQuoteLineItem.bind(null, quote.id, item.id),
             }))}
-            footer={[{ label: "Total", value: money(quote.total), strong: true }]}
+            footer={totalsFooter(totalsFor(quote.lineItems, quote), quote)}
           />
         )}
 
@@ -205,6 +229,12 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
               action={addQuoteLineItem.bind(null, quote.id)}
               inventoryItems={inventoryOptions}
               lowStockThreshold={lowStockThreshold}
+              showCost
+            />
+            <PricingForm
+              action={updateQuotePricing.bind(null, quote.id)}
+              pricing={quote}
+              rates={taxRates.rates}
             />
           </div>
         )}

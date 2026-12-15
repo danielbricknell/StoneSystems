@@ -10,6 +10,7 @@ const GROUPS = [
     links: [
       { href: "/settings/company", label: "Company Settings" },
       { href: "/settings/products-services", label: "Products & Services" },
+      { href: "/settings/billing", label: "Billing & Taxes" },
     ],
   },
   {

@@ -6,7 +6,9 @@ import { JobType, Prisma, QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { dateOrNull, str } from "@/lib/form-data";
-import { lineItemData } from "@/lib/line-items";
+import { lineItemCost, lineItemData, newLineItemData } from "@/lib/line-items";
+import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
+import { totalsFor } from "@/lib/totals";
 
 function refreshQuote(quoteId: string) {
   revalidatePath(`/quotes/${quoteId}`);
@@ -30,8 +32,8 @@ async function requireOpenQuote(quoteId: string) {
 }
 
 async function updateTotal(tx: Prisma.TransactionClient, quoteId: string) {
-  const sum = await tx.quoteLineItem.aggregate({ where: { quoteId }, _sum: { lineTotal: true } });
-  await tx.quote.update({ where: { id: quoteId }, data: { total: sum._sum.lineTotal ?? 0 } });
+  const quote = await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, include: { lineItems: true } });
+  await tx.quote.update({ where: { id: quoteId }, data: { total: totalsFor(quote.lineItems, quote).total } });
 }
 
 export async function createQuote(formData: FormData) {
@@ -49,6 +51,7 @@ export async function createQuote(formData: FormData) {
       expiresAt: dateOrNull(formData, "expiresAt"),
       createdBy: session.userId,
       total: 0,
+      ...(await defaultTax()),
     },
   });
 
@@ -76,9 +79,15 @@ export async function deleteQuote(quoteId: string) {
   await requirePermission("view_financials");
   await requireOpenQuote(quoteId);
   await prisma.$transaction([
+    // The request it came from goes back to how it was before converting.
+    prisma.serviceRequest.updateMany({
+      where: { convertedQuoteId: quoteId },
+      data: { convertedQuoteId: null, status: "reviewed" },
+    }),
     prisma.quoteLineItem.deleteMany({ where: { quoteId } }),
     prisma.quote.delete({ where: { id: quoteId } }),
   ]);
+  revalidatePath("/service-requests", "layout");
   revalidatePath("/quotes");
   revalidatePath("/customers", "layout");
   redirect("/quotes");
@@ -99,6 +108,7 @@ export async function createSimilarQuote(quoteId: string) {
       notes: quote.notes,
       createdBy: session.userId,
       total: quote.total,
+      ...pricingOf(quote),
       lineItems: {
         create: quote.lineItems.map((item) => ({
           inventoryItemId: item.inventoryItemId,
@@ -106,6 +116,8 @@ export async function createSimilarQuote(quoteId: string) {
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           lineTotal: item.lineTotal,
+          taxable: item.taxable,
+          unitCost: item.unitCost,
         })),
       },
     },
@@ -117,9 +129,9 @@ export async function createSimilarQuote(quoteId: string) {
 export async function addQuoteLineItem(quoteId: string, formData: FormData) {
   await requirePermission("view_financials");
   await requireOpenQuote(quoteId);
-  const data = lineItemData(formData);
+  const data = await newLineItemData(formData);
   await prisma.$transaction(async (tx) => {
-    await tx.quoteLineItem.create({ data: { quoteId, inventoryItemId: str(formData, "inventoryItemId"), ...data } });
+    await tx.quoteLineItem.create({ data: { quoteId, ...data } });
     await updateTotal(tx, quoteId);
   });
   refreshQuote(quoteId);
@@ -128,7 +140,7 @@ export async function addQuoteLineItem(quoteId: string, formData: FormData) {
 export async function updateQuoteLineItem(quoteId: string, itemId: string, formData: FormData) {
   await requirePermission("view_financials");
   await requireOpenQuote(quoteId);
-  const data = lineItemData(formData);
+  const data = { ...lineItemData(formData), ...lineItemCost(formData) };
   await prisma.$transaction(async (tx) => {
     await tx.quoteLineItem.update({ where: { id: itemId, quoteId }, data });
     await updateTotal(tx, quoteId);
@@ -141,6 +153,17 @@ export async function deleteQuoteLineItem(quoteId: string, itemId: string) {
   await requireOpenQuote(quoteId);
   await prisma.$transaction(async (tx) => {
     await tx.quoteLineItem.delete({ where: { id: itemId, quoteId } });
+    await updateTotal(tx, quoteId);
+  });
+  refreshQuote(quoteId);
+}
+
+export async function updateQuotePricing(quoteId: string, formData: FormData) {
+  await requirePermission("view_financials");
+  await requireOpenQuote(quoteId);
+  const data = await readPricing(formData);
+  await prisma.$transaction(async (tx) => {
+    await tx.quote.update({ where: { id: quoteId }, data });
     await updateTotal(tx, quoteId);
   });
   refreshQuote(quoteId);
@@ -166,17 +189,17 @@ export async function convertQuoteToJob(quoteId: string) {
   // both the same today, but they're conceptually different permissions).
   await requirePermission("edit_jobs");
 
-  const quote = await prisma.quote.findUniqueOrThrow({
-    where: { id: quoteId },
-    include: { lineItems: { orderBy: { createdAt: "asc" } }, customer: true },
-  });
-
-  if (quote.jobId) throw new Error("Quote has already been converted");
-
-  const propertyId = quote.propertyId;
-  if (!propertyId) throw new Error("Quote needs a property before it can convert to a job");
-
   const job = await prisma.$transaction(async (tx) => {
+    // Holds the quote until it's converted, so a double click can't make two jobs.
+    await tx.$queryRaw`SELECT 1 FROM quotes WHERE id = ${quoteId}::uuid FOR UPDATE`;
+    const quote = await tx.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+      include: { lineItems: { orderBy: { createdAt: "asc" } }, customer: true },
+    });
+    if (quote.jobId) throw new Error("Quote has already been converted");
+    const propertyId = quote.propertyId;
+    if (!propertyId) throw new Error("Quote needs a property before it can convert to a job");
+
     const newJob = await tx.job.create({
       data: {
         customerId: quote.customerId,
@@ -184,6 +207,7 @@ export async function convertQuoteToJob(quoteId: string) {
         type: JobType.small_job,
         // Jobber carries the quote's title over to the job.
         title: quote.title ?? `Job for ${quote.customer.name}`,
+        ...pricingOf(quote),
       },
     });
 
@@ -196,6 +220,8 @@ export async function convertQuoteToJob(quoteId: string) {
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           lineTotal: item.lineTotal,
+          taxable: item.taxable,
+          unitCost: item.unitCost,
         })),
       });
     }

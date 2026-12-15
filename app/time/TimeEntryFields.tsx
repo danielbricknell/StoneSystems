@@ -1,8 +1,11 @@
+import { WorkSelect } from "@/components/WorkSelect";
 import { toBusinessDateTimeInput } from "@/lib/time";
+import { workValue } from "@/lib/time-work";
 
 type Values = {
   userId: string;
-  jobId: string;
+  jobId: string | null;
+  category: string | null;
   clockIn: Date | string; // a string is already an input value
   clockOut: Date | string | null;
   breakMinutes: number | null;
@@ -19,12 +22,14 @@ export function TimeEntryFields({
   people,
   personName,
   jobs,
+  categories,
   values,
   endRequired,
 }: {
   people?: { id: string; fullName: string }[];
   personName: string;
-  jobs: { id: string; title: string; customer: { name: string } }[];
+  jobs: { id: string; number: number; title: string; customer: { name: string } }[];
+  categories: string[];
   values: Values;
   endRequired: boolean;
 }) {
@@ -50,17 +55,7 @@ export function TimeEntryFields({
             </>
           )}
         </div>
-        <div className="field">
-          <label htmlFor="jobId">Job *</label>
-          <select id="jobId" name="jobId" required defaultValue={values.jobId}>
-            <option value="">Select a job</option>
-            {jobs.map((job) => (
-              <option key={job.id} value={job.id}>
-                {job.customer.name} – {job.title}
-              </option>
-            ))}
-          </select>
-        </div>
+        <WorkSelect jobs={jobs} categories={categories} defaultValue={workValue(values)} label="Job or category *" />
       </div>
       <div className="form-grid">
         <div className="field">
@@ -85,6 +80,7 @@ export function TimeEntryFields({
       </div>
       <label className="field-inline">
         <input name="billable" type="checkbox" defaultChecked={values.billable} /> Billable
+        <span className="meta">(time on a job only)</span>
       </label>
       <div className="field">
         <label htmlFor="notes">Notes</label>

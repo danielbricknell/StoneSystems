@@ -5,6 +5,7 @@ import { hasPermission } from "@/lib/permissions";
 import { getSetting } from "@/lib/settings";
 import { formatEnum } from "@/lib/format";
 import { businessDateString, formatTime, isDateString } from "@/lib/time";
+import { workTitle } from "@/lib/time-work";
 import { payPeriodContaining, payPeriodInstants, workedMinutes } from "@/lib/pay-periods";
 
 // Timesheets → Pay period → ••• → Export: the period's time entries as CSV,
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
     include: { user: { select: { fullName: true } }, job: { select: { title: true } } },
   });
 
-  const header = ["Team member", "Date", "Start", "End", "Break (minutes)", "Hours", "Job", "Billable", "Status"];
+  const header = ["Team member", "Date", "Start", "End", "Break (minutes)", "Hours", "Job or category", "Billable", "Status"];
   const lines = [header.map(csvCell).join(",")];
   for (const e of entries) {
     lines.push(
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
         e.clockOut ? formatTime(e.clockOut) : "",
         e.breakMinutes ?? 0,
         (workedMinutes(e) / 60).toFixed(2),
-        e.job.title,
+        workTitle(e),
         e.billable ? "Yes" : "No",
         e.clockOut ? formatEnum(e.approvalStatus) : "Clocked in",
       ]

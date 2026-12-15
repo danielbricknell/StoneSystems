@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
+import { getSetting } from "@/lib/settings";
 import { businessDateString } from "@/lib/time";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { deleteTimeEntry, updateTimeEntry } from "../actions";
@@ -25,11 +26,17 @@ export default async function EditTimeEntryPage({
   if (!entry) notFound();
   if (!canApprove && (entry.userId !== session.userId || entry.approvalStatus === "approved")) redirect("/time");
 
-  const jobs = await prisma.job.findMany({
-    where: { OR: [{ status: { not: "closed" } }, { id: entry.jobId }] },
-    orderBy: [{ customer: { name: "asc" } }, { title: "asc" }],
-    select: { id: true, title: true, customer: { select: { name: true } } },
-  });
+  const [jobs, setCategories] = await Promise.all([
+    prisma.job.findMany({
+      where: { OR: [{ status: { not: "closed" } }, ...(entry.jobId ? [{ id: entry.jobId }] : [])] },
+      orderBy: [{ customer: { name: "asc" } }, { title: "asc" }],
+      select: { id: true, number: true, title: true, customer: { select: { name: true } } },
+    }),
+    getSetting("timesheets.categories"),
+  ]);
+  // Keep offering the entry's own category even if it's gone from Settings.
+  const categories =
+    entry.category && !setCategories.includes(entry.category) ? [entry.category, ...setCategories] : setCategories;
   const error = searchParams.error && TIME_ENTRY_ERRORS[searchParams.error];
 
   return (
@@ -47,7 +54,13 @@ export default async function EditTimeEntryPage({
         <p className="notice notice-info">This time is approved. Saving a change means it needs approving again.</p>
       )}
       <form action={updateTimeEntry.bind(null, entry.id)}>
-        <TimeEntryFields personName={entry.user.fullName} jobs={jobs} values={entry} endRequired={entry.clockOut !== null} />
+        <TimeEntryFields
+          personName={entry.user.fullName}
+          jobs={jobs}
+          categories={categories}
+          values={entry}
+          endRequired={entry.clockOut !== null}
+        />
         <div className="form-footer">
           <Link href={`/time?view=day&date=${businessDateString(entry.clockIn)}`} className="btn btn-secondary">
             Cancel

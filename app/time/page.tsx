@@ -10,6 +10,8 @@ import { formatHoursMinutes, workedMinutes } from "@/lib/pay-periods";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { LiveTimer } from "@/components/LiveTimer";
 import { ListFilters } from "@/components/ListFilters";
+import { WorkSelect } from "@/components/WorkSelect";
+import { workTitle } from "@/lib/time-work";
 import {
   addCalendarDays,
   businessDateString,
@@ -39,9 +41,10 @@ function formatEnd(clockIn: Date, clockOutAt: Date): string {
 // totals. People who approve time see everyone; others see their own.
 export default async function TimesheetsPage({ searchParams }: { searchParams: SearchParams }) {
   const session = await requireSession();
-  const [canApprove, settings] = await Promise.all([
+  const [canApprove, settings, categories] = await Promise.all([
     hasPermission(session.userId, "approve_timesheets"),
     getSetting("schedule.view"),
+    getSetting("timesheets.categories"),
   ]);
 
   const today = businessDateString();
@@ -62,7 +65,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
     prisma.job.findMany({
       where: { status: { notIn: ["closed", "invoiced"] } },
       orderBy: [{ customer: { name: "asc" } }, { title: "asc" }],
-      select: { id: true, title: true, customer: { select: { name: true } } },
+      select: { id: true, number: true, title: true, customer: { select: { name: true } } },
     }),
     prisma.timeEntry.findMany({
       where: {
@@ -123,7 +126,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                   <strong>{entry.userId === session.userId ? "You" : entry.user.fullName}</strong>{" "}
                   <LiveTimer since={entry.clockIn} />
                   <div className="meta">
-                    <Link href={`/jobs/${entry.jobId}`}>{entry.job.title}</Link> since{" "}
+                    {entry.jobId ? <Link href={`/jobs/${entry.jobId}`}>{workTitle(entry)}</Link> : workTitle(entry)} since{" "}
                     {businessDateString(entry.clockIn) === today ? "" : `${formatShortDate(entry.clockIn)}, `}
                     {formatTime(entry.clockIn)}
                   </div>
@@ -156,17 +159,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                 </select>
               </div>
             )}
-            <div className="field">
-              <label htmlFor="jobId">Job</label>
-              <select id="jobId" name="jobId" required defaultValue="">
-                <option value="">Select a job</option>
-                {jobs.map((job) => (
-                  <option key={job.id} value={job.id}>
-                    {job.customer.name} – {job.title}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <WorkSelect jobs={jobs} categories={categories} />
             <button type="submit" className="btn">
               Clock In
             </button>
@@ -293,7 +286,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                 <table className="table-compact">
                   <thead>
                     <tr>
-                      <th>Job</th>
+                      <th>Job or category</th>
                       <th>Start</th>
                       <th>End</th>
                       <th>Break</th>
@@ -308,8 +301,8 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                     {row.entries.map((entry) => (
                       <tr key={entry.id}>
                         <td className="cell-text">
-                          <Link href={`/jobs/${entry.jobId}`}>{entry.job.title}</Link>
-                          <div className="row-sub">{entry.notes ?? entry.job.customer.name}</div>
+                          {entry.jobId ? <Link href={`/jobs/${entry.jobId}`}>{workTitle(entry)}</Link> : workTitle(entry)}
+                          <div className="row-sub">{entry.notes ?? entry.job?.customer.name}</div>
                         </td>
                         <td className="nowrap">{formatTime(entry.clockIn)}</td>
                         <td className="nowrap">{entry.clockOut ? formatEnd(entry.clockIn, entry.clockOut) : "In progress"}</td>
@@ -319,7 +312,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                         </td>
                         <td>
                           <span className={statusBadgeClass(entry.approvalStatus)}>{formatEnum(entry.approvalStatus)}</span>
-                          {!entry.billable && <span className="badge">Not billable</span>}
+                          {entry.jobId && !entry.billable && <span className="badge">Not billable</span>}
                           <ReviewFlag reason={entry.reviewReason} />
                         </td>
                         <td className="row-actions">

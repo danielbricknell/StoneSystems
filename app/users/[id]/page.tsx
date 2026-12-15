@@ -43,7 +43,7 @@ export default async function EditUserPage({
         </p>
       )}
       <form action={updateUser.bind(null, user.id)} className="card stack">
-        <UserFields user={user} roles={roles} depots={depots} />
+        <UserFields user={{ ...user, laborCostPerHour: user.laborCostPerHour?.toNumber() ?? null }} roles={roles} depots={depots} />
         <p className="meta">A changed role takes full effect the next time they log in.</p>
         <div>
           <button type="submit" className="btn">

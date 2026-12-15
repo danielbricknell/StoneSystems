@@ -119,6 +119,32 @@ export type ScheduleSettings = {
 
 export const SCHEDULE_LIMITS = { visitMinutes: { min: 15, max: 1440 } } as const;
 
+// Sales tax rates to choose from (Settings → Billing & Taxes). A rate is copied
+// onto each quote, job and invoice, so changing it here only affects new ones.
+export type TaxRate = { id: string; name: string; rate: number }; // rate in percent
+export type TaxRateSettings = { rates: TaxRate[]; defaultId: string | null };
+
+// What new invoices start with (Settings → Billing & Taxes).
+export type InvoiceSettings = {
+  termsDays: number; // days from issue until payment is due
+  message: string; // printed at the bottom of the invoice
+};
+
+export const BILLING_LIMITS = { termsDays: { min: 0, max: 365 }, taxRate: { min: 0, max: 100 } } as const;
+
+const MAX_LIST_LENGTH = 50;
+const MAX_LIST_ITEM_LENGTH = 60;
+
+/** Short names, one per entry: trimmed, no blanks or repeats. */
+function nameList(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const names = raw
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => v.trim().slice(0, MAX_LIST_ITEM_LENGTH))
+    .filter(Boolean);
+  return Array.from(new Set(names)).slice(0, MAX_LIST_LENGTH);
+}
+
 function wholeNumberIn(raw: unknown, min: number, max: number): number | null {
   const n = typeof raw === "number" ? raw : Number(raw);
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
@@ -227,6 +253,50 @@ const DEFINITIONS = {
       return { enabled: input.enabled !== false, retentionDays };
     },
   } as Definition<BackupSettings>,
+  "billing.taxRates": {
+    default: { rates: [], defaultId: null } as TaxRateSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as { rates?: unknown; defaultId?: unknown };
+      if (!Array.isArray(input.rates)) return null;
+      const { min, max } = BILLING_LIMITS.taxRate;
+      const rates: TaxRate[] = [];
+      for (const item of input.rates as Record<string, unknown>[]) {
+        const name = typeof item?.name === "string" ? item.name.trim().slice(0, MAX_LIST_ITEM_LENGTH) : "";
+        const rate = Number(item?.rate);
+        if (!name || typeof item.id !== "string" || !Number.isFinite(rate) || rate < min || rate > max) return null;
+        rates.push({ id: item.id, name, rate: Math.round(rate * 10_000) / 10_000 });
+      }
+      const defaultId = rates.some((r) => r.id === input.defaultId) ? (input.defaultId as string) : null;
+      return { rates, defaultId };
+    },
+  } as Definition<TaxRateSettings>,
+  "billing.invoices": {
+    default: {
+      termsDays: 30,
+      message: "Thank you for your business. Please contact us with any questions about this invoice.",
+    } as InvoiceSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const { min, max } = BILLING_LIMITS.termsDays;
+      const termsDays = input.termsDays === "" ? null : wholeNumberIn(input.termsDays, min, max);
+      if (termsDays === null) return null;
+      return { termsDays, message: typeof input.message === "string" ? input.message.trim().slice(0, 2000) : "" };
+    },
+  } as Definition<InvoiceSettings>,
+  "billing.paymentMethods": {
+    default: ["Check", "Cash", "Credit card", "Bank transfer", "Other"],
+    parse: (raw: unknown) => {
+      const names = nameList(raw);
+      return names && names.length > 0 ? names : null;
+    },
+  } as Definition<string[]>,
+  // What time can be logged under when it isn't for a job.
+  "timesheets.categories": {
+    default: ["Driving", "Supplies", "15-minute break"],
+    parse: nameList,
+  } as Definition<string[]>,
   // Items at or below this quantity show amber ("low") instead of green.
   "inventory.lowStockThreshold": {
     default: 5,

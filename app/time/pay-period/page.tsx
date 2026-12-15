@@ -26,6 +26,7 @@ import {
   workedMinutes,
   type PayPeriodRange,
 } from "@/lib/pay-periods";
+import { workTitle } from "@/lib/time-work";
 import { approvePayPeriod } from "../actions";
 import { TimesheetsHeader } from "../TimesheetsHeader";
 import { ReviewFlag } from "../ReviewFlag";
@@ -413,7 +414,7 @@ export default async function PayPeriodPage({
                     {dayEntries.map((e) => (
                       <li key={e.id} className="drawer-row">
                         <div>
-                          <Link href={`/jobs/${e.job.id}`}>{e.job.title}</Link>
+                          {e.job ? <Link href={`/jobs/${e.job.id}`}>{e.job.title}</Link> : workTitle(e)}
                           <div className="meta">
                             {formatTime(e.clockIn)} –{" "}
                             {e.clockOut

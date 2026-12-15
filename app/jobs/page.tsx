@@ -16,6 +16,7 @@ import {
   sortRows,
   type SearchParams,
 } from "@/lib/list-params";
+import { totalsFor } from "@/lib/totals";
 import { JOB_LIST_STATUSES, JOB_STATUS_TONES, jobListDate, jobListStatus, jobStatusLabel } from "@/lib/work-status";
 import { addCalendarDays, businessDateString, formatDate, startOfBusinessDay } from "@/lib/time";
 
@@ -31,7 +32,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
       include: {
         customer: true,
         property: true,
-        lineItems: { select: { lineTotal: true } },
+        lineItems: { select: { lineTotal: true, taxable: true } },
         appointments: { select: { startTime: true, endTime: true, status: true } },
       },
     }),
@@ -44,32 +45,34 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
     job,
     status: jobListStatus(job, now),
     date: jobListDate(job),
-    total: job.lineItems.reduce((sum, item) => sum + item.lineTotal.toNumber(), 0),
+    total: totalsFor(job.lineItems, job).total,
   }));
 
   // "Active" (from Home) is everything that isn't archived.
   const status = param(searchParams, "status");
   const type = param(searchParams, "type");
   const q = param(searchParams, "q");
-  const sortKeys = ["customer", "schedule", "status", ...(canViewFinancials ? ["total"] : [])];
+  const sortKeys = ["customer", "number", "schedule", "status", ...(canViewFinancials ? ["total"] : [])];
   const sort = sortFrom(searchParams, sortKeys, { key: "status", dir: "asc" });
 
   const filtered = rows.filter(
     ({ job, ...row }) =>
       (!status || (status === "active" ? row.status !== "archived" : row.status === status)) &&
       (!type || job.type === type) &&
-      matchesSearch(q, [job.title, job.description, job.customer.name, job.property.label, job.property.address]),
+      matchesSearch(q, [`#${job.number}`, job.title, job.description, job.customer.name, job.property.label, job.property.address]),
   );
   const sorted = sortRows(
     filtered,
     (row) =>
       sort.key === "customer"
         ? row.job.customer.name
-        : sort.key === "schedule"
-          ? row.date
-          : sort.key === "total"
-            ? row.total
-            : STATUS_ORDER.indexOf(row.status),
+        : sort.key === "number"
+          ? row.job.number
+          : sort.key === "schedule"
+            ? row.date
+            : sort.key === "total"
+              ? row.total
+              : STATUS_ORDER.indexOf(row.status),
     sort.dir,
   );
   const shown = sorted.slice(0, rowsToShow(searchParams));
@@ -143,6 +146,9 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
                 <SortHeader path={PATH} params={searchParams} sort={sort} column="customer">
                   Customer
                 </SortHeader>
+                <SortHeader path={PATH} params={searchParams} sort={sort} column="number">
+                  Number
+                </SortHeader>
                 <th>Job</th>
                 <th>Property</th>
                 <SortHeader path={PATH} params={searchParams} sort={sort} column="schedule">
@@ -166,6 +172,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
                       {job.customer.name}
                     </Link>
                   </td>
+                  <td className="nowrap">#{job.number}</td>
                   <td className="cell-text">
                     {job.title}
                     {job.priority && job.priority !== "normal" && (

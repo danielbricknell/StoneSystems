@@ -1,7 +1,7 @@
 import { getSetting, PAY_PERIOD_FREQUENCIES } from "@/lib/settings";
 import { formatPayPeriod, payPeriodContaining, previousPayPeriod } from "@/lib/pay-periods";
 import { addCalendarDays, businessDateString, formatCalendarDate } from "@/lib/time";
-import { saveTimesheetSettings } from "../actions";
+import { saveTimeCategories, saveTimesheetSettings } from "../actions";
 
 // Settings → Timesheets, after Jobber's Timesheets → Settings → Pay periods.
 export default async function TimesheetSettingsPage({
@@ -9,7 +9,10 @@ export default async function TimesheetSettingsPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
-  const settings = await getSetting("timesheets.payPeriod");
+  const [settings, categories] = await Promise.all([
+    getSetting("timesheets.payPeriod"),
+    getSetting("timesheets.categories"),
+  ]);
   const current = payPeriodContaining(businessDateString(), settings);
   const previous = previousPayPeriod(current, settings);
 
@@ -71,6 +74,26 @@ export default async function TimesheetSettingsPage({
           <div>
             <button type="submit" className="btn">
               Save
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="card">
+        <p className="section-title">Time categories</p>
+        <p className="meta">
+          What your team can clock in to when it isn&apos;t for a job. This time counts towards their hours, but is
+          never billable.
+        </p>
+        <form action={saveTimeCategories} className="stack" key={categories.join()}>
+          <div className="field">
+            <label htmlFor="categories">One per line</label>
+            <textarea id="categories" name="categories" rows={5} defaultValue={categories.join("\n")} />
+            <span className="meta">Removing one doesn&apos;t change time already logged.</span>
+          </div>
+          <div>
+            <button type="submit" className="btn">
+              Save Categories
             </button>
           </div>
         </form>

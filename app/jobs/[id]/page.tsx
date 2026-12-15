@@ -16,22 +16,27 @@ import {
   setJobStatus,
   setVisitDone,
   updateJobLineItem,
+  updateJobPricing,
 } from "../actions";
 import { clockIn, clockOut } from "../../time/actions";
-import { createInvoice, updateInvoiceStatus } from "../../invoices/actions";
+import { createInvoice } from "../../invoices/actions";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { LineItemsTable } from "@/components/LineItemsTable";
 import { MoreMenu } from "@/components/MoreMenu";
+import { PricingForm } from "@/components/PricingForm";
 import { PrintButton } from "@/components/PrintButton";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { money } from "@/lib/money";
-import { JOB_STATUS_TONES, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
+import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
+import { laborCost, lineItemsCost } from "@/lib/job-costs";
+import { formatHoursMinutes, workedMinutes } from "@/lib/pay-periods";
+import { workTitle } from "@/lib/time-work";
+import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
+import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
-import { businessDateString, formatDateTime, formatTime } from "@/lib/time";
+import { businessDateString, formatCalendarDate, formatDateTime, formatTime } from "@/lib/time";
 import { LiveTimer } from "@/components/LiveTimer";
-
-const INVOICE_STATUSES = ["draft", "sent", "paid", "overdue", "void"] as const;
 
 const ATTACHMENT_CATEGORIES = [
   "before_photo",
@@ -56,8 +61,11 @@ export default async function JobDetailPage({
 }) {
   const session = await requireSession();
 
-  const [job, technicians, openEntry, inventoryItems, canViewFinancials, canEditJobs] =
-    await Promise.all([
+  const [canViewFinancials, canEditJobs] = await Promise.all([
+    hasPermission(session.userId, "view_financials"),
+    hasPermission(session.userId, "edit_jobs"),
+  ]);
+  const [job, technicians, openEntry, inventoryItems, lowStockThreshold, taxRates] = await Promise.all([
     prisma.job.findUnique({
       where: { id: params.id },
       include: {
@@ -66,7 +74,13 @@ export default async function JobDetailPage({
         lineItems: { orderBy: { createdAt: "asc" } },
         appointments: { orderBy: { startTime: "asc" }, include: { user: true } },
         timeEntries: { orderBy: { clockIn: "desc" }, include: { user: true } },
-        invoices: { orderBy: { createdAt: "desc" } },
+        invoices: { orderBy: { createdAt: "desc" }, include: { payments: true } },
+        // Like their time, people without access to the figures see only their own.
+        expenses: {
+          where: canViewFinancials ? {} : { enteredBy: session.userId },
+          orderBy: { spentOn: "desc" },
+          include: { enterer: { select: { fullName: true } } },
+        },
         notes: { orderBy: { createdAt: "desc" }, include: { user: true } },
         attachments: { orderBy: { createdAt: "desc" }, include: { uploader: true } },
         quotes: true,
@@ -81,8 +95,8 @@ export default async function JobDetailPage({
       include: { job: true },
     }),
     prisma.inventoryItem.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
-    hasPermission(session.userId, "view_financials"),
-    hasPermission(session.userId, "edit_jobs"),
+    getSetting("inventory.lowStockThreshold"),
+    getSetting("billing.taxRates"),
   ]);
 
   if (!job) notFound();
@@ -93,19 +107,31 @@ export default async function JobDetailPage({
   const createInvoiceForJob = createInvoice.bind(null, job.id);
   const addNoteForJob = addJobNote.bind(null, job.id);
   const addAttachmentForJob = addJobAttachment.bind(null, job.id);
-  const total = job.lineItems.reduce((sum, item) => sum + item.lineTotal.toNumber(), 0);
+  const totals = totalsFor(job.lineItems, job);
   const inventoryOptions = inventoryItems.map((item) => ({
     id: item.id,
     name: item.name,
     unitPrice: item.unitPrice ? item.unitPrice.toNumber() : null,
+    unitCost: canViewFinancials ? (item.unitCost?.toNumber() ?? null) : undefined,
     quantityOnHand: item.quantityOnHand ? item.quantityOnHand.toNumber() : null,
   }));
-  const lowStockThreshold = await getSetting("inventory.lowStockThreshold");
+
+  // Job costing, as in Jobber: what's charged, less materials, labor and expenses.
+  const price = totals.subtotal - totals.discount;
+  const materialCost = lineItemsCost(job.lineItems);
+  const uncosted = job.lineItems.filter((item) => item.unitCost === null).length;
+  const laborMinutes = job.timeEntries.reduce((sum, entry) => sum + workedMinutes(entry), 0);
+  const laborTotal = job.timeEntries.reduce((sum, entry) => sum + (laborCost(entry) ?? 0), 0);
+  const missingRates = Array.from(
+    new Set(job.timeEntries.filter((entry) => laborCost(entry) === null).map((entry) => entry.user.fullName)),
+  );
+  const expenseTotal = job.expenses.reduce((sum, expense) => sum + toNumber(expense.amount), 0);
+  const profit = price - materialCost - laborTotal - expenseTotal;
 
   const listStatus = jobListStatus(job);
   const isArchived = listStatus === "archived";
   const canDelete =
-    job.timeEntries.length + job.invoices.length + job.attachments.length + job.notes.length === 0;
+    job.timeEntries.length + job.invoices.length + job.expenses.length + job.attachments.length + job.notes.length === 0;
   const address = job.property.address;
 
   return (
@@ -170,7 +196,10 @@ export default async function JobDetailPage({
           </div>
         )}
       </div>
-      <h1 className="record-title">{job.title}</h1>
+      <h1 className="record-title">
+        <span className="record-number">Job #{job.number}</span>
+        {job.title}
+      </h1>
 
       {searchParams.error && ERRORS[searchParams.error] && (
         <p className="notice notice-danger" role="alert">
@@ -228,13 +257,42 @@ export default async function JobDetailPage({
               <>
                 <dt>From quote</dt>
                 <dd>
-                  <Link href={`/quotes/${job.quotes[0].id}`}>{job.quotes[0].title ?? "Open quote"}</Link>
+                  <Link href={`/quotes/${job.quotes[0].id}`}>
+                    #{job.quotes[0].number} {job.quotes[0].title}
+                  </Link>
                 </dd>
               </>
             )}
           </dl>
         </div>
       </div>
+
+      {canViewFinancials && (
+        <div className="card no-print">
+          <p className="section-title">Job costing</p>
+          <div className="costing">
+            {[
+              { label: "Total price", value: money(price) },
+              { label: "Line item cost", value: money(-materialCost) },
+              { label: "Labor", value: money(-laborTotal) },
+              { label: "Expenses", value: money(-expenseTotal) },
+              {
+                label: price > 0 ? `Profit (${Math.round((profit / price) * 100)}%)` : "Profit",
+                value: money(profit),
+              },
+            ].map((figure) => (
+              <p key={figure.label} className="side-figure">
+                <strong>{figure.value}</strong>
+                <span className="meta">{figure.label}</span>
+              </p>
+            ))}
+          </div>
+          <p className="meta">
+            Price is after discount and before tax.
+            {uncosted > 0 && ` ${uncosted} line item${uncosted === 1 ? " has" : "s have"} no unit cost yet.`}
+          </p>
+        </div>
+      )}
 
       {job.description && (
         <div className="card">
@@ -258,14 +316,16 @@ export default async function JobDetailPage({
               // Prices stay on the server for people who may not see them.
               unitPrice: canViewFinancials ? item.unitPrice.toNumber() : 0,
               lineTotal: canViewFinancials ? item.lineTotal.toNumber() : 0,
+              taxable: item.taxable,
+              unitCost: canViewFinancials ? (item.unitCost?.toNumber() ?? null) : undefined,
               update: updateJobLineItem.bind(null, job.id, item.id),
               remove: deleteJobLineItem.bind(null, job.id, item.id),
             }))}
-            footer={[{ label: "Total", value: money(total), strong: true }]}
+            footer={canViewFinancials ? totalsFooter(totals, job) : undefined}
           />
         )}
         {canEditJobs && job.invoices.length > 0 && (
-          <p className="meta no-print">The invoice keeps its own total: changing lines here doesn&apos;t change it.</p>
+          <p className="meta no-print">The invoice keeps its own lines: changing them here doesn&apos;t change it.</p>
         )}
 
         {canEditJobs && (
@@ -275,7 +335,11 @@ export default async function JobDetailPage({
               action={addLineItemForJob}
               inventoryItems={inventoryOptions}
               lowStockThreshold={lowStockThreshold}
+              showCost={canViewFinancials}
             />
+            {canViewFinancials && (
+              <PricingForm action={updateJobPricing.bind(null, job.id)} pricing={job} rates={taxRates.rates} />
+            )}
           </div>
         )}
       </div>
@@ -384,40 +448,72 @@ export default async function JobDetailPage({
         {job.timeEntries.length === 0 ? (
           <p className="empty">No time logged yet.</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Technician</th>
-                <th>Clock In</th>
-                <th>Clock Out</th>
-                <th>Billable</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {job.timeEntries.map((entry) => (
-                <tr key={entry.id}>
-                  <td>{entry.user.fullName}</td>
-                  <td>{formatDateTime(entry.clockIn)}</td>
-                  <td>
-                    {entry.clockOut ? (
-                      formatDateTime(entry.clockOut)
-                    ) : (
-                      <>
-                        In progress · <LiveTimer since={entry.clockIn} />
-                      </>
-                    )}
-                  </td>
-                  <td>{entry.billable ? "Yes" : "No"}</td>
-                  <td>
-                    <span className={statusBadgeClass(entry.approvalStatus)}>
-                      {formatEnum(entry.approvalStatus)}
-                    </span>
-                  </td>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Team member</th>
+                  <th>Clock In</th>
+                  <th>Clock Out</th>
+                  <th>Billable</th>
+                  <th>Status</th>
+                  <th className="num">Hours</th>
+                  {canViewFinancials && <th className="num">Cost</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {job.timeEntries.map((entry) => {
+                  const cost = canViewFinancials ? laborCost(entry) : null;
+                  return (
+                    <tr key={entry.id}>
+                      <td>{entry.user.fullName}</td>
+                      <td className="nowrap">{formatDateTime(entry.clockIn)}</td>
+                      <td className="nowrap">
+                        {entry.clockOut ? (
+                          formatDateTime(entry.clockOut)
+                        ) : (
+                          <>
+                            In progress · <LiveTimer since={entry.clockIn} />
+                          </>
+                        )}
+                      </td>
+                      <td>{entry.billable ? "Yes" : "No"}</td>
+                      <td>
+                        <span className={statusBadgeClass(entry.approvalStatus)}>
+                          {formatEnum(entry.approvalStatus)}
+                        </span>
+                      </td>
+                      <td className="num">{entry.clockOut ? formatHoursMinutes(workedMinutes(entry)) : "—"}</td>
+                      {canViewFinancials && (
+                        <td className="num">{!entry.clockOut ? "—" : cost === null ? "No rate" : money(cost)}</td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={5} className="num">
+                    <strong>Total</strong>
+                  </td>
+                  <td className="num">
+                    <strong>{formatHoursMinutes(laborMinutes)}</strong>
+                  </td>
+                  {canViewFinancials && (
+                    <td className="num">
+                      <strong>{money(laborTotal)}</strong>
+                    </td>
+                  )}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+        {canViewFinancials && missingRates.length > 0 && (
+          <p className="meta no-print">
+            No labor cost per hour is set for {missingRates.join(", ")}, so their time isn&apos;t in the cost. An admin
+            can set it in Manage Team.
+          </p>
         )}
 
         <div className="divider-top">
@@ -457,7 +553,12 @@ export default async function JobDetailPage({
           ) : openEntry ? (
             <p className="empty">
               You&apos;re clocked in on{" "}
-              <Link href={`/jobs/${openEntry.jobId}`}>{openEntry.job.title}</Link> (
+              {openEntry.jobId ? (
+                <Link href={`/jobs/${openEntry.jobId}`}>{workTitle(openEntry)}</Link>
+              ) : (
+                workTitle(openEntry)
+              )}{" "}
+              (
               <LiveTimer since={openEntry.clockIn} />). Clock out
               there before starting this one.
             </p>
@@ -469,6 +570,55 @@ export default async function JobDetailPage({
             </form>
           )}
         </div>
+      </div>
+
+      <div className="card no-print">
+        <p className="section-title">{canViewFinancials ? "Expenses" : "My expenses"}</p>
+        {job.expenses.length === 0 ? (
+          <p className="empty">No expenses yet.</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="table-clickable">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Date</th>
+                  <th>Entered by</th>
+                  <th>Receipt</th>
+                  <th className="num">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {job.expenses.map((expense) => (
+                  <tr key={expense.id}>
+                    <td className="cell-text">
+                      <Link href={`/expenses/${expense.id}`} className="row-link">
+                        {expense.name}
+                      </Link>
+                    </td>
+                    <td className="nowrap">{formatCalendarDate(expense.spentOn, { dateStyle: "medium" })}</td>
+                    <td>{expense.enterer.fullName}</td>
+                    <td>{expense.receiptUrl ? "Yes" : "—"}</td>
+                    <td className="num">{money(expense.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={4} className="num">
+                    <strong>Total</strong>
+                  </td>
+                  <td className="num">
+                    <strong>{money(expenseTotal)}</strong>
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+        <Link href={`/expenses/new?job=${job.id}`} className="btn btn-secondary add-panel">
+          New Expense
+        </Link>
       </div>
 
       <div className="card">
@@ -565,53 +715,51 @@ export default async function JobDetailPage({
       </div>
 
       {canViewFinancials && (
-        <div className="card">
-          <p className="section-title">Invoicing</p>
-          {job.invoices.length === 0 ? (
-            <form action={createInvoiceForJob}>
+        <div className="card no-print">
+          <p className="section-title">Invoices</p>
+          {job.invoices.length > 0 && (
+            <div className="table-scroll">
+              <table className="table-clickable">
+                <thead>
+                  <tr>
+                    <th>Invoice</th>
+                    <th>Due</th>
+                    <th>Status</th>
+                    <th className="num">Total</th>
+                    <th className="num">Balance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {job.invoices.map((invoice) => {
+                    const status = invoiceDisplayStatus(invoice);
+                    return (
+                      <tr key={invoice.id}>
+                        <td>
+                          <Link href={`/invoices/${invoice.id}`} className="row-link">
+                            #{invoice.number}
+                          </Link>
+                        </td>
+                        <td className="nowrap">
+                          {invoice.dueDate ? formatCalendarDate(invoice.dueDate, { dateStyle: "medium" }) : "—"}
+                        </td>
+                        <td>
+                          <span className={statusBadgeClass(status)}>{invoiceStatusLabel(status)}</span>
+                        </td>
+                        <td className="num">{money(invoice.total)}</td>
+                        <td className="num">{money(invoiceBalance(invoice))}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {job.invoices.every((invoice) => invoice.status === "void") && (
+            <form action={createInvoiceForJob} className={job.invoices.length > 0 ? "divider-top" : undefined}>
               <button type="submit" className="btn">
-                Create Invoice ({money(total)})
+                Create Invoice ({money(totals.total)})
               </button>
             </form>
-          ) : (
-            <div className="stack">
-              {job.invoices.map((invoice) => {
-                const updateThisInvoiceStatus = updateInvoiceStatus.bind(
-                  null,
-                  invoice.id,
-                  job.id,
-                );
-                return (
-                  <div key={invoice.id}>
-                    <p className="meta">
-                      Total: {money(invoice.total)} — Current:{" "}
-                      <span className={statusBadgeClass(invoice.status)}>
-                        {formatEnum(invoice.status)}
-                      </span>
-                    </p>
-                    <form action={updateThisInvoiceStatus} className="form-inline">
-                      <div className="field">
-                        <label htmlFor={`invoiceStatus-${invoice.id}`}>Change status</label>
-                        <select
-                          id={`invoiceStatus-${invoice.id}`}
-                          name="status"
-                          defaultValue={invoice.status}
-                        >
-                          {INVOICE_STATUSES.map((status) => (
-                            <option key={status} value={status}>
-                              {formatEnum(status)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <button type="submit" className="btn btn-secondary">
-                        Update Status
-                      </button>
-                    </form>
-                  </div>
-                );
-              })}
-            </div>
           )}
         </div>
       )}

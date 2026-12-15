@@ -7,6 +7,7 @@ type InventoryItem = {
   id: string;
   name: string;
   unitPrice: number | null;
+  unitCost?: number | null; // left out for people who may not see costs
   quantityOnHand: number | null;
 };
 
@@ -14,14 +15,17 @@ export function LineItemForm({
   action,
   inventoryItems,
   lowStockThreshold,
+  showCost = false,
 }: {
   action: (formData: FormData) => void;
   inventoryItems: InventoryItem[];
   lowStockThreshold: number;
+  showCost?: boolean;
 }) {
   const [inventoryItemId, setInventoryItemId] = useState("");
   const [description, setDescription] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
+  const [unitCost, setUnitCost] = useState("");
   const selectedItem = inventoryItems.find((i) => i.id === inventoryItemId);
 
   function handleInventorySelect(id: string) {
@@ -30,6 +34,7 @@ export function LineItemForm({
     if (item) {
       setDescription(item.name);
       setUnitPrice(item.unitPrice !== null ? String(item.unitPrice) : "");
+      setUnitCost(item.unitCost != null ? String(item.unitCost) : "");
     }
   }
 
@@ -89,6 +94,24 @@ export function LineItemForm({
           onChange={(event) => setUnitPrice(event.target.value)}
         />
       </div>
+      {showCost && (
+        <div className="field">
+          <label htmlFor="unitCost">Unit cost</label>
+          <input
+            id="unitCost"
+            name="unitCost"
+            type="number"
+            step="0.01"
+            min="0"
+            placeholder="Not shown to the customer"
+            value={unitCost}
+            onChange={(event) => setUnitCost(event.target.value)}
+          />
+        </div>
+      )}
+      <label className="field-inline">
+        <input type="checkbox" name="taxable" defaultChecked /> Taxable
+      </label>
       <button type="submit" className="btn btn-secondary">
         + Add Line Item
       </button>

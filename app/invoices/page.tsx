@@ -16,8 +16,9 @@ import {
   type SearchParams,
 } from "@/lib/list-params";
 import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
+import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { invoiceStatusLabel } from "@/lib/work-status";
-import { formatDate } from "@/lib/time";
+import { formatCalendarDate, startOfBusinessDay } from "@/lib/time";
 
 const PATH = "/invoices";
 const STATUS_ORDER = ["overdue", "sent", "draft", "paid", "void"];
@@ -25,21 +26,30 @@ const STATUS_ORDER = ["overdue", "sent", "draft", "paid", "void"];
 export default async function InvoicesPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePermissionOrRedirect("view_financials", "/");
 
-  const invoices = await prisma.invoice.findMany({
+  const stored = await prisma.invoice.findMany({
     orderBy: { createdAt: "desc" },
-    include: { job: { include: { customer: true, property: true } } },
+    include: { payments: true, job: { include: { customer: true, property: true } } },
   });
+  const invoices = stored.map((invoice) => ({
+    ...invoice,
+    status: invoiceDisplayStatus(invoice),
+    balance: invoiceBalance(invoice),
+    // A draft isn't issued yet, so it's dated by when it was made.
+    date: invoice.issueDate ? startOfBusinessDay(invoice.issueDate) : invoice.createdAt,
+  }));
 
   const status = param(searchParams, "status");
   const date = param(searchParams, "date");
   const q = param(searchParams, "q");
-  const sort = sortFrom(searchParams, ["customer", "created", "status", "total"], { key: "status", dir: "asc" });
+  const sort = sortFrom(searchParams, ["customer", "number", "due", "status", "total", "balance"], { key: "status", dir: "asc" });
 
   const filtered = invoices.filter(
     (invoice) =>
       (!status || invoice.status === status) &&
-      inDateFilter(invoice.createdAt, date) &&
+      inDateFilter(invoice.date, date) &&
       matchesSearch(q, [
+        `#${invoice.number}`,
+        invoice.subject,
         invoice.job.title,
         invoice.job.customer.name,
         invoice.job.property.label,
@@ -51,25 +61,32 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
     (invoice) =>
       sort.key === "customer"
         ? invoice.job.customer.name
-        : sort.key === "created"
-          ? invoice.createdAt
-          : sort.key === "total"
-            ? invoice.total?.toNumber() ?? 0
-            : STATUS_ORDER.indexOf(invoice.status),
+        : sort.key === "number"
+          ? invoice.number
+          : sort.key === "due"
+            ? invoice.dueDate
+            : sort.key === "total"
+              ? invoice.total?.toNumber() ?? 0
+              : sort.key === "balance"
+                ? invoice.balance
+                : STATUS_ORDER.indexOf(invoice.status),
     sort.dir,
   );
   const shown = sorted.slice(0, rowsToShow(searchParams));
+  const owed = (list: typeof invoices) => list.reduce((sum, invoice) => sum + invoice.balance, 0);
   const total = (list: typeof invoices) => list.reduce((sum, invoice) => sum + (invoice.total?.toNumber() ?? 0), 0);
   const issued = invoices.filter(
-    (i) => i.status !== "draft" && i.status !== "void" && inDateFilter(i.createdAt, "last30"),
+    (i) => i.status !== "draft" && i.status !== "void" && inDateFilter(i.date, "last30"),
   );
 
   return (
     <main>
       <div className="page-header">
         <h1>Invoices</h1>
+        <Link href="/invoices/new" className="btn">
+          New Invoice
+        </Link>
       </div>
-      <p className="meta">To create an invoice, open a job and choose Create Invoice.</p>
 
       <ListOverview
         items={["overdue", "sent", "draft"].map((value) => {
@@ -77,7 +94,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
           return {
             label: invoiceStatusLabel(value),
             count: list.length,
-            amount: money(total(list)),
+            amount: money(owed(list)),
             href: listHref(PATH, {}, { status: value }),
             active: status === value,
           };
@@ -125,9 +142,12 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
                 <SortHeader path={PATH} params={searchParams} sort={sort} column="customer">
                   Customer
                 </SortHeader>
-                <th>Job</th>
-                <SortHeader path={PATH} params={searchParams} sort={sort} column="created">
-                  Created
+                <SortHeader path={PATH} params={searchParams} sort={sort} column="number">
+                  Number
+                </SortHeader>
+                <th>Subject</th>
+                <SortHeader path={PATH} params={searchParams} sort={sort} column="due">
+                  Due date
                 </SortHeader>
                 <SortHeader path={PATH} params={searchParams} sort={sort} column="status">
                   Status
@@ -135,22 +155,29 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
                 <SortHeader path={PATH} params={searchParams} sort={sort} column="total" className="num">
                   Total
                 </SortHeader>
+                <SortHeader path={PATH} params={searchParams} sort={sort} column="balance" className="num">
+                  Balance
+                </SortHeader>
               </tr>
             </thead>
             <tbody>
               {shown.map((invoice) => (
                 <tr key={invoice.id}>
                   <td className="cell-text">
-                    <Link href={`/jobs/${invoice.job.id}`} className="row-link">
+                    <Link href={`/invoices/${invoice.id}`} className="row-link">
                       {invoice.job.customer.name}
                     </Link>
                   </td>
-                  <td className="cell-text">{invoice.job.title}</td>
-                  <td className="nowrap">{formatDate(invoice.createdAt)}</td>
+                  <td className="nowrap">#{invoice.number}</td>
+                  <td className="cell-text">{invoice.subject ?? invoice.job.title}</td>
+                  <td className="nowrap">
+                    {invoice.dueDate ? formatCalendarDate(invoice.dueDate, { dateStyle: "medium" }) : "—"}
+                  </td>
                   <td>
                     <span className={statusBadgeClass(invoice.status)}>{invoiceStatusLabel(invoice.status)}</span>
                   </td>
                   <td className="num">{money(invoice.total)}</td>
+                  <td className="num">{money(invoice.balance)}</td>
                 </tr>
               ))}
             </tbody>

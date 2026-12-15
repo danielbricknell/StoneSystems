@@ -5,10 +5,13 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { money } from "@/lib/money";
+import { invoiceBalance, invoiceDisplayStatus, invoiceIsOwed, invoicePaid } from "@/lib/invoices";
+import { totalsFor } from "@/lib/totals";
 import { formatDate, formatDateTime } from "@/lib/time";
 import {
   JOB_STATUS_TONES,
   customerStatus,
+  invoiceStatusLabel,
   jobListDate,
   jobListStatus,
   jobStatusLabel,
@@ -66,7 +69,7 @@ export default async function CustomerDetailPage({
           orderBy: { createdAt: "desc" },
           include: {
             lineItems: true,
-            invoices: true,
+            invoices: { include: { payments: true } },
             appointments: { orderBy: { startTime: "asc" }, include: { user: true } },
           },
         },
@@ -77,16 +80,16 @@ export default async function CustomerDetailPage({
 
   const status = customerStatus(customer.jobs.length);
   const invoices = customer.jobs.flatMap((job) => job.invoices.map((invoice) => ({ invoice, job })));
-  const sumInvoices = (statuses: string[]) =>
-    invoices
-      .filter(({ invoice }) => statuses.includes(invoice.status))
-      .reduce((sum, { invoice }) => sum + (invoice.total?.toNumber() ?? 0), 0);
+  const paid = invoices.reduce((sum, { invoice }) => sum + invoicePaid(invoice), 0);
+  const owed = invoices
+    .filter(({ invoice }) => invoiceIsOwed(invoice))
+    .reduce((sum, { invoice }) => sum + invoiceBalance(invoice), 0);
 
   const work: WorkRow[] = [
     ...customer.serviceRequests.map((r) => ({
       key: r.id,
       kind: "requests",
-      title: `Request: ${(r.description ?? "No details").slice(0, 80)}`,
+      title: `Request: ${(r.title ?? r.description ?? "No details").slice(0, 80)}`,
       href: `/service-requests/${r.id}`,
       date: r.receivedAt,
       status: formatEnum(r.status),
@@ -97,7 +100,7 @@ export default async function CustomerDetailPage({
       ? customer.quotes.map((quote) => ({
           key: quote.id,
           kind: "quotes",
-          title: `Quote: ${quote.title ?? customer.name}`,
+          title: `Quote #${quote.number}: ${quote.title ?? customer.name}`,
           href: `/quotes/${quote.id}`,
           date: quote.createdAt,
           status: quoteStatusLabel(quote.status),
@@ -110,23 +113,23 @@ export default async function CustomerDetailPage({
       return {
         key: job.id,
         kind: "jobs",
-        title: `Job: ${job.title}`,
+        title: `Job #${job.number}: ${job.title}`,
         href: `/jobs/${job.id}`,
         date: jobListDate(job),
         status: jobStatusLabel(jobStatus),
         badge: JOB_STATUS_TONES[jobStatus],
-        amount: canViewFinancials ? job.lineItems.reduce((s, i) => s + i.lineTotal.toNumber(), 0) : null,
+        amount: canViewFinancials ? totalsFor(job.lineItems, job).total : null,
       };
     }),
     ...(canViewFinancials
       ? invoices.map(({ invoice, job }) => ({
           key: invoice.id,
           kind: "invoices",
-          title: `Invoice: ${job.title}`,
-          href: `/jobs/${job.id}`,
+          title: `Invoice #${invoice.number}: ${invoice.subject ?? job.title}`,
+          href: `/invoices/${invoice.id}`,
           date: invoice.createdAt,
-          status: formatEnum(invoice.status),
-          badge: statusBadgeClass(invoice.status),
+          status: invoiceStatusLabel(invoiceDisplayStatus(invoice)),
+          badge: statusBadgeClass(invoiceDisplayStatus(invoice)),
           amount: invoice.total?.toNumber() ?? 0,
         }))
       : []),
@@ -167,6 +170,9 @@ export default async function CustomerDetailPage({
             </MoreMenu>
           )}
           <MoreMenu label="Create">
+            <Link href={`/service-requests/new?customer=${customer.id}`} className="row-menu-item">
+              Request
+            </Link>
             {canViewFinancials && (
               <Link href={`/quotes/new?customer=${customer.id}`} className="row-menu-item">
                 Quote
@@ -175,6 +181,11 @@ export default async function CustomerDetailPage({
             <Link href={`/jobs/new?customer=${customer.id}`} className="row-menu-item">
               Job
             </Link>
+            {canViewFinancials && (
+              <Link href={`/invoices/new?customer=${customer.id}`} className="row-menu-item">
+                Invoice
+              </Link>
+            )}
           </MoreMenu>
         </div>
       </div>
@@ -433,11 +444,11 @@ export default async function CustomerDetailPage({
             <div className="card">
               <p className="section-title">Overview</p>
               <p className="side-figure">
-                <strong>{money(sumInvoices(["paid"]))}</strong>
-                <span className="meta">Lifetime value (paid invoices)</span>
+                <strong>{money(paid)}</strong>
+                <span className="meta">Lifetime value (payments received)</span>
               </p>
               <p className="side-figure">
-                <strong>{money(sumInvoices(["sent", "overdue"]))}</strong>
+                <strong>{money(owed)}</strong>
                 <span className="meta">Current balance</span>
               </p>
             </div>

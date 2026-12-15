@@ -9,6 +9,8 @@ export type LineItemRow = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  taxable: boolean;
+  unitCost?: number | null; // left out for people who may not see costs
   update: (formData: FormData) => Promise<void>;
   remove: () => Promise<void>;
 };
@@ -17,7 +19,8 @@ const usd = (n: number) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Line items on a quote or job. As in Jobber they can be changed or removed
-// after they're added.
+// after they're added. The unit cost only shows while editing, so it's never
+// on a printed quote or invoice.
 export function LineItemsTable({
   items,
   canEdit,
@@ -76,6 +79,22 @@ export function LineItemsTable({
                       <label htmlFor={`p-${item.id}`}>Unit price</label>
                       <input id={`p-${item.id}`} name="unitPrice" type="number" step="0.01" required defaultValue={item.unitPrice} />
                     </div>
+                    {item.unitCost !== undefined && (
+                      <div className="field">
+                        <label htmlFor={`c-${item.id}`}>Unit cost</label>
+                        <input
+                          id={`c-${item.id}`}
+                          name="unitCost"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          defaultValue={item.unitCost ?? ""}
+                        />
+                      </div>
+                    )}
+                    <label className="field-inline">
+                      <input type="checkbox" name="taxable" defaultChecked={item.taxable} /> Taxable
+                    </label>
                     <div className="button-row">
                       <button type="submit" className="btn">
                         Save
@@ -89,7 +108,10 @@ export function LineItemsTable({
               </tr>
             ) : (
               <tr key={item.id}>
-                <td className="cell-text pre-line">{item.description}</td>
+                <td className="cell-text pre-line">
+                  {item.description}
+                  {showMoney && !item.taxable && <div className="row-sub">Not taxed</div>}
+                </td>
                 <td className="num">{item.quantity}</td>
                 {showMoney && (
                   <>

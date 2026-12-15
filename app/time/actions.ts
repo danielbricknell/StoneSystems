@@ -8,24 +8,38 @@ import { hasPermission, requirePermission } from "@/lib/permissions";
 import { dateOrNull, numberOrNull, str } from "@/lib/form-data";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, isDateString } from "@/lib/time";
+import { parseWork } from "@/lib/time-work";
 import { payPeriodContaining, payPeriodCanBeApproved, payPeriodInstants } from "@/lib/pay-periods";
 
-function refreshTime(...jobIds: string[]) {
+type Work = { jobId: string | null; category: string | null };
+
+function refreshTime(...jobIds: (string | null)[]) {
   revalidatePath("/time", "layout");
   revalidatePath("/");
-  for (const jobId of Array.from(new Set(jobIds))) revalidatePath(`/jobs/${jobId}`);
+  for (const jobId of Array.from(new Set(jobIds))) if (jobId) revalidatePath(`/jobs/${jobId}`);
 }
 
 // Starts a timer unless they already have one running. Wrapped in a
 // transaction so the "is there an open entry" check and the create happen
 // against the same snapshot, closing most of the window for a
 // double-click/two-tab race to create two open entries for one person.
-async function startTimer(userId: string, jobId: string): Promise<boolean> {
+async function startTimer(userId: string, work: Work): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
     if (await tx.timeEntry.findFirst({ where: { userId, clockOut: null } })) return false;
-    await tx.timeEntry.create({ data: { userId, jobId, clockIn: new Date() } });
+    const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { laborCostPerHour: true } });
+    await tx.timeEntry.create({
+      data: { userId, ...work, billable: work.jobId !== null, laborRate: user.laborCostPerHour, clockIn: new Date() },
+    });
     return true;
   });
+}
+
+// The job or category chosen. A category has to be one from Settings, or the
+// one the entry already had.
+async function readWork(formData: FormData, current: string | null = null): Promise<Work | null> {
+  const work = parseWork(str(formData, "work"));
+  if (!work?.category || work.category === current) return work;
+  return (await getSetting("timesheets.categories")).includes(work.category) ? work : null;
 }
 
 /** People may only touch their own time; approvers may touch anyone's. */
@@ -38,21 +52,21 @@ async function requireTimeAccess(userId: string) {
 
 export async function clockIn(jobId: string) {
   const session = await requireSession();
-  if (!(await startTimer(session.userId, jobId))) redirect(`/jobs/${jobId}?error=already-clocked-in`);
+  if (!(await startTimer(session.userId, { jobId, category: null }))) redirect(`/jobs/${jobId}?error=already-clocked-in`);
   refreshTime(jobId);
 }
 
-// Clock In on the Timesheets page: choose the job and, for approvers, who
+// Clock In on the Timesheets page: choose the job or category and, for approvers, who
 // (managers clock in for their team).
 export async function clockInFromTimesheets(formData: FormData) {
   const session = await requireSession();
   const userId = str(formData, "userId") ?? session.userId;
-  const jobId = str(formData, "jobId");
   await requireTimeAccess(userId);
-  if (!jobId) redirect("/time?error=missing");
+  const work = await readWork(formData);
+  if (!work) redirect("/time?error=missing");
   await prisma.user.findFirstOrThrow({ where: { id: userId, active: true } });
-  if (!(await startTimer(userId, jobId))) redirect("/time?error=open");
-  refreshTime(jobId);
+  if (!(await startTimer(userId, work))) redirect("/time?error=open");
+  refreshTime(work.jobId);
   redirect("/time");
 }
 
@@ -70,7 +84,7 @@ export async function clockOut(timeEntryId: string, formData: FormData) {
     data: {
       clockOut: now,
       breakMinutes: Math.min(Math.max(breakMinutes, 0), Math.max(minutes, 0)),
-      billable: formData.get("billable") === "on",
+      billable: entry.jobId !== null && formData.get("billable") === "on",
       notes: str(formData, "notes"),
     },
   });
@@ -81,7 +95,8 @@ export async function clockOut(timeEntryId: string, formData: FormData) {
 
 type EntryInput = {
   userId: string;
-  jobId: string;
+  jobId: string | null;
+  category: string | null;
   clockIn: Date;
   clockOut: Date | null;
   breakMinutes: number;
@@ -99,13 +114,13 @@ function keepSeconds(typed: Date | null, stored: Date | null | undefined): Date 
 /** Reads the form, or returns the code of what's wrong with it. */
 async function readEntry(
   formData: FormData,
-  existing: { id: string; clockIn: Date; clockOut: Date | null } | null,
+  existing: { id: string; category: string | null; clockIn: Date; clockOut: Date | null } | null,
 ): Promise<EntryInput | string> {
   const userId = str(formData, "userId");
-  const jobId = str(formData, "jobId");
+  const work = await readWork(formData, existing?.category);
   const start = keepSeconds(dateOrNull(formData, "clockIn"), existing?.clockIn);
   const end = keepSeconds(dateOrNull(formData, "clockOut"), existing?.clockOut);
-  if (!userId || !jobId || !start) return "missing";
+  if (!userId || !work || !start) return "missing";
 
   // Only a timer that's still running may be saved without an end.
   const running = existing !== null && existing.clockOut === null;
@@ -129,11 +144,11 @@ async function readEntry(
 
   return {
     userId,
-    jobId,
+    ...work,
     clockIn: start,
     clockOut: end,
     breakMinutes,
-    billable: formData.get("billable") === "on",
+    billable: work.jobId !== null && formData.get("billable") === "on",
     notes: str(formData, "notes"),
   };
 }
@@ -153,7 +168,11 @@ export async function createTimeEntry(formData: FormData) {
     const person = str(formData, "userId") ?? "";
     redirect(`/time/new?${new URLSearchParams({ error: input, date, person })}`);
   }
-  await prisma.timeEntry.create({ data: input });
+  const person = await prisma.user.findUniqueOrThrow({
+    where: { id: input.userId },
+    select: { laborCostPerHour: true },
+  });
+  await prisma.timeEntry.create({ data: { ...input, laborRate: person.laborCostPerHour } });
   refreshTime(input.jobId);
   redirect(dayHref(input));
 }
