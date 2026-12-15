@@ -32,7 +32,12 @@ export async function generateMetadata(): Promise<Metadata> {
     // Installed on iPhone/iPad (Share → Add to Home Screen) it opens
     // full-screen like an app.
     appleWebApp: { capable: true, title: name, statusBarStyle: "default" },
-    icons: { apple: "/icons/apple-touch-icon.png" },
+    // Setting `icons` turns off Next's automatic link to app/icon.png, so the
+    // browser tab icon (the logo's shield) has to be listed here too.
+    icons: {
+      icon: { url: "/icon.png", type: "image/png", sizes: "512x512" },
+      apple: "/icons/apple-touch-icon.png",
+    },
   };
 }
 
