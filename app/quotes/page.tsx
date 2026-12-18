@@ -35,25 +35,27 @@ export default async function QuotesPage({ searchParams }: { searchParams: Searc
   const date = param(searchParams, "date");
   const person = param(searchParams, "person");
   const q = param(searchParams, "q");
-  const sort = sortFrom(searchParams, ["customer", "created", "status", "total"], { key: "status", dir: "asc" });
+  const sort = sortFrom(searchParams, ["customer", "number", "created", "status", "total"], { key: "status", dir: "asc" });
 
   const filtered = quotes.filter(
     (quote) =>
       (!status || quote.status === status) &&
       (!person || quote.createdBy === person) &&
       inDateFilter(quote.createdAt, date) &&
-      matchesSearch(q, [quote.title, quote.customer.name, quote.property?.label, quote.property?.address]),
+      matchesSearch(q, [`#${quote.number}`, quote.title, quote.customer.name, quote.property?.label, quote.property?.address]),
   );
   const sorted = sortRows(
     filtered,
     (quote) =>
       sort.key === "customer"
         ? quote.customer.name
-        : sort.key === "created"
-          ? quote.createdAt
-          : sort.key === "total"
-            ? quote.total?.toNumber() ?? 0
-            : STATUS_ORDER.indexOf(quote.status),
+        : sort.key === "number"
+          ? quote.number
+          : sort.key === "created"
+            ? quote.createdAt
+            : sort.key === "total"
+              ? quote.total?.toNumber() ?? 0
+              : STATUS_ORDER.indexOf(quote.status),
     sort.dir,
   );
   const shown = sorted.slice(0, rowsToShow(searchParams));
@@ -131,6 +133,9 @@ export default async function QuotesPage({ searchParams }: { searchParams: Searc
                 <SortHeader path={PATH} params={searchParams} sort={sort} column="customer">
                   Customer
                 </SortHeader>
+                <SortHeader path={PATH} params={searchParams} sort={sort} column="number">
+                  Number
+                </SortHeader>
                 <th>Title</th>
                 <th>Property</th>
                 <SortHeader path={PATH} params={searchParams} sort={sort} column="created">
@@ -152,6 +157,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Searc
                       {quote.customer.name}
                     </Link>
                   </td>
+                  <td className="nowrap">#{quote.number}</td>
                   <td className="cell-text">{quote.title ?? "—"}</td>
                   <td className="cell-text">{quote.property?.label ?? quote.property?.address ?? "—"}</td>
                   <td className="nowrap">{formatDate(quote.createdAt)}</td>

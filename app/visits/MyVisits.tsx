@@ -81,7 +81,7 @@ function useOutbox(userId: string | undefined) {
 }
 
 type OpenTimer = {
-  jobId: string;
+  jobId: string | null; // null: clocked in under a category
   jobTitle: string;
   since: string;
   timeEntryId?: string; // clocked in online

@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { disconnect, fetchCompanyName, getConnection } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
 import { DELETE_INVENTORY_PHRASE, setSetting } from "@/lib/settings";
+import { NUMBERED, nextNumber, setNextNumber } from "@/lib/record-numbers";
 import { runBackup } from "@/lib/backup";
 
 async function requireAdmin() {
@@ -91,7 +92,7 @@ export async function saveInventorySettings(formData: FormData) {
 // ---- Danger zone -------------------------------------------------------------------
 
 // Deletes every inventory item, behind a typed phrase and the admin's own
-// password. Quote and job line items keep their description and price; only
+// password. Quote, job and invoice line items keep their description and price; only
 // their link to the catalog item is cleared.
 export async function deleteAllInventory(formData: FormData) {
   const session = await requireAdmin();
@@ -112,6 +113,10 @@ export async function deleteAllInventory(formData: FormData) {
       data: { inventoryItemId: null },
     });
     await tx.jobLineItem.updateMany({
+      where: { inventoryItemId: { not: null } },
+      data: { inventoryItemId: null },
+    });
+    await tx.invoiceLineItem.updateMany({
       where: { inventoryItemId: { not: null } },
       data: { inventoryItemId: null },
     });
@@ -136,7 +141,75 @@ export async function saveCompanySettings(formData: FormData) {
   redirect("/settings/company?saved=1");
 }
 
+// ---- Billing & Taxes --------------------------------------------------------
+
+export async function saveTaxRates(formData: FormData) {
+  const session = await requireAdmin();
+  const names = formData.getAll("rateName").map((v) => String(v).trim());
+  const values = formData.getAll("rateValue").map(String);
+  const defaultRow = String(formData.get("defaultId") ?? "");
+  let defaultId: string | null = null;
+  const rates = formData.getAll("rateId").map(String).flatMap((row, i) => {
+    if (!names[i]) {
+      // A new row with only a rate is a slip; an old one without a name is being removed.
+      return row.startsWith("new-") && values[i] ? [{ id: row, name: "", rate: NaN }] : [];
+    }
+    const id = row.startsWith("new-") ? crypto.randomUUID() : row;
+    if (row === defaultRow) defaultId = id;
+    return [{ id, name: names[i], rate: values[i] === "" ? NaN : Number(values[i]) }];
+  });
+  try {
+    await setSetting("billing.taxRates", { rates, defaultId }, session.userId);
+  } catch {
+    redirect("/settings/billing?error=tax");
+  }
+  redirect("/settings/billing?saved=tax");
+}
+
+export async function saveInvoiceSettings(formData: FormData) {
+  const session = await requireAdmin();
+  try {
+    await setSetting(
+      "billing.invoices",
+      { termsDays: formData.get("termsDays"), message: formData.get("message") },
+      session.userId,
+    );
+  } catch {
+    redirect("/settings/billing?error=invoices");
+  }
+  redirect("/settings/billing?saved=invoices");
+}
+
+const lines = (formData: FormData, key: string) => String(formData.get(key) ?? "").split(/\r?\n/);
+
+export async function savePaymentMethods(formData: FormData) {
+  const session = await requireAdmin();
+  try {
+    await setSetting("billing.paymentMethods", lines(formData, "methods"), session.userId);
+  } catch {
+    redirect("/settings/billing?error=methods");
+  }
+  redirect("/settings/billing?saved=methods");
+}
+
+export async function saveNextNumbers(formData: FormData) {
+  await requireAdmin();
+  let ok = true;
+  for (const kind of NUMBERED) {
+    const next = Number(formData.get(kind));
+    if (next !== (await nextNumber(kind)) && !(await setNextNumber(kind, next))) ok = false;
+  }
+  redirect(`/settings/billing?${ok ? "saved" : "error"}=numbers`);
+}
+
 // ---- Timesheets -------------------------------------------------------------
+
+export async function saveTimeCategories(formData: FormData) {
+  const session = await requireAdmin();
+  await setSetting("timesheets.categories", lines(formData, "categories"), session.userId);
+  revalidatePath("/time", "layout");
+  redirect("/settings/timesheets?saved=1");
+}
 
 export async function saveTimesheetSettings(formData: FormData) {
   const session = await requireAdmin();

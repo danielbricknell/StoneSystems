@@ -6,7 +6,12 @@ import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
-import { str } from "@/lib/form-data";
+import { numberOrNull, str } from "@/lib/form-data";
+
+function laborCostFrom(formData: FormData) {
+  const cost = numberOrNull(formData, "laborCostPerHour");
+  return cost === null ? null : Math.max(cost, 0);
+}
 
 function isDuplicateEmail(err: unknown) {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
@@ -30,7 +35,7 @@ export async function createUser(formData: FormData) {
   let duplicate = false;
   try {
     await prisma.user.create({
-      data: { fullName, email, passwordHash, phone: str(formData, "phone"), roleId, depotId },
+      data: { fullName, email, passwordHash, phone: str(formData, "phone"), roleId, depotId, laborCostPerHour: laborCostFrom(formData) },
     });
   } catch (err) {
     if (!isDuplicateEmail(err)) throw err;
@@ -69,6 +74,7 @@ export async function updateUser(userId: string, formData: FormData) {
         phone: str(formData, "phone"),
         roleId,
         depotId,
+        laborCostPerHour: laborCostFrom(formData),
         ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}),
       },
     });

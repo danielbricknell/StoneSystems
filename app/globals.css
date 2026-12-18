@@ -2383,7 +2383,7 @@ td.row-actions form {
 
 .line-item-edit {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   align-items: end;
   gap: 0.75rem;
 }
@@ -2984,4 +2984,71 @@ div.workflow-card:hover {
     padding-left: 0.7rem;
     padding-right: 0.7rem;
   }
+}
+
+/* ---- Billing, expenses and job costing ------------------------------------ */
+
+.record-number {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: #5b6884;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.print-header {
+  display: none;
+}
+
+@media print {
+  .print-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 2rem;
+    margin-bottom: 1.5rem;
+    font-size: 0.85rem;
+  }
+
+  .print-header > div {
+    display: flex;
+    flex-direction: column;
+    text-align: right;
+  }
+}
+
+.costing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2.5rem;
+}
+
+a.btn.add-panel {
+  display: inline-block;
+}
+
+.receipt-link {
+  align-self: flex-start;
+  padding: 4px;
+  border-radius: 8px;
+}
+
+.receipt-link:hover {
+  background: #e3edf8;
+}
+
+.receipt-link img {
+  display: block;
+}
+
+.line-item-edit .line-item-description {
+  grid-column: 1 / -1;
+}
+
+.tax-rates td.field {
+  display: table-cell;
+}
+
+.tax-rates td.field input {
+  width: 100%;
 }

@@ -148,7 +148,7 @@ export type OutboxItem = (FieldChange | PhotoChange) & { error?: string };
 type NewChange =
   | { type: "note"; jobId: string; body: string }
   | { type: "clock-in"; jobId: string }
-  | { type: "clock-out"; jobId: string; timeEntryId?: string; clockInChangeId?: string }
+  | { type: "clock-out"; jobId: string | null; timeEntryId?: string; clockInChangeId?: string }
   | { type: "visit-status"; jobId: string; appointmentId: string; status: "done" | "scheduled" };
 
 // Photos are shrunk on the phone before saving: quicker to send on a weak
@@ -200,7 +200,7 @@ export async function discardChange(id: string) {
   await saveOutbox((await loadOutbox()).filter((item) => item.id !== id));
 }
 
-async function shrinkPhoto(file: File): Promise<Blob> {
+export async function shrinkPhoto(file: File): Promise<Blob> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, MAX_PHOTO_EDGE / Math.max(bitmap.width, bitmap.height));

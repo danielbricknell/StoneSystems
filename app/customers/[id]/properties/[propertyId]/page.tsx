@@ -9,11 +9,11 @@ export default async function EditPropertyPage({ params }: { params: { id: strin
   const property = await prisma.property
     .findFirst({
       where: { id: params.propertyId, customerId: params.id },
-      include: { customer: true, _count: { select: { jobs: true, quotes: true } } },
+      include: { customer: true, _count: { select: { jobs: true, quotes: true, serviceRequests: true } } },
     })
     .catch(() => null);
   if (!property) notFound();
-  const used = property._count.jobs + property._count.quotes > 0;
+  const used = property._count.jobs + property._count.quotes + property._count.serviceRequests > 0;
   const back = `/customers/${property.customerId}`;
 
   return (
@@ -44,7 +44,7 @@ export default async function EditPropertyPage({ params }: { params: { id: strin
         </div>
       </form>
       {used ? (
-        <p className="meta">This property can&apos;t be deleted because it has jobs or quotes.</p>
+        <p className="meta">This property can&apos;t be deleted because it has jobs, quotes or requests.</p>
       ) : (
         <ConfirmButton
           action={deleteProperty.bind(null, property.customerId, property.id)}

@@ -1,5 +1,5 @@
 type Option = { id: string; name: string };
-type UserValues = { fullName: string; email: string; phone: string | null; roleId: string; depotId: string };
+type UserValues = { fullName: string; email: string; phone: string | null; roleId: string; depotId: string; laborCostPerHour: number | null };
 
 export function UserFields({ user, roles, depots }: { user?: UserValues; roles: Option[]; depots: Option[] }) {
   return (
@@ -47,6 +47,21 @@ export function UserFields({ user, roles, depots }: { user?: UserValues; roles: 
           ))}
         </select>
         <span className="meta">The Schedule groups the team by this.</span>
+      </div>
+      <div className="field">
+        <label htmlFor="laborCostPerHour">Labor cost per hour</label>
+        <input
+          id="laborCostPerHour"
+          name="laborCostPerHour"
+          type="number"
+          min="0"
+          step="0.01"
+          defaultValue={user?.laborCostPerHour ?? ""}
+        />
+        <span className="meta">
+          What an hour of their time costs the business: pay, tool allowance and so on. Shown only as labor cost on
+          jobs, to people who can see the figures. A change counts for time logged from then on.
+        </span>
       </div>
     </>
   );

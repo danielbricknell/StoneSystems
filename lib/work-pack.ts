@@ -3,6 +3,7 @@
 // no signal (see .claude/offline-field-work-plan.md). Server-only.
 
 import { prisma } from "./prisma";
+import { workTitle } from "./time-work";
 import { getSetting, type OfflineSettings } from "./settings";
 import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
 
@@ -37,8 +38,9 @@ export type WorkPack = {
   window: { from: string; to: string }; // Eastern calendar dates, inclusive
   refreshMinutes: number;
   keepOffline?: boolean; // set by the endpoint
-  // My time entry that's clocked in right now (on any job), if any.
-  openEntry: { id: string; jobId: string; jobTitle: string; clockIn: string } | null;
+  // My time entry that's clocked in right now, if any. jobId is null for time
+  // under a category; jobTitle is then the category.
+  openEntry: { id: string; jobId: string | null; jobTitle: string; clockIn: string } | null;
   visits: WorkPackVisit[];
 };
 
@@ -87,7 +89,7 @@ export async function buildWorkPack(
     window: { from, to },
     refreshMinutes: config.refreshMinutes,
     openEntry: open
-      ? { id: open.id, jobId: open.jobId, jobTitle: open.job.title, clockIn: open.clockIn.toISOString() }
+      ? { id: open.id, jobId: open.jobId, jobTitle: workTitle(open), clockIn: open.clockIn.toISOString() }
       : null,
     visits: appointments.map((a) => {
       const { job } = a;

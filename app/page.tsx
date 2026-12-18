@@ -13,6 +13,8 @@ import {
   startOfBusinessDay,
 } from "@/lib/time";
 import { money } from "@/lib/money";
+import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
+import { totalsFor } from "@/lib/totals";
 import { jobListStatus, visitIsOpen } from "@/lib/work-status";
 
 // Home, laid out like Jobber's: a greeting, the Workflow cards (requests,
@@ -98,14 +100,21 @@ export default async function HomePage() {
           scheduledStart: true,
           scheduledEnd: true,
           appointments: { select: { startTime: true, endTime: true, status: true } },
-          lineItems: { select: { lineTotal: true } },
+          discountType: true,
+          discountValue: true,
+          taxName: true,
+          taxRate: true,
+          lineItems: { select: { lineTotal: true, taxable: true } },
         },
       }),
-      prisma.invoice.groupBy({ by: ["status"], _count: true, _sum: { total: true } }),
+      prisma.invoice.findMany({
+        where: { status: { in: ["draft", "sent", "overdue"] } },
+        select: { status: true, total: true, dueDate: true, payments: { select: { amount: true } } },
+      }),
     ]);
     const jobRows = jobs.map((job) => ({
       status: jobListStatus(job, now),
-      total: job.lineItems.reduce((sum, item) => sum + item.lineTotal.toNumber(), 0),
+      total: totalsFor(job.lineItems, job).total,
     }));
     const jobLine = (label: string, filter: string): WorkflowLine => {
       const matching = jobRows.filter((job) => filter === "active" || job.status === filter);
@@ -116,18 +125,23 @@ export default async function HomePage() {
         amount: canSeeMoney ? money(matching.reduce((sum, job) => sum + job.total, 0)) : undefined,
       };
     };
-    const line = (
-      rows: { status: string; _count: number; _sum: { total: { toNumber(): number } | null } }[],
-      path: string,
-      label: string,
-      status: string,
-    ): WorkflowLine => {
-      const row = rows.find((r) => r.status === status);
+    const quoteLine = (label: string, status: string): WorkflowLine => {
+      const row = quotes.find((r) => r.status === status);
       return {
         label,
         count: row?._count ?? 0,
-        href: `${path}?status=${status}`,
+        href: `/quotes?status=${status}`,
         amount: canSeeMoney ? money(row?._sum.total) : undefined,
+      };
+    };
+    // What's still owed on them, not what they came to.
+    const invoiceLine = (label: string, status: string): WorkflowLine => {
+      const matching = invoices.filter((invoice) => invoiceDisplayStatus(invoice, today) === status);
+      return {
+        label,
+        count: matching.length,
+        href: `/invoices?status=${status}`,
+        amount: money(matching.reduce((sum, invoice) => sum + invoiceBalance(invoice), 0)),
       };
     };
     const requestLine = (label: string, status: string): WorkflowLine => ({
@@ -141,9 +155,9 @@ export default async function HomePage() {
       {
         title: "Quotes",
         lines: [
-          line(quotes, "/quotes", "Approved", "accepted"),
-          line(quotes, "/quotes", "Draft", "draft"),
-          line(quotes, "/quotes", "Awaiting response", "sent"),
+          quoteLine("Approved", "accepted"),
+          quoteLine("Draft", "draft"),
+          quoteLine("Awaiting response", "sent"),
         ],
       },
       {
@@ -160,9 +174,9 @@ export default async function HomePage() {
       cards.push({
         title: "Invoices",
         lines: [
-          line(invoices, "/invoices", "Awaiting payment", "sent"),
-          line(invoices, "/invoices", "Draft", "draft"),
-          line(invoices, "/invoices", "Past due", "overdue"),
+          invoiceLine("Awaiting payment", "sent"),
+          invoiceLine("Draft", "draft"),
+          invoiceLine("Past due", "overdue"),
         ],
       });
     }

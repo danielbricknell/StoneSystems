@@ -96,10 +96,10 @@ export async function deleteProperty(customerId: string, propertyId: string) {
   await prisma.$transaction(async (tx) => {
     const property = await tx.property.findFirstOrThrow({
       where: { id: propertyId, customerId },
-      include: { _count: { select: { jobs: true, quotes: true } } },
+      include: { _count: { select: { jobs: true, quotes: true, serviceRequests: true } } },
     });
-    if (property._count.jobs + property._count.quotes > 0) {
-      throw new Error("This property has jobs or quotes, so it can't be deleted.");
+    if (property._count.jobs + property._count.quotes + property._count.serviceRequests > 0) {
+      throw new Error("This property has jobs, quotes or requests, so it can't be deleted.");
     }
     await tx.contactProperty.deleteMany({ where: { propertyId } });
     await tx.property.delete({ where: { id: propertyId } });

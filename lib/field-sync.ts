@@ -8,6 +8,7 @@
 
 import { prisma } from "./prisma";
 import { formatDateTime } from "./time";
+import { workTitle } from "./time-work";
 
 export type FieldChange =
   | { id: string; userId: string; type: "note"; jobId: string; body: string; at: string }
@@ -26,7 +27,7 @@ export type FieldChange =
       id: string;
       userId: string;
       type: "clock-out";
-      jobId: string;
+      jobId?: string | null; // none for time under a category
       at: string;
       // Which entry to close: one that was already on the server, or one
       // clocked in offline (its clock-in change id).
@@ -51,7 +52,9 @@ function parseChange(raw: unknown): FieldChange | null {
   if (!raw || typeof raw !== "object") return null;
   const c = raw as Record<string, unknown>;
   const ok = (v: unknown) => typeof v === "string" && UUID.test(v);
-  if (!ok(c.id) || !ok(c.userId) || !ok(c.jobId) || typeof c.at !== "string") return null;
+  if (!ok(c.id) || !ok(c.userId) || typeof c.at !== "string") return null;
+  // Everything is about a job, except clocking out of a category.
+  if (!ok(c.jobId) && !(c.type === "clock-out" && c.jobId == null)) return null;
   if (Number.isNaN(Date.parse(c.at))) return null;
   if (c.type === "note") {
     return typeof c.body === "string" && c.body.trim() ? (c as FieldChange) : null;
@@ -87,8 +90,10 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
   if (change.userId !== userId) {
     return { id, status: "rejected", message: "This change was made by someone else." };
   }
-  const job = await prisma.job.findUnique({ where: { id: change.jobId }, select: { id: true } });
-  if (!job) return { id, status: "rejected", message: "The job no longer exists." };
+  if (change.jobId) {
+    const job = await prisma.job.findUnique({ where: { id: change.jobId }, select: { id: true } });
+    if (!job) return { id, status: "rejected", message: "The job no longer exists." };
+  }
 
   if (change.type === "note") {
     if (await prisma.jobNote.findUnique({ where: { clientChangeId: id } })) return { id, status: "duplicate" };
@@ -124,16 +129,18 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
       where: { userId, clockOut: null },
       include: { job: { select: { title: true } } },
     });
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { laborCostPerHour: true } });
     await prisma.timeEntry.create({
       data: {
         userId,
+        laborRate: user.laborCostPerHour,
         jobId: change.jobId,
         clockIn: time,
         clockInChangeId: id,
         reviewReason: joinReasons(
           problem,
           open
-            ? `Clocked in offline while still clocked in on "${open.job.title}" since ${formatDateTime(open.clockIn)}.`
+            ? `Clocked in offline while still clocked in on "${workTitle(open)}" since ${formatDateTime(open.clockIn)}.`
             : null,
         ),
       },

@@ -9,7 +9,8 @@ import { requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
 import { dateOrNull, str } from "@/lib/form-data";
 import { syncJobSchedule } from "@/lib/job-schedule";
-import { lineItemData } from "@/lib/line-items";
+import { lineItemCost, lineItemData, newLineItemData } from "@/lib/line-items";
+import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
 
 function refreshJob(jobId: string) {
   revalidatePath(`/jobs/${jobId}`);
@@ -49,6 +50,7 @@ export async function createJob(formData: FormData) {
     throw new Error("Start and end times are required to assign the team");
   }
 
+  const tax = await defaultTax();
   const job = await prisma.$transaction(async (tx) => {
     const created = await tx.job.create({
       data: {
@@ -60,6 +62,7 @@ export async function createJob(formData: FormData) {
         description: str(formData, "description"),
         scheduledStart: start,
         scheduledEnd: end,
+        ...tax,
       },
     });
     if (userIds.length > 0) {
@@ -114,6 +117,7 @@ export async function createSimilarJob(jobId: string) {
       title: job.title,
       description: job.description,
       priority: job.priority,
+      ...pricingOf(job),
       lineItems: {
         create: job.lineItems.map((item) => ({
           inventoryItemId: item.inventoryItemId,
@@ -121,6 +125,8 @@ export async function createSimilarJob(jobId: string) {
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           lineTotal: item.lineTotal,
+          taxable: item.taxable,
+          unitCost: item.unitCost,
         })),
       },
     },
@@ -129,17 +135,20 @@ export async function createSimilarJob(jobId: string) {
   redirect(`/jobs/${copy.id}`);
 }
 
-// Only for a job made by mistake. Once there's time, files or an invoice on
+// Only for a job made by mistake. Once there's time, files, costs or an invoice on
 // it, it can be closed but not deleted.
 export async function deleteJob(jobId: string) {
   await requirePermission("edit_jobs");
   await prisma.$transaction(async (tx) => {
     const job = await tx.job.findUniqueOrThrow({
       where: { id: jobId },
-      include: { _count: { select: { timeEntries: true, invoices: true, attachments: true, notes: true, subJobs: true } } },
+      include: { _count: {
+          select: { timeEntries: true, invoices: true, expenses: true, attachments: true, notes: true, subJobs: true },
+        },
+      },
     });
     if (Object.values(job._count).some((n) => n > 0)) {
-      throw new Error("This job has time, files, notes or an invoice on it, so it can't be deleted. Close it instead.");
+      throw new Error("This job has time, expenses, files, notes or an invoice on it, so it can't be deleted. Close it instead.");
     }
     // What it came from goes back to how it was before converting.
     await tx.quote.updateMany({ where: { jobId }, data: { jobId: null, status: "accepted" } });
@@ -160,15 +169,22 @@ export async function deleteJob(jobId: string) {
 
 export async function addJobLineItem(jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
-  await prisma.jobLineItem.create({
-    data: { jobId, inventoryItemId: str(formData, "inventoryItemId"), ...lineItemData(formData) },
-  });
+  await prisma.jobLineItem.create({ data: { jobId, ...(await newLineItemData(formData)) } });
   refreshJob(jobId);
 }
 
 export async function updateJobLineItem(jobId: string, itemId: string, formData: FormData) {
   await requirePermission("edit_jobs");
-  await prisma.jobLineItem.update({ where: { id: itemId, jobId }, data: lineItemData(formData) });
+  await prisma.jobLineItem.update({
+    where: { id: itemId, jobId },
+    data: { ...lineItemData(formData), ...lineItemCost(formData) },
+  });
+  refreshJob(jobId);
+}
+
+export async function updateJobPricing(jobId: string, formData: FormData) {
+  await requirePermission("view_financials");
+  await prisma.job.update({ where: { id: jobId }, data: await readPricing(formData) });
   refreshJob(jobId);
 }
 

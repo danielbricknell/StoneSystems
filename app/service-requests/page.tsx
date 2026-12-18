@@ -35,7 +35,7 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
     (r) =>
       (!status || r.status === status) &&
       inDateFilter(r.receivedAt, date) &&
-      matchesSearch(q, [nameOf(r), r.customerEmail, r.customerPhone, r.propertyAddress, r.description]),
+      matchesSearch(q, [nameOf(r), r.customerEmail, r.customerPhone, r.propertyAddress, r.title, r.description]),
   );
   const sorted = sortRows(
     filtered,
@@ -51,6 +51,9 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
     <main>
       <div className="page-header">
         <h1>Requests</h1>
+        <Link href="/service-requests/new" className="btn">
+          New Request
+        </Link>
       </div>
 
       <ListOverview
@@ -120,7 +123,10 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
                     </Link>
                   </td>
                   <td className="cell-text">
-                    <span className="clamp-2">{request.description ?? "—"}</span>
+                    {request.title && <div>{request.title}</div>}
+                    <span className={`clamp-2${request.title ? " row-sub" : ""}`}>
+                      {request.description ?? (request.title ? "" : "—")}
+                    </span>
                   </td>
                   <td className="cell-text">{request.propertyAddress ?? "—"}</td>
                   <td>

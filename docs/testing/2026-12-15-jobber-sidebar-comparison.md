@@ -18,7 +18,7 @@ follows the meeting notes' description of it.
 | Requests | Overview, filters, search | Same |
 | Quotes | Overview, filters; edit; change line items; Create Similar; status menu; print; delete | Same |
 | Jobs | Late / Requires invoicing / Action required / Unscheduled; edit; visits that can be completed or changed; Create Similar; close/reopen; print; delete | Same |
-| Invoices | Overview, filters, search | Same. Rows still open the job: there's no invoice page yet |
+| Invoices | Overview, filters, search | Same |
 | Timesheets | Day and week for the whole team; add, edit and delete time; clock in for others | Same |
 | Manage Team | Edit a person, deactivate | Same |
 | Depots | (Not in Jobber) | Can be edited |
@@ -33,14 +33,31 @@ Rules worth knowing:
 New setting (Settings > Schedule): first day of the week, Day view hours, and the start time and length of a
 visit booked by dragging.
 
+## Done in the follow-up change (adds to the database)
+
+| Area | Now |
+| --- | --- |
+| Numbers | Quotes, jobs and invoices are numbered and can be searched by number. Existing ones were numbered in the order they were created |
+| Tax and discounts | On quotes, jobs and invoices. Discount comes off before tax; lines can be marked not taxable |
+| Invoices | Own page: lines, issue and due date, terms, message, balance, payments, print, void. Can be made without converting a job first |
+| Payments | Page listing every payment; part payments; an invoice turns paid when its balance reaches zero |
+| Expenses | Page with receipt photos, linked to a job if wanted. Field Techs see only their own |
+| Requests | Office can enter one; convert to a quote or a job |
+| Timesheets | Time without a job, under a category (driving, supplies, break) |
+| Job costing | Line item cost, labor and expenses against the job's price. Office only |
+
+Rules worth knowing:
+
+- No tax rates are set up, so totals don't change until someone adds one in Settings > Billing.
+- Old invoices have no due date, so none turn past due by themselves. Old paid invoices stay paid; no payments were made up for them.
+- One active invoice per job: void it to invoice again. Paid and void invoices are locked; only drafts can be deleted.
+- Time under a category counts as worked hours but is never billable.
+- Labor cost is copied to each time entry when it's logged, so a later pay change doesn't alter old jobs.
+
+New settings: tax rates and the default, invoice terms and message, payment methods, next quote/job/invoice
+numbers (Settings > Billing); time categories (Settings > Timesheets); labor cost per hour (each person in Manage Team).
+
 ## Still different from Jobber
-
-Needs a database change (next PR):
-
-- Quote, job and invoice numbers; tax and discounts; invoice page with due date, balance and terms
-- Payments and Expenses pages (with receipt photos)
-- New Request entered by the office; turning a request into a quote
-- Time without a job, and categories (driving, supplies, break); labour cost per person on jobs
 
 Needs a decision or an outside account first:
 
@@ -61,3 +78,11 @@ Tech: no prices in the page, office pages and other people's time blocked, own v
 
 Not tested: what Print or Save PDF produces, and dragging on a touch screen (phones open the job and use
 its visit form instead).
+
+Follow-up change: every new form and button clicked as admin, with bad input too (too large a payment, a tax
+rate without a name, a next number already used). As a Field Tech: no prices or costs in the page, billing pages
+blocked, only own expenses. 21 pages checked at 390 px and 1280 px. A backup with the new tables was restored
+into an empty database and the numbering carried on correctly.
+
+Not tested in the follow-up: printed invoices, a receipt photo from a real phone camera, and two people
+recording a payment at the same moment (the local database allows one connection).
