@@ -205,9 +205,10 @@ Visit `http://localhost:3000/api/health` — it should return
   which writes to local disk (`public/uploads/`) by default — fine for
   local dev, but serverless/container platforms (Vercel included) don't
   have a persistent or shared filesystem, so uploads would vanish or 404
-  unpredictably in production. When `BLOB_READ_WRITE_TOKEN` is set (Vercel
-  sets it automatically once you provision Blob storage from the dashboard
-  — see Deployment below), the same function uploads to Vercel Blob
+  unpredictably in production. When a Blob store is connected
+  (`BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` is set; Vercel sets one
+  automatically once you provision Blob storage from the dashboard — see
+  Deployment below and `lib/blob.ts`), the same function uploads to Vercel Blob
   instead and returns its public URL — no other code needs to change,
   since `JobAttachment.fileUrl` already just stores a URL either way. Note
   that a Blob-hosted URL is public by design (`access: "public"`), unlike
@@ -248,7 +249,8 @@ automatically.
 3. **Provision storage** from the project's **Storage** tab in Vercel:
    - **Neon (Postgres)** — creating it sets `DATABASE_URL` (pooled, used by
      the app) and `DATABASE_URL_UNPOOLED` (direct, used by migrations) for you.
-   - **Blob** — creating it sets `BLOB_READ_WRITE_TOKEN` for you, which is
+   - **Blob** — creating it sets `BLOB_STORE_ID` (newer connections, which
+     sign in automatically) or `BLOB_READ_WRITE_TOKEN` (older ones), which is
      what flips `lib/storage.ts` over from local disk to Blob uploads.
 4. **Set the remaining environment variables** under Project Settings →
    Environment Variables (Production, and Preview if you want preview

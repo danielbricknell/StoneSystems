@@ -4,8 +4,8 @@
 // night (Vercel Cron, see vercel.json) the app copies every table into one
 // gzipped JSON file and keeps it in the project's private Vercel Blob store,
 // outside Neon. Copies older than the retention set in Settings are removed
-// after a new copy has been saved. Without BLOB_READ_WRITE_TOKEN (local
-// preview) files go to .backups/ in the checkout instead.
+// after a new copy has been saved. Without a store connected (local
+// preview, see lib/blob.ts) files go to .backups/ in the checkout instead.
 //
 // Restoring is done with scripts/restore-backup.ts into an empty database
 // (see docs/backups.md). Server-only.
@@ -15,6 +15,7 @@ import path from "path";
 import { gzipSync } from "zlib";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { blobStoreConfigured } from "./blob";
 import { getSetting } from "./settings";
 import { businessDateString, formatInZone } from "./time";
 
@@ -24,7 +25,7 @@ const NAME = /^stonesystems-\d{4}-\d{2}-\d{2}-\d{4}\.json\.gz$/;
 const STATUS_KEY = "status.backup.last";
 export const BACKUP_FORMAT = "stonesystems-backup";
 
-const useBlob = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+const useBlob = blobStoreConfigured;
 
 export type BackupFile = { name: string; size: number; createdAt: string };
 

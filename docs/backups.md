@@ -8,7 +8,7 @@ Neon's free plan can only roll the database back about 7 hours (its "restore win
 - The route reads every table in one consistent snapshot and saves it as one gzipped JSON file, for example `stonesystems-2026-12-11-0200.json.gz` (named in Eastern time). The file goes into the project's **private Vercel Blob store** under `backups/`: the same store that holds job photos, and separate from Neon.
 - Once the new file is saved, copies older than the retention setting are deleted. The newest copy is never deleted, and nothing is deleted if the backup fails.
 - **Settings → Backups** (admins only) shows the last result, lets you change the settings, has **Back Up Now**, and lists the saved files with a Download button.
-- With no `BLOB_READ_WRITE_TOKEN` (a local preview), files go to `.backups/` in the checkout instead. That folder is gitignored.
+- The app uses the Blob store when Vercel gives it `BLOB_STORE_ID` (a store connected to the project, signing in automatically) or `BLOB_READ_WRITE_TOKEN` (an older connection). With neither (a local preview), files go to `.backups/` in the checkout instead. That folder is gitignored.
 
 Settings (stored in `app_settings`, key `backups`):
 
