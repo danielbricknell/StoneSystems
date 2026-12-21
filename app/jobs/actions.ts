@@ -9,7 +9,7 @@ import { hasPermission, requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
 import { dateOrNull, str } from "@/lib/form-data";
 import { syncJobSchedule } from "@/lib/job-schedule";
-import { lineItemCost, lineItemData, newLineItemData } from "@/lib/line-items";
+import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
 import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
 
 function refreshJob(jobId: string) {
@@ -169,7 +169,8 @@ export async function deleteJob(jobId: string) {
 
 export async function addJobLineItem(jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
-  await prisma.jobLineItem.create({ data: { jobId, ...(await newLineItemData(formData)) } });
+  const lines = await newLineItemsData(formData);
+  await prisma.jobLineItem.createMany({ data: lines.map((line) => ({ jobId, ...line })) });
   refreshJob(jobId);
 }
 

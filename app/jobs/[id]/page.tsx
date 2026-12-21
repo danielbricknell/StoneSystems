@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { catalogOptions } from "@/lib/bundles";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
@@ -67,7 +68,7 @@ export default async function JobDetailPage({
     hasPermission(session.userId, "view_financials"),
     hasPermission(session.userId, "edit_jobs"),
   ]);
-  const [job, technicians, openEntry, inventoryItems, lowStockThreshold, taxRates] = await Promise.all([
+  const [job, technicians, openEntry, inventoryOptions, lowStockThreshold, taxRates] = await Promise.all([
     prisma.job.findUnique({
       where: { id: params.id },
       include: {
@@ -96,7 +97,7 @@ export default async function JobDetailPage({
       where: { userId: session.userId, clockOut: null },
       include: { job: true },
     }),
-    prisma.inventoryItem.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    catalogOptions({ withCost: canViewFinancials }),
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
   ]);
@@ -110,13 +111,7 @@ export default async function JobDetailPage({
   const addNoteForJob = addJobNote.bind(null, job.id);
   const addAttachmentForJob = addJobAttachment.bind(null, job.id);
   const totals = totalsFor(job.lineItems, job);
-  const inventoryOptions = inventoryItems.map((item) => ({
-    id: item.id,
-    name: item.name,
-    unitPrice: item.unitPrice ? item.unitPrice.toNumber() : null,
-    unitCost: canViewFinancials ? (item.unitCost?.toNumber() ?? null) : undefined,
-    quantityOnHand: item.quantityOnHand ? item.quantityOnHand.toNumber() : null,
-  }));
+
 
   // Job costing, as in Jobber: what's charged, less materials, labor and expenses.
   const price = totals.subtotal - totals.discount;

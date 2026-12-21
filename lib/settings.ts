@@ -17,6 +17,7 @@ export const QBO_ITEM_TYPES = [
   { value: "Inventory", label: "Inventory (tracked stock)" },
   { value: "NonInventory", label: "Non-inventory (products not tracked)" },
   { value: "Service", label: "Service (labour, call-outs)" },
+  { value: "Group", label: "Bundle (several items sold together)" },
 ] as const;
 
 export type QboItemType = (typeof QBO_ITEM_TYPES)[number]["value"];
@@ -304,7 +305,7 @@ const DEFINITIONS = {
   } as Definition<number>,
   // Which QuickBooks item types the item sync imports.
   "qbo.items.importTypes": {
-    default: ["Inventory", "NonInventory", "Service"] as QboItemType[],
+    default: ["Inventory", "NonInventory", "Service", "Group"] as QboItemType[],
     parse: (raw: unknown) => {
       if (!Array.isArray(raw)) return null;
       const types = raw.filter(

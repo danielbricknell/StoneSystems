@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { numberOrNull, str } from "@/lib/form-data";
 import { invoiceBalance } from "@/lib/invoices";
-import { lineItemData } from "@/lib/line-items";
+import { lineItemData, newLineItemsData } from "@/lib/line-items";
 import { pricingOf, readPricing } from "@/lib/pricing";
 import { BILLING_LIMITS, getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString } from "@/lib/time";
@@ -217,8 +217,9 @@ async function changeInvoice(invoiceId: string, change: (tx: Tx) => Promise<unkn
 }
 
 export async function addInvoiceLineItem(invoiceId: string, formData: FormData) {
-  const data = { invoiceId, inventoryItemId: str(formData, "inventoryItemId"), ...lineItemData(formData) };
-  await changeInvoice(invoiceId, (tx) => tx.invoiceLineItem.create({ data }));
+  // Invoices don't keep a unit cost.
+  const lines = (await newLineItemsData(formData)).map(({ unitCost: _cost, ...line }) => ({ invoiceId, ...line }));
+  await changeInvoice(invoiceId, (tx) => tx.invoiceLineItem.createMany({ data: lines }));
 }
 
 export async function updateInvoiceLineItem(invoiceId: string, itemId: string, formData: FormData) {

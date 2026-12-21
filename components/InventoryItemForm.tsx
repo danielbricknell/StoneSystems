@@ -38,7 +38,8 @@ export function InventoryItemForm({
             </>
           ) : (
             <select id="itemType" name="itemType" defaultValue={item?.qboItemType ?? "Inventory"}>
-              {QBO_ITEM_TYPES.map((type) => (
+              {/* Bundles can only be made in QuickBooks (its API can't create them). */}
+              {QBO_ITEM_TYPES.filter((type) => type.value !== "Group").map((type) => (
                 <option key={type.value} value={type.value}>
                   {type.label}
                 </option>

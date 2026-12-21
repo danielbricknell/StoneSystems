@@ -29,6 +29,8 @@ type QboItem = {
   UnitPrice?: number;
   PurchaseCost?: number;
   QtyOnHand?: number;
+  // Bundles ("Group" items): the items in one bundle and how many of each.
+  ItemGroupDetail?: { ItemGroupLine?: { ItemRef?: { value?: string }; Qty?: number }[] };
 };
 
 type QueryResponse = { QueryResponse?: { Item?: QboItem[] } };
@@ -72,12 +74,44 @@ function localFields(item: QboItem, now: Date) {
 // they changed (webhook). New items of an imported type are added; an item
 // QuickBooks reports deleted is hidden, never deleted. Returns how many
 // items were saved.
+// Copies each bundle's list of items from QuickBooks. Runs after the items
+// themselves are saved, so the items a bundle points to exist locally. An
+// item whose type isn't imported is left out of the bundle (and logged).
+async function saveBundleComponents(realmId: string, groups: QboItem[]) {
+  for (const group of groups) {
+    const bundle = await prisma.inventoryItem.findUnique({
+      where: { qboRealmId_qboItemId: { qboRealmId: realmId, qboItemId: group.Id } },
+      select: { id: true },
+    });
+    if (!bundle) continue;
+    const lines = (group.ItemGroupDetail?.ItemGroupLine ?? []).filter((line) => line.ItemRef?.value);
+    const parts = await prisma.inventoryItem.findMany({
+      where: { qboRealmId: realmId, qboItemId: { in: lines.map((line) => line.ItemRef!.value!) } },
+      select: { id: true, qboItemId: true },
+    });
+    const localId = new Map(parts.map((part) => [part.qboItemId, part.id]));
+    const rows = lines.flatMap((line, position) => {
+      const componentId = localId.get(line.ItemRef!.value!);
+      if (!componentId) {
+        console.error(`Bundle ${group.Name}: item ${line.ItemRef!.value} isn't imported, so it's left out.`);
+        return [];
+      }
+      return [{ bundleId: bundle.id, componentId, quantity: line.Qty ?? 1, position }];
+    });
+    await prisma.$transaction([
+      prisma.bundleComponent.deleteMany({ where: { bundleId: bundle.id } }),
+      prisma.bundleComponent.createMany({ data: rows }),
+    ]);
+  }
+}
+
 export async function refreshItemsFromQuickBooks(qboItemIds: string[]): Promise<number> {
   const connection = await getConnection();
   if (!connection) return 0;
   const realmId = connection.realmId;
   const types = await getSetting("qbo.items.importTypes");
   let saved = 0;
+  const groups: QboItem[] = [];
 
   for (const qboItemId of Array.from(new Set(qboItemIds))) {
     const key = { qboRealmId_qboItemId: { qboRealmId: realmId, qboItemId } };
@@ -102,6 +136,7 @@ export async function refreshItemsFromQuickBooks(qboItemIds: string[]): Promise<
       continue;
     }
     const fields = localFields(item, now);
+    if (item.Type === "Group" && (types as readonly string[]).includes(item.Type)) groups.push(item);
     if (existing) {
       // A type no longer imported is hidden, like in a full sync.
       await prisma.inventoryItem.update({
@@ -116,6 +151,7 @@ export async function refreshItemsFromQuickBooks(qboItemIds: string[]): Promise<
       saved++;
     }
   }
+  await saveBundleComponents(realmId, groups);
   return saved;
 }
 
@@ -190,6 +226,11 @@ export async function syncItemsFromQuickBooks(userId: string | null): Promise<It
       });
       summary.deactivated = gone.length;
     }
+
+    await saveBundleComponents(
+      realmId,
+      remote.filter((item) => item.Type === "Group"),
+    );
 
     summary.ok = summary.skipped === 0;
     if (summary.skipped > 0) {

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { catalogOptions } from "@/lib/bundles";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
 import { totalsFooter, totalsFor } from "@/lib/totals";
@@ -37,7 +38,7 @@ const MARK_AS: { status: QuoteStatus; label: string }[] = [
 export default async function QuoteDetailPage({ params }: { params: { id: string } }) {
   await requirePermissionOrRedirect("view_financials", "/quotes");
 
-  const [quote, inventoryItems, lowStockThreshold, taxRates] = await Promise.all([
+  const [quote, inventoryOptions, lowStockThreshold, taxRates] = await Promise.all([
     prisma.quote
       .findUnique({
         where: { id: params.id },
@@ -51,19 +52,12 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
         },
       })
       .catch(() => null),
-    prisma.inventoryItem.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    catalogOptions({ withCost: true }),
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
   ]);
   if (!quote) notFound();
 
-  const inventoryOptions = inventoryItems.map((item) => ({
-    id: item.id,
-    name: item.name,
-    unitPrice: item.unitPrice ? item.unitPrice.toNumber() : null,
-    unitCost: item.unitCost ? item.unitCost.toNumber() : null,
-    quantityOnHand: item.quantityOnHand ? item.quantityOnHand.toNumber() : null,
-  }));
   const isOpen = quote.status !== "converted";
   const canConvert = isOpen && !quote.jobId && !!quote.propertyId;
   // The one button that moves the quote along, as at the top of Jobber's page.

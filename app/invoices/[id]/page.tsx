@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { catalogOptions } from "@/lib/bundles";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
 import { invoiceBalance, invoiceDisplayStatus, invoicePaid, termsLabel } from "@/lib/invoices";
@@ -63,7 +64,7 @@ export default async function InvoicePage({
         },
       })
       .catch(() => null),
-    prisma.inventoryItem.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    catalogOptions({ withCost: false }),
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
     getSetting("billing.paymentMethods"),
@@ -212,12 +213,7 @@ export default async function InvoicePage({
             <LineItemForm
               key={invoice.lineItems.length}
               action={addInvoiceLineItem.bind(null, invoice.id)}
-              inventoryItems={inventoryItems.map((item) => ({
-                id: item.id,
-                name: item.name,
-                unitPrice: item.unitPrice ? item.unitPrice.toNumber() : null,
-                quantityOnHand: item.quantityOnHand ? item.quantityOnHand.toNumber() : null,
-              }))}
+              inventoryItems={inventoryItems}
               lowStockThreshold={lowStockThreshold}
             />
             <PricingForm
