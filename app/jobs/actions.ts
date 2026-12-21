@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { AppointmentStatus, AttachmentCategory, JobPriority, JobStatus, JobType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { requirePermission } from "@/lib/permissions";
+import { hasPermission, requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
 import { dateOrNull, str } from "@/lib/form-data";
 import { syncJobSchedule } from "@/lib/job-schedule";
@@ -293,6 +293,31 @@ export async function addJobNote(jobId: string, formData: FormData) {
   });
 
   revalidatePath(`/jobs/${jobId}`);
+}
+
+// Notes and photos can be removed by whoever added them, or by anyone who
+// can edit jobs (as in Jobber, where office staff tidy up crew uploads).
+async function requireAuthorOrEditor(authorId: string) {
+  const session = await requireSession();
+  if (authorId !== session.userId && !(await hasPermission(session.userId, "edit_jobs"))) {
+    throw new Error("You don't have permission to do that.");
+  }
+}
+
+export async function deleteJobNote(noteId: string) {
+  const note = await prisma.jobNote.findUniqueOrThrow({ where: { id: noteId } });
+  await requireAuthorOrEditor(note.userId);
+  await prisma.jobNote.delete({ where: { id: noteId } });
+  revalidatePath(`/jobs/${note.jobId}`);
+}
+
+// Removes the photo or file from the job. The stored file itself is kept, so
+// restoring a backup (which holds the records, not the files) still shows it.
+export async function deleteJobAttachment(attachmentId: string) {
+  const attachment = await prisma.jobAttachment.findUniqueOrThrow({ where: { id: attachmentId } });
+  await requireAuthorOrEditor(attachment.uploadedBy);
+  await prisma.jobAttachment.delete({ where: { id: attachmentId } });
+  refreshJob(attachment.jobId);
 }
 
 export async function addJobAttachment(jobId: string, formData: FormData) {
