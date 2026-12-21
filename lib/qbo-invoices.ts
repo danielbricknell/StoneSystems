@@ -14,6 +14,7 @@ import { prisma } from "./prisma";
 import { getConnection, qboFetch } from "./qbo";
 import { getSetting } from "./settings";
 import { toNumber, totalsFor } from "./totals";
+import { pushPendingPayments } from "./qbo-payments";
 
 export type PushResult = "pushed" | "needs_review" | "off" | "not_connected" | "failed";
 
@@ -179,6 +180,8 @@ export async function pushInvoice(invoiceId: string): Promise<PushResult> {
       where: { id: invoiceId },
       data: { qboInvoiceId: saved.Id, qboRealmId: connection.realmId, syncedAt: new Date(), qboSyncError: null },
     });
+    // Payments recorded here while the invoice wasn't in QuickBooks yet.
+    await pushPendingPayments(invoiceId);
     return "pushed";
   } catch (err) {
     console.error(`QuickBooks push of invoice #${invoice.number} failed:`, err);

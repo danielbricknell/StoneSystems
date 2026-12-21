@@ -289,7 +289,7 @@ export default async function InvoicePage({
                       {payment.reference ?? "—"}
                       {payment.notes && <div className="row-sub">{payment.notes}</div>}
                     </td>
-                    <td>{payment.recorder.fullName}</td>
+                    <td>{payment.recorder?.fullName ?? "QuickBooks"}</td>
                     <td className="num">{money(payment.amount)}</td>
                     <td className="row-actions">
                       <ConfirmButton
