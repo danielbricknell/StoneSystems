@@ -38,8 +38,8 @@ export default async function InventoryItemPage({
       {item.qboItemId && (
         <p className="meta">
           From QuickBooks
-          {item.qboSyncedAt ? `, last synced ${formatDateTime(item.qboSyncedAt)}` : ""}.{" "}
-Saving also updates the item in QuickBooks.
+          {item.qboSyncedAt ? `, last synced ${formatDateTime(item.qboSyncedAt)}` : ""}.
+          {item.qboItemType !== BUNDLE_TYPE && " Saving also updates the item in QuickBooks."}
         </p>
       )}
       {!item.active && (
