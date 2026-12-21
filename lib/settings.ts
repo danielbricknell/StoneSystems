@@ -35,6 +35,13 @@ function nonNegativeNumber(raw: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+// Sending invoices to QuickBooks (Settings → QuickBooks → Invoices).
+export type QboInvoiceSettings = {
+  enabled: boolean; // Mark as Sent creates the invoice in QuickBooks
+  itemId: string | null; // QuickBooks item for lines with no QuickBooks item (null = automatic)
+  taxCodeId: string | null; // QuickBooks sales tax code for taxed invoices (null = automatic)
+};
+
 // QuickBooks account ids (null = automatic) used when creating items there.
 export type ItemAccounts = {
   income: string | null; // sales of the item
@@ -333,6 +340,15 @@ const DEFINITIONS = {
       };
     },
   } as Definition<ItemAccounts>,
+  "qbo.invoices": {
+    default: { enabled: true, itemId: null, taxCodeId: null } as QboInvoiceSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const id = (v: unknown) => (typeof v === "string" && /^\d+$/.test(v) ? v : null);
+      return { enabled: input.enabled !== false, itemId: id(input.itemId), taxCodeId: id(input.taxCodeId) };
+    },
+  } as Definition<QboInvoiceSettings>,
 };
 
 export type SettingKey = keyof typeof DEFINITIONS;
