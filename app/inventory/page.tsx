@@ -1,11 +1,12 @@
 import Link from "next/link";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { isAdminRole } from "@/lib/roles";
 import { hasPermission } from "@/lib/permissions";
 import { getItemSyncSummary, getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
+import { BUNDLE_TYPE, bundleInclude, summarizeBundle } from "@/lib/bundles";
 import { ItemRowMenu } from "@/components/ItemRowMenu";
 import { setInventoryItemActive } from "./actions";
 import { formatDateTime } from "@/lib/time";
@@ -19,12 +20,14 @@ const TABS = [
   { key: "Inventory", label: "Inventory" },
   { key: "NonInventory", label: "Non-inventory" },
   { key: "Service", label: "Services" },
+  { key: "Group", label: "Bundles" },
 ] as const;
 
 const TYPE_LABELS: Record<string, string> = {
   Inventory: "Inventory",
   NonInventory: "Non-inventory",
   Service: "Service",
+  Group: "Bundle",
 };
 
 
@@ -90,7 +93,7 @@ export default async function InventoryPage({
 
   const [items, inactiveCount, lowStockThreshold, lastSync, session, connection] =
     await Promise.all([
-      prisma.inventoryItem.findMany({ where, orderBy: { name: "asc" }, include: { depot: true } }),
+      prisma.inventoryItem.findMany({ where, orderBy: { name: "asc" }, include: { depot: true, ...bundleInclude } }),
       prisma.inventoryItem.count({ where: { active: false } }),
       getSetting("inventory.lowStockThreshold"),
       getItemSyncSummary(),
@@ -188,49 +191,61 @@ export default async function InventoryPage({
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
-                <tr key={item.id} className={item.active ? undefined : "row-inactive"}>
-                  <td>
-                    <Link href={`/inventory/${item.id}`} className="row-link">
-                      {displayName(item.name)}
-                    </Link>
-                    {!item.active && (
-                      <>
-                        {" "}
-                        <span className="badge">Inactive</span>
-                      </>
+              {items.map((item) => {
+                // A bundle's price, cost and stock come from its items.
+                const bundle = item.qboItemType === BUNDLE_TYPE ? summarizeBundle(item) : null;
+                const unitCost = bundle ? new Prisma.Decimal(bundle.unitCost) : item.unitCost;
+                const unitPrice = bundle ? new Prisma.Decimal(bundle.unitPrice) : item.unitPrice;
+                const onHand = bundle
+                  ? bundle.available
+                  : item.quantityOnHand !== null
+                    ? item.quantityOnHand.toNumber()
+                    : null;
+                return (
+                  <tr key={item.id} className={item.active ? undefined : "row-inactive"}>
+                    <td>
+                      <Link href={`/inventory/${item.id}`} className="row-link">
+                        {displayName(item.name)}
+                      </Link>
+                      {!item.active && (
+                        <>
+                          {" "}
+                          <span className="badge">Inactive</span>
+                        </>
+                      )}
+                      {(item.sku || (item.description && item.description !== item.name)) && (
+                        <div className="row-sub">
+                          {[item.sku, item.description !== item.name ? item.description : null]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                      )}
+                    </td>
+                    {type === "all" && (
+                      <td>{item.qboItemType ? TYPE_LABELS[item.qboItemType] ?? item.qboItemType : "—"}</td>
                     )}
-                    {(item.sku || (item.description && item.description !== item.name)) && (
-                      <div className="row-sub">
-                        {[item.sku, item.description !== item.name ? item.description : null]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                    )}
-                  </td>
-                  {type === "all" && (
-                    <td>{item.qboItemType ? TYPE_LABELS[item.qboItemType] ?? item.qboItemType : "—"}</td>
-                  )}
-                  <td className="num">{money(item.unitCost)}</td>
-                  <td className="num">{margin(item.unitCost, item.unitPrice)}</td>
-                  <td className="num">{money(item.unitPrice)}</td>
-                  <td>
-                    <StockBadge
-                      quantity={item.quantityOnHand ? item.quantityOnHand.toNumber() : null}
-                      lowStockThreshold={lowStockThreshold}
-                    />
-                  </td>
-                  <td>{item.depot?.name ?? "—"}</td>
-                  <td className="row-menu-cell">
-                    <ItemRowMenu
-                      itemId={item.id}
-                      itemName={displayName(item.name)}
-                      active={item.active}
-                      toggleActive={setInventoryItemActive.bind(null, item.id, !item.active)}
-                    />
-                  </td>
-                </tr>
-              ))}
+                    <td className="num">{money(unitCost)}</td>
+                    <td className="num">{margin(unitCost, unitPrice)}</td>
+                    <td className="num">{money(unitPrice)}</td>
+                    <td>
+                      <StockBadge
+                        quantity={onHand}
+                        lowStockThreshold={lowStockThreshold}
+                        suffix={bundle && onHand !== null ? " can be made" : ""}
+                      />
+                    </td>
+                    <td>{item.depot?.name ?? "—"}</td>
+                    <td className="row-menu-cell">
+                      <ItemRowMenu
+                        itemId={item.id}
+                        itemName={displayName(item.name)}
+                        active={item.active}
+                        toggleActive={setInventoryItemActive.bind(null, item.id, !item.active)}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

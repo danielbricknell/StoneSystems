@@ -6,7 +6,7 @@ import { JobType, Prisma, QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { dateOrNull, str } from "@/lib/form-data";
-import { lineItemCost, lineItemData, newLineItemData } from "@/lib/line-items";
+import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
 import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
 import { totalsFor } from "@/lib/totals";
 
@@ -129,9 +129,9 @@ export async function createSimilarQuote(quoteId: string) {
 export async function addQuoteLineItem(quoteId: string, formData: FormData) {
   await requirePermission("view_financials");
   await requireOpenQuote(quoteId);
-  const data = await newLineItemData(formData);
+  const lines = await newLineItemsData(formData);
   await prisma.$transaction(async (tx) => {
-    await tx.quoteLineItem.create({ data: { quoteId, ...data } });
+    await tx.quoteLineItem.createMany({ data: lines.map((line) => ({ quoteId, ...line })) });
     await updateTotal(tx, quoteId);
   });
   refreshQuote(quoteId);

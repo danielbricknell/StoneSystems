@@ -9,6 +9,8 @@ type InventoryItem = {
   unitPrice: number | null;
   unitCost?: number | null; // left out for people who may not see costs
   quantityOnHand: number | null;
+  // For a bundle: the items it adds as separate lines (per bundle).
+  bundle?: { name: string; quantity: number }[];
 };
 
 export function LineItemForm({
@@ -53,7 +55,11 @@ export function LineItemForm({
             {inventoryItems.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
-                {item.quantityOnHand !== null ? ` (${item.quantityOnHand} in stock)` : ""}
+                {item.bundle
+                  ? ` (bundle${item.quantityOnHand !== null ? `, ${item.quantityOnHand} available` : ""})`
+                  : item.quantityOnHand !== null
+                    ? ` (${item.quantityOnHand} in stock)`
+                    : ""}
               </option>
             ))}
           </select>
@@ -62,9 +68,16 @@ export function LineItemForm({
               <StockBadge
                 quantity={selectedItem.quantityOnHand}
                 lowStockThreshold={lowStockThreshold}
-                suffix=" in stock"
+                suffix={selectedItem.bundle ? " available" : " in stock"}
               />
             </span>
+          )}
+          {selectedItem?.bundle && (
+            <p className="meta">
+              Bundle: adds{" "}
+              {selectedItem.bundle.map((part) => `${part.quantity} × ${part.name}`).join(", ")} as separate
+              lines, each times the quantity, at their own prices.
+            </p>
           )}
         </div>
       )}

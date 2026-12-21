@@ -13,7 +13,8 @@ import {
   setItemActiveInQuickBooks,
 } from "@/lib/qbo-items";
 
-const ITEM_TYPES: readonly string[] = QBO_ITEM_TYPES.map((t) => t.value);
+// Bundles ("Group") are made in QuickBooks only, so they can't be chosen here.
+const ITEM_TYPES: readonly string[] = QBO_ITEM_TYPES.map((t) => t.value).filter((t) => t !== "Group");
 
 function itemType(formData: FormData): string | null {
   const type = str(formData, "itemType");
@@ -133,6 +134,9 @@ export async function updateInventoryItem(id: string, formData: FormData) {
 
   const item = await prisma.inventoryItem.findUnique({ where: { id } });
   if (!item) redirect("/inventory");
+  if (item.qboItemType === "Group") {
+    redirect(`/inventory/${id}?error=${encodeURIComponent("Bundles are changed in QuickBooks, then synced.")}`);
+  }
 
   const name = str(formData, "name");
   const back = `/inventory/${id}`;

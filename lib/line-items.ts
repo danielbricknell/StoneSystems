@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { numberOrNull, str } from "./form-data";
+import { bundleLines, findBundle } from "./bundles";
 
 /** Reads the line item form; the total is always worked out here. */
 export function lineItemData(formData: FormData) {
@@ -32,4 +33,25 @@ export async function newLineItemData(formData: FormData) {
     return { inventoryItemId, ...lineItemData(formData), unitCost: item?.unitCost ?? null };
   }
   return { inventoryItemId, ...lineItemData(formData), ...typed };
+}
+
+/**
+ * The lines a "+ Add Line Item" adds. A bundle picked from the catalog adds
+ * each of its items as its own line (as QuickBooks does), times the quantity
+ * typed; anything else adds one line.
+ */
+export async function newLineItemsData(formData: FormData) {
+  const inventoryItemId = str(formData, "inventoryItemId");
+  const bundle = inventoryItemId ? await findBundle(inventoryItemId) : null;
+  if (bundle) {
+    const bundles = Number(str(formData, "quantity") ?? NaN);
+    if (!Number.isFinite(bundles) || bundles <= 0) throw new Error("Quantity is required");
+    // Lines are listed oldest first; a millisecond apart keeps the bundle's order.
+    const start = Date.now();
+    return bundleLines(bundle, bundles, formData.get("taxable") === "on").map((line, i) => ({
+      ...line,
+      createdAt: new Date(start + i),
+    }));
+  }
+  return [await newLineItemData(formData)];
 }
