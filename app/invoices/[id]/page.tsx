@@ -7,7 +7,9 @@ import { statusBadgeClass } from "@/lib/format";
 import { invoiceBalance, invoiceDisplayStatus, invoicePaid, termsLabel } from "@/lib/invoices";
 import { money } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
-import { businessDateString, formatCalendarDate } from "@/lib/time";
+import { businessDateString, formatCalendarDate, formatDateTime } from "@/lib/time";
+import { getConnection } from "@/lib/qbo";
+import { customerLinked } from "@/lib/qbo-invoices";
 import { totalsFooter, totalsFor } from "@/lib/totals";
 import { invoiceStatusLabel } from "@/lib/work-status";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -25,6 +27,7 @@ import {
   markInvoiceDraft,
   markInvoiceSent,
   recordPayment,
+  retryQuickBooks,
   updateInvoiceLineItem,
   updateInvoicePricing,
   voidInvoice,
@@ -36,6 +39,7 @@ const ERRORS: Record<string, string> = {
   toomuch: "Payment not saved. It's more than what's still owed.",
   payments: "This invoice has payments on it. Delete those first.",
   other: "This job already has another invoice. Void that one first.",
+  inqbo: "This invoice is still in QuickBooks. Retry voiding it there first.",
 };
 
 const day = (value: string | null) => (value ? formatCalendarDate(value, { dateStyle: "medium" }) : null);
@@ -48,7 +52,7 @@ export default async function InvoicePage({
   searchParams: { error?: string; pay?: string };
 }) {
   await requirePermissionOrRedirect("view_financials", "/");
-  const [invoice, inventoryItems, lowStockThreshold, taxRates, methods] = await Promise.all([
+  const [invoice, inventoryItems, lowStockThreshold, taxRates, methods, connection, qboSettings] = await Promise.all([
     prisma.invoice
       .findUnique({
         where: { id: params.id },
@@ -68,6 +72,8 @@ export default async function InvoicePage({
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
     getSetting("billing.paymentMethods"),
+    getConnection(),
+    getSetting("qbo.invoices"),
   ]);
   if (!invoice) notFound();
 
@@ -80,6 +86,7 @@ export default async function InvoicePage({
   const canPay = canEdit && balance > 0;
   const email = customer.email ?? customer.contacts[0]?.email;
   const error = searchParams.error && ERRORS[searchParams.error];
+  const qbo = quickBooksState(invoice, customer, connection?.realmId ?? null, qboSettings.enabled);
 
   return (
     <main>
@@ -149,6 +156,16 @@ export default async function InvoicePage({
           {error}
         </p>
       )}
+      {qbo.problem && (
+        <div className="notice notice-warning no-print" role="alert">
+          <span>{qbo.problem}</span>{" "}
+          <form action={retryQuickBooks.bind(null, invoice.id)} style={{ display: "inline" }}>
+            <button type="submit" className="btn btn-secondary btn-small">
+              Retry
+            </button>
+          </form>
+        </div>
+      )}
 
       <div className="card detail-grid">
         <div>
@@ -174,6 +191,14 @@ export default async function InvoicePage({
             <dd>{termsLabel(invoice.termsDays)}</dd>
             <dt>Due</dt>
             <dd>{day(invoice.dueDate) ?? "—"}</dd>
+            {qbo.label && (
+              <>
+                <dt>QuickBooks</dt>
+                <dd>
+                  {qbo.review ? <Link href="/invoices/quickbooks-review">{qbo.label}</Link> : qbo.label}
+                </dd>
+              </>
+            )}
             <dt>Job</dt>
             <dd>
               <Link href={`/jobs/${job.id}`}>
@@ -341,4 +366,33 @@ export default async function InvoicePage({
       </div>
     </main>
   );
+}
+
+type QboInvoiceFields = {
+  status: string;
+  qboInvoiceId: string | null;
+  qboRealmId: string | null;
+  qboSyncError: string | null;
+  syncedAt: Date | null;
+};
+
+/** What the invoice page says about QuickBooks, and whether to offer Retry. */
+function quickBooksState(
+  invoice: QboInvoiceFields,
+  customer: { qboId: string | null; qboRealmId: string | null },
+  realmId: string | null,
+  enabled: boolean,
+): { label: string | null; review?: boolean; problem?: string } {
+  if (invoice.qboSyncError) {
+    return { label: "Not up to date", problem: `QuickBooks: ${invoice.qboSyncError}` };
+  }
+  if (!realmId || !enabled) return { label: null };
+  const inQuickBooks = invoice.qboInvoiceId && invoice.qboRealmId === realmId;
+  if (invoice.status === "draft") return { label: "Created there when marked as sent" };
+  if (invoice.status === "void") return { label: inQuickBooks ? "Not voided there yet" : null };
+  if (inQuickBooks) {
+    return { label: `In QuickBooks${invoice.syncedAt ? `, updated ${formatDateTime(invoice.syncedAt)}` : ""}` };
+  }
+  if (!customerLinked(customer, realmId)) return { label: "Waiting for customer review", review: true };
+  return { label: "Not in QuickBooks yet", problem: "This invoice hasn't been sent to QuickBooks yet." };
 }

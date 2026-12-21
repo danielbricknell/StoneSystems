@@ -8,7 +8,7 @@ import { isAdminRole } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { disconnect, fetchCompanyName, getConnection } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
-import { DELETE_INVENTORY_PHRASE, setSetting } from "@/lib/settings";
+import { DELETE_INVENTORY_PHRASE, getSetting, setSetting } from "@/lib/settings";
 import { NUMBERED, nextNumber, setNextNumber } from "@/lib/record-numbers";
 import { runBackup } from "@/lib/backup";
 
@@ -67,6 +67,25 @@ export async function saveItemImportSettings(formData: FormData) {
     );
   }
   redirect("/settings/quickbooks?saved=1");
+}
+
+// ---- QuickBooks invoices -------------------------------------------------------
+
+export async function saveInvoicePushSettings(formData: FormData) {
+  const session = await requireAdmin();
+  const current = await getSetting("qbo.invoices");
+  await setSetting(
+    "qbo.invoices",
+    {
+      enabled: formData.get("enabled") === "on",
+      // The pickers only show while QuickBooks answers; keep the saved choice otherwise.
+      itemId: formData.has("itemId") ? formData.get("itemId") || null : current.itemId,
+      taxCodeId: formData.has("taxCodeId") ? formData.get("taxCodeId") || null : current.taxCodeId,
+    },
+    session.userId,
+  );
+  revalidatePath("/invoices", "layout");
+  redirect("/settings/quickbooks?invoicesSaved=1#invoices");
 }
 
 export async function syncItemsNow() {
