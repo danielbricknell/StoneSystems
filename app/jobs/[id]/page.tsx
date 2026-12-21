@@ -10,7 +10,9 @@ import {
   addJobNote,
   createSimilarJob,
   deleteJob,
+  deleteJobAttachment,
   deleteJobLineItem,
+  deleteJobNote,
   reopenJob,
   scheduleJob,
   setJobStatus,
@@ -629,9 +631,18 @@ export default async function JobDetailPage({
           <div className="stack">
             {job.notes.map((note) => (
               <div key={note.id}>
-                <p className="meta">
-                  <strong>{note.user.fullName}</strong> — {formatDateTime(note.createdAt)}
-                </p>
+                <div className="attachment-head">
+                  <p className="meta">
+                    <strong>{note.user.fullName}</strong> — {formatDateTime(note.createdAt)}
+                  </p>
+                  {(canEditJobs || note.userId === session.userId) && (
+                    <ConfirmButton
+                      action={deleteJobNote.bind(null, note.id)}
+                      label="Delete"
+                      question="Delete this note?"
+                    />
+                  )}
+                </div>
                 <p>{note.body}</p>
               </div>
             ))}
@@ -663,16 +674,25 @@ export default async function JobDetailPage({
               );
               return (
                 <div key={attachment.id}>
-                  <p className="meta">
-                    <strong>{attachment.uploader.fullName}</strong> —{" "}
-                    {formatDateTime(attachment.createdAt)}
-                    {attachment.category && (
-                      <>
-                        {" "}
-                        · <span className="badge">{formatEnum(attachment.category)}</span>
-                      </>
+                  <div className="attachment-head">
+                    <p className="meta">
+                      <strong>{attachment.uploader.fullName}</strong> —{" "}
+                      {formatDateTime(attachment.createdAt)}
+                      {attachment.category && (
+                        <>
+                          {" "}
+                          · <span className="badge">{formatEnum(attachment.category)}</span>
+                        </>
+                      )}
+                    </p>
+                    {(canEditJobs || attachment.uploadedBy === session.userId) && (
+                      <ConfirmButton
+                        action={deleteJobAttachment.bind(null, attachment.id)}
+                        label="Delete"
+                        question={isImage ? "Delete this photo?" : "Delete this file?"}
+                      />
                     )}
-                  </p>
+                  </div>
                   {isImage ? (
                     <a href={attachment.fileUrl} target="_blank" rel="noreferrer">
                       <img

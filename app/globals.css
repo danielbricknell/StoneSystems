@@ -802,6 +802,14 @@ tr:last-child td {
   color: #b91c1c;
 }
 
+.attachment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .attachment-thumb {
   max-width: 200px;
   border-radius: 6px;
