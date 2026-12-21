@@ -24,7 +24,7 @@
 ---
 
 ### Task 1: Migration
-- [ ] Columns + unique index + `recorded_by` optional; `recorder` relation optional; fix pages that read `payment.recorder.name` to show "QuickBooks" when empty. `npx tsc --noEmit` passes.
+- [x] Columns + unique index + `recorded_by` optional; `recorder` relation optional; fix pages that read `payment.recorder.name` to show "QuickBooks" when empty. `npx tsc --noEmit` passes.
 
 ### Task 2: `lib/qbo-payments.ts`
 Produces:
@@ -32,8 +32,12 @@ Produces:
 - `pushPendingPayments(invoiceId: string): Promise<void>` (called by `pushInvoice` after success)
 - `deletePaymentInQuickBooks(paymentId: string): Promise<void>` (throws with the reason)
 - `syncPaymentsFromQuickBooks(): Promise<PaymentSyncSummary>` where `PaymentSyncSummary = { at: string; ok: boolean; added: number; updated: number; removed: number; message?: string }`, saved under `status.qbo.paymentSync`; first run looks back 30 days (the feed's limit).
-- [ ] Probe: record a payment locally → push → appears in QuickBooks linked to the invoice; create a payment in QuickBooks via the API → sync → row here, invoice Paid; delete it in QuickBooks → sync → row gone, invoice Sent.
+- [x] Probe: record a payment locally → push → appears in QuickBooks linked to the invoice; create a payment in QuickBooks via the API → sync → row here, invoice Paid; delete it in QuickBooks → sync → row gone, invoice Sent.
 
 ### Task 3: Wiring and UI
-- [ ] `recordPayment` / `deletePayment` call push/delete; `pushInvoice` pushes waiting payments; webhook handles `payment`; daily cron runs the sync; Settings → QuickBooks gets "Sync payments now" with the last result; payment rows show "QuickBooks" as recorder and any push error with Retry.
-- [ ] Click-test, build, PR.
+- [x] `recordPayment` / `deletePayment` call push/delete; `pushInvoice` pushes waiting payments; webhook handles `payment`; daily cron runs the sync; Settings → QuickBooks gets "Sync payments now" with the last result; payment rows show "QuickBooks" as recorder and any push error with Retry.
+- [x] Click-test, build, PR.
+
+## Progress log
+
+- 2026-12-21: Built on `claude/qbo-payments`. Sandbox checks: payment recorded here pushed against the invoice; sync matched it (no duplicate), including when its QuickBooks id wasn't saved yet; a payment made in QuickBooks came in and made the invoice Paid; deleting it in QuickBooks set the invoice back to Sent; deleting our payment here deleted it in QuickBooks. Click-tested Record Payment, Sync payments now and Delete. `npm run build` passes. Live webhook needs the Payment entity ticked in the Intuit app's webhook settings (daily check covers it until then).

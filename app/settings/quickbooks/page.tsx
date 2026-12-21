@@ -4,9 +4,11 @@ import { getConnection, qboConfig } from "@/lib/qbo";
 import { QBO_ITEM_TYPES, getItemSyncSummary, getSetting } from "@/lib/settings";
 import { listAccounts, type QboAccount } from "@/lib/qbo-items";
 import { invoiceSettingChoices, type QboChoice } from "@/lib/qbo-invoices";
+import { getPaymentSyncSummary } from "@/lib/qbo-payments";
 import {
   disconnectQuickBooks,
   saveInvoicePushSettings,
+  syncPaymentsNow,
   saveItemImportSettings,
   syncItemsNow,
   testQuickBooks,
@@ -22,6 +24,8 @@ const MESSAGES: Record<string, { text: string; tone: "success" | "danger" }> = {
   },
   saved: { text: "Item settings saved.", tone: "success" },
   invoicesSaved: { text: "Invoice settings saved.", tone: "success" },
+  paymentsSynced: { text: "Payments synced from QuickBooks.", tone: "success" },
+  payments: { text: "The payment sync didn't finish — see the details below.", tone: "danger" },
   synced: { text: "Items synced from QuickBooks.", tone: "success" },
   sync: { text: "The item sync didn't finish — see the details below.", tone: "danger" },
   denied: { text: "Connection cancelled on the QuickBooks screen.", tone: "danger" },
@@ -43,13 +47,14 @@ export default async function QuickBooksSettingsPage({
   searchParams: Record<string, string | undefined>;
 }) {
   const config = qboConfig();
-  const [connection, importTypes, itemAccounts, lastSync, syncedCount, invoiceSettings] = await Promise.all([
+  const [connection, importTypes, itemAccounts, lastSync, syncedCount, invoiceSettings, paymentSync] = await Promise.all([
     getConnection(),
     getSetting("qbo.items.importTypes"),
     getSetting("qbo.items.accounts"),
     getItemSyncSummary(),
     prisma.inventoryItem.count({ where: { qboItemId: { not: null } } }),
     getSetting("qbo.invoices"),
+    getPaymentSyncSummary(),
   ]);
   // The account pickers need QuickBooks' chart of accounts; if it can't be
   // read, the pickers are left out and "automatic" stays in effect.
@@ -77,7 +82,7 @@ export default async function QuickBooksSettingsPage({
 
   const key =
     searchParams.error ??
-    (["connected", "tested", "disconnected", "saved", "invoicesSaved", "synced"] as const).find(
+    (["connected", "tested", "disconnected", "saved", "invoicesSaved", "paymentsSynced", "synced"] as const).find(
       (flag) => searchParams[flag],
     );
   const message = key ? MESSAGES[key] : undefined;
@@ -316,6 +321,36 @@ export default async function QuickBooksSettingsPage({
             </button>
           </div>
         </form>
+
+        <div className="divider-top">
+          <p className="meta">
+            Payments go both ways: a payment recorded here is created in QuickBooks, and payments made or recorded
+            in QuickBooks come in within seconds, with a daily check as a backup. Invoices from before this app
+            (not in QuickBooks through it) are left alone.
+          </p>
+          <p>
+            {paymentSync ? (
+              <>
+                Last payment sync {formatDateTime(paymentSync.at)}:{" "}
+                {paymentSync.ok ? (
+                  <>
+                    {paymentSync.added} new, {paymentSync.updated} changed, {paymentSync.removed} removed.
+                  </>
+                ) : (
+                  <span className="error-text">failed.</span>
+                )}
+              </>
+            ) : (
+              "Payments haven't been synced yet."
+            )}
+          </p>
+          {paymentSync?.message && <p className="notice notice-danger">{paymentSync.message}</p>}
+          <form action={syncPaymentsNow}>
+            <button type="submit" className="btn" disabled={!connection}>
+              Sync payments now
+            </button>
+          </form>
+        </div>
       </div>
     </>
   );

@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { getConnection } from "@/lib/qbo";
 import { refreshItemsFromQuickBooks, syncItemsFromQuickBooks } from "@/lib/qbo-items";
 import { STOCK_TRANSACTIONS, changesIn, validSignature } from "@/lib/qbo-webhook";
+import { syncPaymentsFromQuickBooks } from "@/lib/qbo-payments";
 
 // QuickBooks calls this within seconds of a change in the connected company
 // (set up under Webhooks in the Intuit developer app). Every request is
@@ -13,6 +14,8 @@ import { STOCK_TRANSACTIONS, changesIn, validSignature } from "@/lib/qbo-webhook
 // - A transaction that moves stock changed (an invoice, bill, inventory
 //   adjustment, …): all items are re-synced, since stock on hand may have
 //   changed for any item on it.
+// - A Payment changed: payments made or changed since the last check are
+//   brought in, so invoices paid in QuickBooks show as paid here.
 // Our own changes come back here too; re-reading them is harmless.
 export const dynamic = "force-dynamic";
 
@@ -39,6 +42,7 @@ export async function POST(request: NextRequest) {
   const changes = changesIn(payload).filter((c) => c.realmId === connection?.realmId);
   const itemIds = changes.filter((c) => c.entity === "item").map((c) => c.id);
   const stockMoved = changes.some((c) => STOCK_TRANSACTIONS.has(c.entity));
+  const paymentsChanged = changes.some((c) => c.entity === "payment");
 
   try {
     let items: string | number = 0;
@@ -50,7 +54,15 @@ export async function POST(request: NextRequest) {
       items = await refreshItemsFromQuickBooks(itemIds);
     }
     if (items) revalidatePath("/inventory");
-    return NextResponse.json({ received: changes.length, items });
+    let payments: string | number = 0;
+    if (paymentsChanged) {
+      const summary = await syncPaymentsFromQuickBooks();
+      if (!summary.ok) throw new Error(summary.message ?? "payment sync failed");
+      payments = summary.added + summary.updated + summary.removed;
+      revalidatePath("/invoices", "layout");
+      revalidatePath("/payments");
+    }
+    return NextResponse.json({ received: changes.length, items, payments });
   } catch (err) {
     // A 5xx makes QuickBooks retry later.
     console.error("QuickBooks webhook processing failed:", err);
