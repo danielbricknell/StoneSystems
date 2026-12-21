@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/permissions";
 import { numberOrNull, str } from "@/lib/form-data";
 import { invoiceBalance } from "@/lib/invoices";
 import { pushInvoice, voidInvoiceInQuickBooks } from "@/lib/qbo-invoices";
+import { deletePaymentInQuickBooks } from "@/lib/qbo-payments";
 import { lineItemData, newLineItemsData } from "@/lib/line-items";
 import { pricingOf, readPricing } from "@/lib/pricing";
 import { BILLING_LIMITS, getSetting } from "@/lib/settings";
@@ -307,9 +308,22 @@ export async function recordPayment(invoiceId: string, formData: FormData) {
   redirect(`/invoices/${invoiceId}`);
 }
 
-/** For a payment entered by mistake; the invoice is owed again. */
+/**
+ * For a payment entered by mistake; the invoice is owed again. A payment
+ * recorded here is deleted in QuickBooks first; one that came from
+ * QuickBooks is removed there (it may cover other invoices too).
+ */
 export async function deletePayment(invoiceId: string, paymentId: string) {
   await requirePermission("view_financials");
+  const payment = await prisma.payment.findUnique({ where: { id: paymentId, invoiceId } });
+  if (!payment) return;
+  if (!payment.recordedBy) redirect(`/invoices/${invoiceId}?error=fromqbo#payments`);
+  try {
+    await deletePaymentInQuickBooks(paymentId);
+  } catch (err) {
+    console.error("Couldn't delete the payment in QuickBooks:", err);
+    redirect(`/invoices/${invoiceId}?error=qbopayment#payments`);
+  }
   const jobId = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     await tx.payment.delete({ where: { id: paymentId, invoiceId } });

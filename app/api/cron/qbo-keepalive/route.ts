@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { keepConnectionAlive } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
 import { getItemSyncSummary } from "@/lib/settings";
+import { syncPaymentsFromQuickBooks } from "@/lib/qbo-payments";
 
 // Items (and their stock) are also pulled from QuickBooks, at most this often,
 // so changes made in QuickBooks show up without anyone pressing Sync.
@@ -9,7 +10,7 @@ const ITEM_SYNC_MIN_GAP_MS = 20 * 60 * 60 * 1000;
 
 // Called once a day by Vercel Cron (see vercel.json) so the QuickBooks
 // connection never lapses from disuse, and to pull item changes made in
-// QuickBooks. If CRON_SECRET is set in the hosting
+// QuickBooks, and payments made there. If CRON_SECRET is set in the hosting
 // environment, Vercel sends it as a Bearer token and anything else is refused.
 // Without it the route still only refreshes the token (at most once per 20
 // hours) and returns nothing sensitive.
@@ -23,13 +24,16 @@ export async function GET(request: NextRequest) {
   try {
     const result = await keepConnectionAlive();
     let items = "skipped";
+    let payments = "skipped";
     if (result !== "not_connected") {
       const last = await getItemSyncSummary();
       if (!last || Date.now() - new Date(last.at).getTime() > ITEM_SYNC_MIN_GAP_MS) {
         items = (await syncItemsFromQuickBooks(null)).ok ? "synced" : "failed";
       }
+      // Backup for the webhook: payments made or changed in QuickBooks.
+      payments = (await syncPaymentsFromQuickBooks()).ok ? "synced" : "failed";
     }
-    return NextResponse.json({ result, items });
+    return NextResponse.json({ result, items, payments });
   } catch (err) {
     console.error("QuickBooks keep-alive failed:", err);
     return NextResponse.json({ result: "failed" }, { status: 500 });

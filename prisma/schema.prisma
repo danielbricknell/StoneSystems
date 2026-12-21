@@ -701,14 +701,21 @@ model Payment {
   paidOn     String  @map("paid_on") // Eastern "YYYY-MM-DD"
   reference  String? // check number, transaction id, ...
   notes      String?
-  recordedBy String  @map("recorded_by") @db.Uuid
+  // Empty for a payment that came from QuickBooks.
+  recordedBy String? @map("recorded_by") @db.Uuid
+  // The QuickBooks payment this row is part of (one QuickBooks payment can
+  // cover several invoices: one row each), and why the last push failed.
+  qboPaymentId String? @map("qbo_payment_id")
+  qboRealmId   String? @map("qbo_realm_id")
+  qboSyncError String? @map("qbo_sync_error")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   invoice  Invoice @relation(fields: [invoiceId], references: [id])
-  recorder User    @relation("PaymentRecordedBy", fields: [recordedBy], references: [id])
+  recorder User?   @relation("PaymentRecordedBy", fields: [recordedBy], references: [id])
 
+  @@unique([qboRealmId, qboPaymentId, invoiceId])
   @@index([invoiceId])
   @@map("payments")
 }

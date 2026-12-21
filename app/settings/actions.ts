@@ -8,6 +8,7 @@ import { isAdminRole } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { disconnect, fetchCompanyName, getConnection } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
+import { syncPaymentsFromQuickBooks } from "@/lib/qbo-payments";
 import { DELETE_INVENTORY_PHRASE, getSetting, setSetting } from "@/lib/settings";
 import { NUMBERED, nextNumber, setNextNumber } from "@/lib/record-numbers";
 import { runBackup } from "@/lib/backup";
@@ -86,6 +87,14 @@ export async function saveInvoicePushSettings(formData: FormData) {
   );
   revalidatePath("/invoices", "layout");
   redirect("/settings/quickbooks?invoicesSaved=1#invoices");
+}
+
+export async function syncPaymentsNow() {
+  await requireAdmin();
+  const summary = await syncPaymentsFromQuickBooks();
+  revalidatePath("/invoices", "layout");
+  revalidatePath("/payments");
+  redirect(`/settings/quickbooks?${summary.ok ? "paymentsSynced=1" : "error=payments"}#invoices`);
 }
 
 export async function syncItemsNow() {

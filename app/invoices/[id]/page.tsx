@@ -40,6 +40,8 @@ const ERRORS: Record<string, string> = {
   payments: "This invoice has payments on it. Delete those first.",
   other: "This job already has another invoice. Void that one first.",
   inqbo: "This invoice is still in QuickBooks. Retry voiding it there first.",
+  fromqbo: "This payment came from QuickBooks. Delete it in QuickBooks; it will disappear here.",
+  qbopayment: "QuickBooks didn't delete the payment, so it was kept here. Try again in a moment.",
 };
 
 const day = (value: string | null) => (value ? formatCalendarDate(value, { dateStyle: "medium" }) : null);
@@ -87,6 +89,8 @@ export default async function InvoicePage({
   const email = customer.email ?? customer.contacts[0]?.email;
   const error = searchParams.error && ERRORS[searchParams.error];
   const qbo = quickBooksState(invoice, customer, connection?.realmId ?? null, qboSettings.enabled);
+  const paymentError = invoice.payments.find((p) => p.qboSyncError)?.qboSyncError;
+  if (!qbo.problem && paymentError) qbo.problem = `A payment didn't reach QuickBooks: ${paymentError}`;
 
   return (
     <main>
@@ -289,14 +293,22 @@ export default async function InvoicePage({
                       {payment.reference ?? "—"}
                       {payment.notes && <div className="row-sub">{payment.notes}</div>}
                     </td>
-                    <td>{payment.recorder.fullName}</td>
+                    <td>{payment.recorder?.fullName ?? "QuickBooks"}</td>
                     <td className="num">{money(payment.amount)}</td>
                     <td className="row-actions">
-                      <ConfirmButton
-                        action={deletePayment.bind(null, invoice.id, payment.id)}
-                        label="Delete"
-                        question={`Delete this ${money(payment.amount)} payment?`}
-                      />
+                      {payment.recordedBy ? (
+                        <ConfirmButton
+                          action={deletePayment.bind(null, invoice.id, payment.id)}
+                          label="Delete"
+                          question={
+                            payment.qboPaymentId
+                              ? `Delete this ${money(payment.amount)} payment here and in QuickBooks?`
+                              : `Delete this ${money(payment.amount)} payment?`
+                          }
+                        />
+                      ) : (
+                        <span className="meta">Change in QuickBooks</span>
+                      )}
                     </td>
                   </tr>
                 ))}
