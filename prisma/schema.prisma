@@ -213,6 +213,10 @@ model Customer {
   notes          String?
   qboId          String?        @map("qbo_id")
   qboSyncStatus  QboSyncStatus? @map("qbo_sync_status")
+  // The QuickBooks company qboId belongs to, and the legal name the customer
+  // has there (checked by someone on Invoices → QuickBooks review).
+  qboRealmId     String?        @map("qbo_realm_id")
+  qboName        String?        @map("qbo_name")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -634,6 +638,9 @@ model Invoice {
   number        Int           @unique @default(autoincrement())
   jobId         String        @map("job_id") @db.Uuid
   qboInvoiceId  String?       @map("qbo_invoice_id")
+  qboRealmId    String?       @map("qbo_realm_id")
+  // Why the last push to QuickBooks failed (null once it succeeds).
+  qboSyncError  String?       @map("qbo_sync_error")
   status        InvoiceStatus @default(draft)
   subject       String?
   message       String?

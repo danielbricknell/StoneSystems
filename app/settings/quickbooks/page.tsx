@@ -3,8 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { getConnection, qboConfig } from "@/lib/qbo";
 import { QBO_ITEM_TYPES, getItemSyncSummary, getSetting } from "@/lib/settings";
 import { listAccounts, type QboAccount } from "@/lib/qbo-items";
+import { invoiceSettingChoices, type QboChoice } from "@/lib/qbo-invoices";
 import {
   disconnectQuickBooks,
+  saveInvoicePushSettings,
   saveItemImportSettings,
   syncItemsNow,
   testQuickBooks,
@@ -19,6 +21,7 @@ const MESSAGES: Record<string, { text: string; tone: "success" | "danger" }> = {
     tone: "success",
   },
   saved: { text: "Item settings saved.", tone: "success" },
+  invoicesSaved: { text: "Invoice settings saved.", tone: "success" },
   synced: { text: "Items synced from QuickBooks.", tone: "success" },
   sync: { text: "The item sync didn't finish — see the details below.", tone: "danger" },
   denied: { text: "Connection cancelled on the QuickBooks screen.", tone: "danger" },
@@ -40,12 +43,13 @@ export default async function QuickBooksSettingsPage({
   searchParams: Record<string, string | undefined>;
 }) {
   const config = qboConfig();
-  const [connection, importTypes, itemAccounts, lastSync, syncedCount] = await Promise.all([
+  const [connection, importTypes, itemAccounts, lastSync, syncedCount, invoiceSettings] = await Promise.all([
     getConnection(),
     getSetting("qbo.items.importTypes"),
     getSetting("qbo.items.accounts"),
     getItemSyncSummary(),
     prisma.inventoryItem.count({ where: { qboItemId: { not: null } } }),
+    getSetting("qbo.invoices"),
   ]);
   // The account pickers need QuickBooks' chart of accounts; if it can't be
   // read, the pickers are left out and "automatic" stays in effect.
@@ -57,6 +61,14 @@ export default async function QuickBooksSettingsPage({
       console.error("Couldn't load QuickBooks accounts:", err);
     }
   }
+  let invoiceChoices: { items: QboChoice[]; taxCodes: QboChoice[] } | null = null;
+  if (connection) {
+    try {
+      invoiceChoices = await invoiceSettingChoices();
+    } catch (err) {
+      console.error("Couldn't load QuickBooks items and tax codes:", err);
+    }
+  }
   const incomeAccounts = accounts?.filter((a) => a.AccountType === "Income") ?? [];
   const expenseAccounts =
     accounts?.filter((a) => ["Cost of Goods Sold", "Expense"].includes(a.AccountType)) ?? [];
@@ -65,7 +77,7 @@ export default async function QuickBooksSettingsPage({
 
   const key =
     searchParams.error ??
-    (["connected", "tested", "disconnected", "saved", "synced"] as const).find(
+    (["connected", "tested", "disconnected", "saved", "invoicesSaved", "synced"] as const).find(
       (flag) => searchParams[flag],
     );
   const message = key ? MESSAGES[key] : undefined;
@@ -255,6 +267,55 @@ export default async function QuickBooksSettingsPage({
           </form>
           {!connection && <p className="meta">Connect QuickBooks to sync items.</p>}
         </div>
+      </div>
+
+      <div className="card" id="invoices">
+        <p className="section-title">Invoices</p>
+        <p className="meta">
+          Marking an invoice as sent creates it in QuickBooks with the same invoice number, lines, discount and tax,
+          ready to send from QuickBooks with its payment link. Later edits update it there; voiding or moving it back
+          to draft voids it there. Customers are only created in QuickBooks after someone checks their legal name on{" "}
+          <Link href="/invoices/quickbooks-review">Invoices → QuickBooks review</Link>.
+        </p>
+        <form action={saveInvoicePushSettings} className="stack">
+          <label className="field-inline">
+            <input type="checkbox" name="enabled" defaultChecked={invoiceSettings.enabled} />
+            Send invoices to QuickBooks
+          </label>
+          {invoiceChoices && (
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="qbo-invoice-item">Item for lines not from QuickBooks</label>
+                <select id="qbo-invoice-item" name="itemId" defaultValue={invoiceSettings.itemId ?? ""}>
+                  <option value="">Automatic (&quot;Services&quot;)</option>
+                  {invoiceChoices.items.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="meta">Used for lines typed in by hand.</p>
+              </div>
+              <div className="field">
+                <label htmlFor="qbo-invoice-tax">Sales tax code</label>
+                <select id="qbo-invoice-tax" name="taxCodeId" defaultValue={invoiceSettings.taxCodeId ?? ""}>
+                  <option value="">Automatic (QuickBooks&apos; default)</option>
+                  {invoiceChoices.taxCodes.map((code) => (
+                    <option key={code.id} value={code.id}>
+                      {code.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="meta">The tax amount is always this app&apos;s, so both totals match.</p>
+              </div>
+            </div>
+          )}
+          <div>
+            <button type="submit" className="btn btn-secondary">
+              Save invoice settings
+            </button>
+          </div>
+        </form>
       </div>
     </>
   );

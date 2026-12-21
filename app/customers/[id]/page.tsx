@@ -206,6 +206,12 @@ export default async function CustomerDetailPage({
               <p className="detail-label">Billing address</p>
               <p>{customer.billingAddress ?? "—"}</p>
             </div>
+            {customer.qboName && (
+              <div>
+                <p className="detail-label">Name in QuickBooks</p>
+                <p>{customer.qboName}</p>
+              </div>
+            )}
           </div>
 
           <div className="card">

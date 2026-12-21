@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { numberOrNull, str } from "@/lib/form-data";
 import { invoiceBalance } from "@/lib/invoices";
+import { pushInvoice, voidInvoiceInQuickBooks } from "@/lib/qbo-invoices";
 import { lineItemData, newLineItemsData } from "@/lib/line-items";
 import { pricingOf, readPricing } from "@/lib/pricing";
 import { BILLING_LIMITS, getSetting } from "@/lib/settings";
@@ -23,6 +24,19 @@ function refreshInvoice(invoiceId: string, jobId: string) {
   revalidatePath("/jobs");
   revalidatePath("/customers", "layout");
   revalidatePath("/");
+}
+
+// Keeps QuickBooks in step after a change has been saved here. A sent invoice
+// is created or updated there; a draft or void one has its QuickBooks copy
+// voided. Failures are kept on the invoice (see lib/qbo-invoices.ts).
+async function syncToQuickBooks(invoiceId: string) {
+  const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+  if (!invoice) return;
+  if (invoice.status === "draft" || invoice.status === "void") {
+    if (invoice.qboInvoiceId) await voidInvoiceInQuickBooks(invoiceId);
+  } else {
+    await pushInvoice(invoiceId);
+  }
 }
 
 // Takes hold of the invoice until the change is saved, so two people (or a
@@ -136,6 +150,7 @@ export async function updateInvoice(invoiceId: string, formData: FormData) {
     });
     return invoice.jobId;
   });
+  await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, jobId);
   redirect(`/invoices/${invoiceId}`);
 }
@@ -149,6 +164,7 @@ export async function markInvoiceSent(invoiceId: string) {
     if (invoice.status === "draft") await tx.invoice.update({ where: { id: invoiceId }, data: sentData(invoice) });
     return invoice.jobId;
   });
+  await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, jobId);
 }
 
@@ -166,6 +182,7 @@ export async function markInvoiceDraft(invoiceId: string) {
     await tx.job.update({ where: { id: invoice.jobId }, data: { status: JobStatus.invoiced } });
     return { jobId: invoice.jobId, error: null };
   });
+  if (!result.error) await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, result.jobId);
   if (result.error) redirect(`/invoices/${invoiceId}?error=${result.error}`);
 }
@@ -184,6 +201,7 @@ export async function voidInvoice(invoiceId: string) {
     await releaseJob(tx, invoice.jobId);
     return { jobId: invoice.jobId, error: null };
   });
+  if (!result.error) await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, result.jobId);
   if (result.error) redirect(`/invoices/${invoiceId}?error=${result.error}`);
 }
@@ -194,13 +212,24 @@ export async function deleteInvoice(invoiceId: string) {
   const jobId = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     if (invoice.status !== "draft" || invoice.payments.length > 0) throw new Error("Only a draft can be deleted");
+    // Its QuickBooks copy couldn't be voided yet; deleting would leave it there unseen.
+    if (invoice.qboInvoiceId) return null;
     await tx.invoiceLineItem.deleteMany({ where: { invoiceId } });
     await tx.invoice.delete({ where: { id: invoiceId } });
     await releaseJob(tx, invoice.jobId);
     return invoice.jobId;
   });
+  if (!jobId) redirect(`/invoices/${invoiceId}?error=inqbo`);
   refreshInvoice(invoiceId, jobId);
   redirect("/invoices");
+}
+
+/** Tries again whatever QuickBooks refused last time (Retry on the invoice). */
+export async function retryQuickBooks(invoiceId: string) {
+  await requirePermission("view_financials");
+  const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  await syncToQuickBooks(invoiceId);
+  refreshInvoice(invoiceId, invoice.jobId);
 }
 
 // ---- Lines, discount and tax ----------------------------------------------------
@@ -213,6 +242,7 @@ async function changeInvoice(invoiceId: string, change: (tx: Tx) => Promise<unkn
     await updateTotal(tx, invoiceId);
     return invoice.jobId;
   });
+  await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, jobId);
 }
 
@@ -271,6 +301,8 @@ export async function recordPayment(invoiceId: string, formData: FormData) {
     return { jobId: invoice.jobId, error: null };
   });
   if (result.error) back(result.error);
+  // A payment on a draft sends it, so QuickBooks gets it like any sent invoice.
+  await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, result.jobId);
   redirect(`/invoices/${invoiceId}`);
 }

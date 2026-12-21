@@ -19,6 +19,7 @@ import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { invoiceStatusLabel } from "@/lib/work-status";
 import { formatCalendarDate, startOfBusinessDay } from "@/lib/time";
+import { countCustomersToReview } from "@/lib/qbo-invoices";
 
 const PATH = "/invoices";
 const STATUS_ORDER = ["overdue", "sent", "draft", "paid", "void"];
@@ -26,10 +27,13 @@ const STATUS_ORDER = ["overdue", "sent", "draft", "paid", "void"];
 export default async function InvoicesPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePermissionOrRedirect("view_financials", "/");
 
-  const stored = await prisma.invoice.findMany({
-    orderBy: { createdAt: "desc" },
-    include: { payments: true, job: { include: { customer: true, property: true } } },
-  });
+  const [stored, toReview] = await Promise.all([
+    prisma.invoice.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { payments: true, job: { include: { customer: true, property: true } } },
+    }),
+    countCustomersToReview(),
+  ]);
   const invoices = stored.map((invoice) => ({
     ...invoice,
     status: invoiceDisplayStatus(invoice),
@@ -87,6 +91,12 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
           New Invoice
         </Link>
       </div>
+      {toReview > 0 && (
+        <p className="notice notice-warning">
+          {toReview === 1 ? "1 customer is" : `${toReview} customers are`} waiting for review before their invoices
+          go to QuickBooks. <Link href="/invoices/quickbooks-review">Review now</Link>
+        </p>
+      )}
 
       <ListOverview
         items={["overdue", "sent", "draft"].map((value) => {
