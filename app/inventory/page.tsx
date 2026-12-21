@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { isAdminRole } from "@/lib/roles";
+import { hasPermission } from "@/lib/permissions";
 import { getItemSyncSummary, getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
 import { ItemRowMenu } from "@/components/ItemRowMenu";
@@ -97,15 +98,23 @@ export default async function InventoryPage({
       getConnection(),
     ]);
   const isAdmin = !!session && isAdminRole(session.roleName);
+  const canViewFinancials = !!session && (await hasPermission(session.userId, "view_financials"));
   const saved = searchParams.saved ? SAVED_MESSAGES[searchParams.saved] : undefined;
 
   return (
     <main>
       <div className="page-header">
         <h1>Inventory</h1>
-        <Link href="/inventory/new" className="btn">
-          + New Item
-        </Link>
+        <div className="page-header-actions">
+          {canViewFinancials && (
+            <Link href="/inventory/stock-report" className="btn btn-secondary">
+              Stock Report
+            </Link>
+          )}
+          <Link href="/inventory/new" className="btn">
+            + New Item
+          </Link>
+        </div>
       </div>
 
       {saved && (
