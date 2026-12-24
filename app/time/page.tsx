@@ -40,6 +40,8 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
     getSetting("timesheets.categories"),
   ]);
 
+  // Taken before reading the entries: approving only covers time seen here.
+  const loadedAt = new Date().toISOString();
   const today = businessDateString();
   const view = param(searchParams, "view") === "day" ? "day" : "week";
   const requested = param(searchParams, "date");
@@ -284,7 +286,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
             {row.entries.length === 0 ? (
               <p className="empty">No time on this day.</p>
             ) : (
-              <EntriesTable days={[{ entries: row.entries }]} canApprove={canApprove} />
+              <EntriesTable days={[{ entries: row.entries }]} canApprove={canApprove} loadedAt={loadedAt} />
             )}
           </details>
         ))

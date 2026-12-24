@@ -6,7 +6,8 @@ import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { businessDateString, formatCalendarDate } from "@/lib/time";
-import { approvePersonTime } from "../actions";
+import { needsReview, waitingForApproval } from "@/lib/time-approval";
+import { approvePersonTime, undoPersonApproval } from "../actions";
 import { EntriesTable, entryDetails } from "../EntriesTable";
 import { TimesheetsHeader } from "../TimesheetsHeader";
 import { clockedInDuring, quickRanges, readRange } from "./range";
@@ -26,7 +27,7 @@ function entryCount(n: number) {
   return `${n} ${n === 1 ? "entry" : "entries"}`;
 }
 
-// Timesheets → By person: pick someone and any dates, check their time, and
+// Timesheets → Approve time: pick someone and any dates, check their time, and
 // approve or export it. With nobody picked, the team and what's left to approve.
 // (Jobber approves a whole pay period at once; Stone Systems prefers per person.)
 export default async function TimeByPersonPage({ searchParams }: { searchParams: SearchParams }) {
@@ -34,7 +35,17 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
   // Taken before reading the entries: approving only covers time seen here.
   const loadedAt = new Date().toISOString();
 
-  const ranges = await quickRanges();
+  const [thisWeek, ...earlierRanges] = await quickRanges();
+  // Time still waiting from before this week: open on dates that include it,
+  // so it can't be missed.
+  const waiting = await waitingForApproval();
+  const ranges = [
+    ...(waiting.from && waiting.from < thisWeek.from
+      ? [{ label: "All to approve", from: waiting.from, to: thisWeek.to }]
+      : []),
+    thisWeek,
+    ...earlierRanges,
+  ];
   const range = readRange(param(searchParams, "from"), param(searchParams, "to"), ranges[0]);
   const { from, to } = range;
 
@@ -62,12 +73,16 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
         entries: theirs,
         minutes: theirs.reduce((sum, e) => sum + workedMinutes(e), 0),
         breaks: theirs.reduce((sum, e) => sum + (e.clockOut ? (e.breakMinutes ?? 0) : 0), 0),
-        pending: theirs.filter((e) => e.clockOut && e.approvalStatus === "pending").length,
+        // What Approve All covers; entries that need review are done one by one.
+        pending: theirs.filter((e) => e.clockOut && e.approvalStatus === "pending" && !needsReview(e)).length,
+        toReview: theirs.filter((e) => e.clockOut && needsReview(e)).length,
         clockedIn: theirs.some((e) => !e.clockOut),
-        needsReview: theirs.some((e) => e.reviewReason),
       };
     });
   const selected = person && rows.find((r) => r.id === person.id);
+  // The next person in the list with time to approve in these dates.
+  const at = selected ? rows.indexOf(selected) : -1;
+  const next = selected && [...rows.slice(at + 1), ...rows.slice(0, at)].find((r) => r.pending + r.toReview > 0);
 
   const days = Array.from(new Set(selected?.entries.map((e) => businessDateString(e.clockIn)))).map((day) => ({
     label: formatCalendarDate(day, { weekday: "long", month: "long", day: "numeric", year: "numeric" }),
@@ -76,18 +91,35 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
 
   // Links leave out a past "approved" message.
   const href = (changes: Record<string, string | null>) =>
-    listHref(PATH, searchParams, { from, to, approved: null, left: null, ...changes });
+    listHref(PATH, searchParams, { from, to, approved: null, left: null, batch: null, undone: null, ...changes });
   const approved = Number(param(searchParams, "approved"));
   const left = Number(param(searchParams, "left"));
+  const undone = Number(param(searchParams, "undone"));
+  const batch = param(searchParams, "batch");
   const today = businessDateString();
 
   return (
     <main>
       <TimesheetsHeader active="by-person" canApprove isAdmin={isAdminRole(session.roleName)} />
+      <p className="page-intro">
+        Check each person&apos;s hours, then approve them. Staff can&apos;t change approved time.
+      </p>
 
       {approved > 0 && (
-        <p className="notice notice-success" role="status">
-          Approved {entryCount(approved)}.
+        <div className="notice notice-success notice-row" role="status">
+          <span>Approved {entryCount(approved)}.</span>
+          {batch && person && (
+            <form action={undoPersonApproval.bind(null, person.id, from, to, batch)}>
+              <button type="submit" className="btn btn-secondary btn-small">
+                Undo
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+      {undone > 0 && (
+        <p className="notice notice-info" role="status">
+          Approval undone for {entryCount(undone)}.
         </p>
       )}
       {left > 0 && selected && selected.pending > 0 && (
@@ -140,6 +172,16 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
 
       {selected ? (
         <>
+          <div className="person-nav">
+            <Link href={href({ person: null })} className="btn-text">
+              ← Everyone
+            </Link>
+            {next && (
+              <Link href={href({ person: next.id })} className="btn-text">
+                Next person: {next.fullName} →
+              </Link>
+            )}
+          </div>
           <div className="schedule-toolbar">
             <h2 className="period-title">{selected.fullName}</h2>
             <div className="schedule-dates">
@@ -154,7 +196,7 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
               {selected.pending > 0 && (
                 <form action={approvePersonTime.bind(null, selected.id, from, to, loadedAt)}>
                   <button type="submit" className="btn">
-                    Approve {entryCount(selected.pending)}
+                    {selected.pending === 1 ? "Approve 1 entry" : `Approve All ${selected.pending} Entries`}
                   </button>
                 </form>
               )}
@@ -176,13 +218,29 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
             </div>
           </div>
 
+          {selected.toReview > 0 && (
+            <p className="notice notice-warning">
+              {selected.toReview === 1 ? "1 entry needs" : `${selected.toReview} entries need`} review and won&apos;t be
+              approved with the rest. Read the reason beside it, then choose Looks right to approve it, or Edit to fix it.
+            </p>
+          )}
+          {selected.pending + selected.toReview === 0 && days.length > 0 && !selected.clockedIn && (
+            <p className="notice notice-success">
+              {selected.fullName}&apos;s time in these dates is approved ✓{!next && " Nobody else is waiting."}
+            </p>
+          )}
           {selected.clockedIn && (
             <p className="meta">Still clocked in. That entry can be approved once they clock out.</p>
           )}
           {days.length === 0 ? (
             <p className="empty">No time in these dates.</p>
           ) : (
-            <EntriesTable days={days} canApprove />
+            <EntriesTable
+              days={days}
+              canApprove
+              loadedAt={loadedAt}
+              back={`${PATH}?person=${selected.id}&from=${from}&to=${to}`}
+            />
           )}
         </>
       ) : (
@@ -202,7 +260,7 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
                   <th>Team member</th>
                   <th className="num">Hours</th>
                   <th className="num">Breaks</th>
-                  <th className="num">To approve</th>
+                  <th className="num">Approval</th>
                 </tr>
               </thead>
               <tbody>
@@ -218,7 +276,7 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
                             {row.fullName}
                           </Link>
                           {row.clockedIn && <span className="badge badge-info person-badge">Clocked in</span>}
-                          {row.needsReview && <span className="badge badge-danger person-badge">Needs review</span>}
+                          {row.toReview > 0 && <span className="badge badge-danger person-badge">Needs review</span>}
                         </span>
                       </span>
                     </td>
@@ -228,8 +286,21 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
                     <td className="num" data-label="Breaks">
                       {formatHoursMinutes(row.breaks)}
                     </td>
-                    <td className="num" data-label="To approve">
-                      {row.pending > 0 ? entryCount(row.pending) : "—"}
+                    <td className="num" data-label="Approval">
+                      {row.pending + row.toReview > 0 ? (
+                        <span className="approval-cell">
+                          <span className="meta">{entryCount(row.pending + row.toReview)}</span>
+                          <Link href={href({ person: row.id })} className="btn btn-small">
+                            Review &amp; approve
+                          </Link>
+                        </span>
+                      ) : row.entries.length === 0 ? (
+                        <span className="muted">No time</span>
+                      ) : row.entries.some((e) => e.clockOut) ? (
+                        <span className="badge badge-success">Approved ✓</span>
+                      ) : (
+                        <span className="muted">Not finished</span>
+                      )}
                     </td>
                   </tr>
                 ))}

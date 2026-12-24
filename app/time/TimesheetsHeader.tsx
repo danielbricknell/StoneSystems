@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { waitingForApproval } from "@/lib/time-approval";
 
 // "Timesheets" heading with Jobber's tabs. Only people who approve time see
-// the By person tab; admins also get the gear for the Timesheets settings.
-export function TimesheetsHeader({
+// the Approve time tab, with how many people are waiting; admins also get the gear for the Timesheets settings.
+export async function TimesheetsHeader({
   active,
   canApprove,
   isAdmin,
@@ -11,6 +12,7 @@ export function TimesheetsHeader({
   canApprove: boolean;
   isAdmin: boolean;
 }) {
+  const waiting = canApprove ? (await waitingForApproval()).people : 0;
   return (
     <>
       <div className="page-header">
@@ -30,7 +32,13 @@ export function TimesheetsHeader({
             Timesheets
           </Link>
           <Link href="/time/by-person" className={`tab-link${active === "by-person" ? " tab-link-active" : ""}`}>
-            By person
+            Approve time{" "}
+            {waiting > 0 && (
+              <span className="tab-count">
+                {waiting}
+                <span className="visually-hidden"> {waiting === 1 ? "person" : "people"} waiting</span>
+              </span>
+            )}
           </Link>
         </nav>
       )}

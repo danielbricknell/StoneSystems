@@ -1,10 +1,14 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { LiveTimer } from "@/components/LiveTimer";
-import { formatEnum, statusBadgeClass } from "@/lib/format";
+import { statusBadgeClass } from "@/lib/format";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { businessDateString, formatShortDate, formatTime } from "@/lib/time";
-import { workTitle } from "@/lib/time-work";
+import { editStartHref } from "@/lib/time-back";
+import { APPROVAL_LABELS, workTitle } from "@/lib/time-work";
+import { needsReview } from "@/lib/time-approval";
+import { approveEntry, undoEntryApproval } from "./actions";
+import { RowApproval } from "./RowApproval";
 import { ReviewFlag } from "./ReviewFlag";
 
 /** What a time entry has to be loaded with to be listed here. */
@@ -23,15 +27,22 @@ function formatBeside(clockIn: Date, other: Date): string {
 }
 
 // One person's time entries, under a heading per day when days have a label.
+// People who approve time can approve each row; `loadedAt` is when the entries
+// were read, so they only approve what they've seen. `back` is where Edit
+// returns to.
 export function EntriesTable({
   days,
   canApprove,
+  loadedAt,
+  back,
 }: {
   days: { label?: string; entries: Entry[] }[];
   canApprove: boolean;
+  loadedAt: string;
+  back?: string;
 }) {
   return (
-    <div className="table-scroll">
+    <div className="table-scroll entries-scroll">
       <table className="table-compact">
         <thead>
           <tr>
@@ -77,18 +88,28 @@ export function EntriesTable({
                   {entry.clockOut ? formatHoursMinutes(workedMinutes(entry)) : <LiveTimer since={entry.clockIn} />}
                 </td>
                 <td>
-                  <span className={statusBadgeClass(entry.approvalStatus)}>{formatEnum(entry.approvalStatus)}</span>
+                  <span className={statusBadgeClass(entry.approvalStatus)}>{APPROVAL_LABELS[entry.approvalStatus]}</span>
                   {entry.jobId && !entry.billable && <span className="badge">Not billable</span>}
                   {entry.approvalStatus === "approved" && entry.approver && entry.approvedAt && (
                     <div className="row-sub">
                       by {entry.approver.fullName}, {formatShortDate(entry.approvedAt)}
                     </div>
                   )}
-                  <ReviewFlag reason={entry.reviewReason} />
+                  <ReviewFlag reason={entry.reviewReason} settled={!needsReview(entry)} />
                 </td>
                 <td className="row-actions">
+                  {canApprove && entry.clockOut && entry.approvalStatus === "pending" && (
+                    <RowApproval
+                      action={approveEntry.bind(null, entry.id, loadedAt)}
+                      label={needsReview(entry) ? "Looks right" : "Approve"}
+                      primary
+                    />
+                  )}
+                  {canApprove && entry.approvalStatus === "approved" && (
+                    <RowApproval action={undoEntryApproval.bind(null, entry.id)} label="Undo approval" />
+                  )}
                   {(canApprove || entry.approvalStatus !== "approved") && (
-                    <Link href={`/time/${entry.id}`} className="btn-text">
+                    <Link href={back ? editStartHref(entry.id, back) : `/time/${entry.id}`} className="btn-text">
                       Edit
                     </Link>
                   )}

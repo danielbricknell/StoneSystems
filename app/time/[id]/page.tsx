@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { getSetting } from "@/lib/settings";
 import { businessDateString } from "@/lib/time";
+import { needsReview } from "@/lib/time-approval";
 import { readBack } from "@/lib/time-back";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { deleteTimeEntry, updateTimeEntry } from "../actions";
@@ -51,7 +52,7 @@ export default async function EditTimeEntryPage({
           Not saved. {error}
         </p>
       )}
-      <ReviewFlag reason={entry.reviewReason} />
+      <ReviewFlag reason={entry.reviewReason} settled={!needsReview(entry)} />
       {entry.approvalStatus === "approved" && (
         <p className="notice notice-info">This time is approved. Saving a change means it needs approving again.</p>
       )}
@@ -73,7 +74,7 @@ export default async function EditTimeEntryPage({
           </button>
         </div>
       </form>
-      <ConfirmButton action={deleteTimeEntry.bind(null, entry.id)} label="Delete Time Entry" question="Delete this time entry?" />
+      <ConfirmButton action={deleteTimeEntry.bind(null, entry.id, back)} label="Delete Time Entry" question="Delete this time entry?" />
     </main>
   );
 }
