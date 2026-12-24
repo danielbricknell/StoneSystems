@@ -5,5 +5,5 @@ export const TIME_ENTRY_ERRORS: Record<string, string> = {
   future: "Time can't be in the future.",
   break: "The break can't be longer than the time worked.",
   overlap: "That overlaps another time entry for the same person.",
-  open: "They're already clocked in. Clock them out first.",
+  open: "That timer is already running.",
 };

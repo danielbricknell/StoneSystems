@@ -6,13 +6,14 @@
 // change clashes with what happened meanwhile, it's still saved and the time
 // entry is flagged for the office to review on Timesheets.
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { formatDateTime } from "./time";
-import { workTitle } from "./time-work";
+import { CLOCK_TOLERANCE_MS, GENERAL_WORK, createTimer, joinReasons, lockTimers, openTimers, switchTimer } from "./timers";
 
 export type FieldChange =
   | { id: string; userId: string; type: "note"; jobId: string; body: string; at: string }
-  | { id: string; userId: string; type: "clock-in"; jobId: string; at: string }
+  | { id: string; userId: string; type: "clock-in"; jobId: string | null; at: string } // no job: General time
   // Complete Visit / Mark incomplete on one of my own visits.
   | {
       id: string;
@@ -33,6 +34,10 @@ export type FieldChange =
       // clocked in offline (its clock-in change id).
       timeEntryId?: string;
       clockInChangeId?: string;
+      // What the person did: stopped a job's timer and went back to General
+      // time (that new entry gets this change's id as its clock-in id), or
+      // went off the clock. Not sent by copies of the app from before General.
+      then?: "general" | "off";
     };
 
 export type ChangeResult = {
@@ -44,7 +49,7 @@ export type ChangeResult = {
 
 // Phones' clocks can be a little off; a time further ahead than this is
 // treated as wrong (technical constant, not a business setting).
-const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+const FUTURE_TOLERANCE_MS = CLOCK_TOLERANCE_MS;
 const MAX_NOTE_LENGTH = 10_000;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -53,8 +58,8 @@ function parseChange(raw: unknown): FieldChange | null {
   const c = raw as Record<string, unknown>;
   const ok = (v: unknown) => typeof v === "string" && UUID.test(v);
   if (!ok(c.id) || !ok(c.userId) || typeof c.at !== "string") return null;
-  // Everything is about a job, except clocking out of a category.
-  if (!ok(c.jobId) && !(c.type === "clock-out" && c.jobId == null)) return null;
+  // Everything is about a job, except timers for General or a category.
+  if (!ok(c.jobId) && !((c.type === "clock-in" || c.type === "clock-out") && c.jobId == null)) return null;
   if (Number.isNaN(Date.parse(c.at))) return null;
   if (c.type === "note") {
     return typeof c.body === "string" && c.body.trim() ? (c as FieldChange) : null;
@@ -66,6 +71,7 @@ function parseChange(raw: unknown): FieldChange | null {
   if (c.type === "clock-out") {
     if (c.timeEntryId !== undefined && !ok(c.timeEntryId)) return null;
     if (c.clockInChangeId !== undefined && !ok(c.clockInChangeId)) return null;
+    if (c.then !== undefined && c.then !== "general" && c.then !== "off") return null;
     return c.timeEntryId || c.clockInChangeId ? (c as FieldChange) : null;
   }
   return null;
@@ -78,11 +84,6 @@ export function changeTime(at: string, now: Date): { time: Date; problem: string
     return { time: now, problem: `The phone's clock was ahead (it said ${formatDateTime(time)}); the sync time was used.` };
   }
   return { time, problem: null };
-}
-
-function joinReasons(...reasons: (string | null | undefined)[]) {
-  const list = reasons.filter(Boolean);
-  return list.length ? list.join(" ") : null;
 }
 
 async function applyOne(userId: string, change: FieldChange, now: Date): Promise<ChangeResult> {
@@ -123,70 +124,91 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
   }
 
   if (change.type === "clock-in") {
-    if (await prisma.timeEntry.findUnique({ where: { clockInChangeId: id } })) return { id, status: "duplicate" };
-    const { time, problem } = changeTime(change.at, now);
-    const open = await prisma.timeEntry.findFirst({
-      where: { userId, clockOut: null },
-      include: { job: { select: { title: true } } },
+    return prisma.$transaction(async (tx): Promise<ChangeResult> => {
+      await lockTimers(tx, userId);
+      if (await tx.timeEntry.findUnique({ where: { clockInChangeId: id } })) return { id, status: "duplicate" };
+      const { time, problem } = changeTime(change.at, now);
+      const work = change.jobId ? { jobId: change.jobId, category: null } : GENERAL_WORK;
+      await switchTimer(tx, userId, work, time, { clockInChangeId: id, reviewReason: problem });
+      return { id, status: "applied" };
     });
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { laborCostPerHour: true } });
-    await prisma.timeEntry.create({
-      data: {
-        userId,
-        laborRate: user.laborCostPerHour,
-        jobId: change.jobId,
-        clockIn: time,
-        clockInChangeId: id,
-        reviewReason: joinReasons(
-          problem,
-          open
-            ? `Clocked in offline while still clocked in on "${workTitle(open)}" since ${formatDateTime(open.clockIn)}.`
-            : null,
-        ),
-      },
-    });
-    return { id, status: "applied" };
   }
 
-  // clock-out
-  if (await prisma.timeEntry.findUnique({ where: { clockOutChangeId: id } })) return { id, status: "duplicate" };
-  const entry = change.timeEntryId
-    ? await prisma.timeEntry.findUnique({ where: { id: change.timeEntryId } })
-    : await prisma.timeEntry.findUnique({ where: { clockInChangeId: change.clockInChangeId! } });
-  if (!entry || entry.userId !== userId) {
-    return { id, status: "rejected", message: "The time entry to clock out of wasn't found." };
-  }
+  return prisma.$transaction((tx) => applyClockOut(tx, userId, change, now));
+}
+
+async function applyClockOut(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  change: Extract<FieldChange, { type: "clock-out" }>,
+  now: Date,
+): Promise<ChangeResult> {
+  const { id } = change;
+  await lockTimers(tx, userId);
+  if (await tx.timeEntry.findUnique({ where: { clockOutChangeId: id } })) return { id, status: "duplicate" };
   const { time, problem } = changeTime(change.at, now);
+  const entry = await tx.timeEntry.findUnique({
+    where: change.timeEntryId ? { id: change.timeEntryId } : { clockInChangeId: change.clockInChangeId! },
+  });
+  const found = entry?.userId === userId ? entry : null;
+  // Timers the phone may not have known about, e.g. started on the website.
+  const others = (await openTimers(tx, userId)).filter((e) => e.id !== found?.id && e.clockIn <= time);
 
-  if (entry.clockOut) {
+  // Off the clock means every timer stops, not only the one the phone knew.
+  if (change.then === "off") {
+    for (const other of others) {
+      await tx.timeEntry.update({
+        where: { id: other.id },
+        data: { clockOut: time, reviewReason: joinReasons(other.reviewReason, problem) },
+      });
+    }
+  }
+  const stoppedOthers = change.then === "off" && others.length > 0;
+
+  if (!found) {
+    return stoppedOthers
+      ? { id, status: "applied" }
+      : { id, status: "rejected", message: "The time entry to clock out of wasn't found." };
+  }
+
+  if (found.clockOut) {
     // Already clocked out (e.g. from another device): keep that time, but
     // record the offline one for the office.
-    await prisma.timeEntry.update({
-      where: { id: entry.id },
+    await tx.timeEntry.update({
+      where: { id: found.id },
       data: {
         clockOutChangeId: id,
         reviewReason: joinReasons(
-          entry.reviewReason,
-          `Also clocked out offline at ${formatDateTime(time)}; kept the earlier clock-out.`,
+          found.reviewReason,
+          stoppedOthers ? null : `Also clocked out offline at ${formatDateTime(time)}; kept the earlier clock-out.`,
         ),
       },
     });
+    // The phone went on showing General time, so that time is kept too.
+    if (change.then === "general" && others.length === 0) {
+      await createTimer(tx, userId, GENERAL_WORK, time, {
+        clockInChangeId: id,
+        reviewReason: "Went back to General time offline, after already being clocked out on another device.",
+      });
+    }
     return { id, status: "applied" };
   }
 
-  const beforeClockIn = time < entry.clockIn;
-  await prisma.timeEntry.update({
-    where: { id: entry.id },
+  const beforeClockIn = time < found.clockIn;
+  const end = beforeClockIn ? found.clockIn : time;
+  await tx.timeEntry.update({
+    where: { id: found.id },
     data: {
-      clockOut: beforeClockIn ? entry.clockIn : time,
+      clockOut: end,
       clockOutChangeId: id,
       reviewReason: joinReasons(
-        entry.reviewReason,
+        found.reviewReason,
         problem,
         beforeClockIn ? `The phone's clock-out time (${formatDateTime(time)}) was before the clock-in.` : null,
       ),
     },
   });
+  if (change.then === "general") await createTimer(tx, userId, GENERAL_WORK, end, { clockInChangeId: id });
   return { id, status: "applied" };
 }
 

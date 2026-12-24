@@ -1,5 +1,7 @@
-// "Job or category" when logging time: the business's categories (driving,
-// supplies, ...) first, then the jobs.
+import { withGeneral } from "@/lib/time-work";
+
+// "Job or category" when logging time: General and the business's categories
+// (driving, supplies, ...) first, then the jobs.
 export function WorkSelect({
   jobs,
   categories,
@@ -16,15 +18,13 @@ export function WorkSelect({
       <label htmlFor="work">{label}</label>
       <select id="work" name="work" required defaultValue={defaultValue}>
         <option value="">Select a job or category</option>
-        {categories.length > 0 && (
-          <optgroup label="Not for a job">
-            {categories.map((category) => (
-              <option key={category} value={`category:${category}`}>
-                {category}
-              </option>
-            ))}
-          </optgroup>
-        )}
+        <optgroup label="Not for a job">
+          {withGeneral(categories).map((category) => (
+            <option key={category} value={`category:${category}`}>
+              {category}
+            </option>
+          ))}
+        </optgroup>
         <optgroup label="Jobs">
           {jobs.map((job) => (
             <option key={job.id} value={`job:${job.id}`}>

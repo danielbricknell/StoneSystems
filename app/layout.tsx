@@ -8,7 +8,10 @@ import { isAdminRole, isFieldTechRole } from "@/lib/roles";
 import SidebarNav from "@/components/SidebarNav";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { SettingsMenu } from "@/components/SettingsMenu";
+import { TimerBar } from "@/components/TimerBar";
+import { prisma } from "@/lib/prisma";
 import { getSetting } from "@/lib/settings";
+import { workTitle } from "@/lib/time-work";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { ClearOfflineData, OfflineSync } from "@/components/OfflineSync";
 
@@ -49,6 +52,14 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
+  const asOf = new Date().toISOString();
+  const timer = session
+    ? await prisma.timeEntry.findFirst({
+        where: { userId: session.userId, clockOut: null },
+        orderBy: { clockIn: "desc" },
+        include: { job: { select: { title: true } } },
+      })
+    : null;
 
   return (
     <html lang="en" className={montserrat.variable}>
@@ -72,6 +83,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                   />
                 </div>
               </header>
+              <TimerBar
+                asOf={asOf}
+                timer={timer && { jobId: timer.jobId, title: workTitle(timer), since: timer.clockIn.toISOString() }}
+              />
               <div className="app-content">{children}</div>
             </div>
             <MobileTabBar canCreate={!isFieldTechRole(session.roleName)} />

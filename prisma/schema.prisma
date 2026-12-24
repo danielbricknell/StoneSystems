@@ -520,7 +520,7 @@ model TimeEntry {
   id                String                  @id @default(uuid()) @db.Uuid
   userId            String                  @map("user_id") @db.Uuid
   // Time is either on a job or under a category from Settings → Timesheets
-  // (driving, supplies, ...), never both.
+  // (driving, supplies, ...) or the built-in "General", never both.
   jobId             String?                 @map("job_id") @db.Uuid
   category          String?
   // The person's labor cost per hour when the entry was made.
@@ -530,6 +530,8 @@ model TimeEntry {
   // The first start time, once someone has changed it by hand (null = never
   // changed, or changed back).
   originalClockIn   DateTime?               @map("original_clock_in")
+  // Started while on General time: General starts again when this is stopped.
+  resumeGeneral     Boolean                 @default(false) @map("resume_general")
   breakMinutes      Int?                    @map("break_minutes")
   billable          Boolean                 @default(true)
   notes             String?

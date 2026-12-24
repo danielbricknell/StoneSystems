@@ -18,7 +18,9 @@ import {
   syncOutbox,
   WORK_PACK_EVENT,
 } from "@/lib/offline-store";
+import { isGeneralTimer, openTimer, stopChange, type OpenTimer } from "@/lib/open-timer";
 import { editStartHref } from "@/lib/time-back";
+import { GENERAL } from "@/lib/time-work";
 import type { WorkPack, WorkPackVisit } from "@/lib/work-pack";
 
 // Times here use the device's own time zone (the offline-mode exception to
@@ -79,37 +81,6 @@ function useOutbox(userId: string | undefined) {
   }, []);
   // Only this person's own changes are shown (and sent).
   return items.filter((item) => item.userId === userId);
-}
-
-type OpenTimer = {
-  jobId: string | null; // null: clocked in under a category
-  jobTitle: string;
-  since: string;
-  timeEntryId?: string; // clocked in online
-  clockInChangeId?: string; // clocked in on this device, maybe not sent yet
-};
-
-// Am I clocked in right now? What the server last said, then the changes
-// made on this device since.
-function openTimer(pack: WorkPack, outbox: OutboxItem[]): OpenTimer | null {
-  let open: OpenTimer | null = pack.openEntry
-    ? {
-        jobId: pack.openEntry.jobId,
-        jobTitle: pack.openEntry.jobTitle,
-        since: pack.openEntry.clockIn,
-        timeEntryId: pack.openEntry.id,
-      }
-    : null;
-  for (const item of outbox) {
-    if (item.error) continue;
-    if (item.type === "clock-in") {
-      const title = pack.visits.find((v) => v.job.id === item.jobId)?.job.title ?? "a job";
-      open = { jobId: item.jobId, jobTitle: title, since: item.at, clockInChangeId: item.id };
-    } else if (item.type === "clock-out") {
-      open = null;
-    }
-  }
-  return open;
 }
 
 function useVisitHash() {
@@ -285,6 +256,8 @@ export function MyVisits() {
     <>
       <div className="page-header">
         <h1>My Visits</h1>
+        {/* While I'm on the clock, the bar at the top has Clock Out. */}
+        {!runningTimer && <ClockInGeneral />}
       </div>
       {status}
       {problems}
@@ -324,6 +297,24 @@ export function MyVisits() {
   );
 }
 
+// General time, until a job's timer is started. Works without signal.
+function ClockInGeneral() {
+  const [busy, setBusy] = useState(false);
+  async function clockIn() {
+    setBusy(true);
+    try {
+      await queueChange({ type: "clock-in", jobId: null });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button type="button" className="btn" onClick={clockIn} disabled={busy}>
+      Clock In
+    </button>
+  );
+}
+
 function describeChange(item: OutboxItem, pack: WorkPack | null) {
   const title = pack?.visits.find((v) => v.job.id === item.jobId)?.job.title ?? "a job";
   const when = dateTimeFormat.format(new Date(item.at));
@@ -335,6 +326,7 @@ function describeChange(item: OutboxItem, pack: WorkPack | null) {
   if (item.type === "visit-status") {
     return `${item.status === "done" ? "Complete visit" : "Mark visit incomplete"} on ${title} (${when})`;
   }
+  if (!item.jobId) return `${item.type === "clock-in" ? "Clock in" : "Clock out"}, ${GENERAL} time (${when})`;
   return `${item.type === "clock-in" ? "Clock in" : "Clock out"} on ${title} (${when})`;
 }
 
@@ -361,6 +353,8 @@ function VisitDetail({
       item.type === "note" && item.jobId === job.id && !item.error,
   );
   const onThisJob = timer?.jobId === job.id;
+  // Just stopped this job's timer and went back to General time.
+  const [wentBack, setWentBack] = useState(false);
   const pendingStatus = outbox
     .filter(
       (item): item is Extract<OutboxItem, { type: "visit-status" }> =>
@@ -383,15 +377,11 @@ function VisitDetail({
     }
   }
   const clockIn = () => run(() => queueChange({ type: "clock-in", jobId: job.id }));
-  const clockOut = (open: OpenTimer) =>
-    run(() =>
-      queueChange({
-        type: "clock-out",
-        jobId: open.jobId,
-        timeEntryId: open.timeEntryId,
-        clockInChangeId: open.timeEntryId ? undefined : open.clockInChangeId,
-      }),
-    );
+  const stop = (open: OpenTimer) =>
+    run(async () => {
+      await queueChange(stopChange(open, open.resumeGeneral ? "general" : "off"));
+      setWentBack(open.resumeGeneral);
+    });
   async function addNote(event: React.FormEvent) {
     event.preventDefault();
     const body = noteBody.trim();
@@ -491,27 +481,30 @@ function VisitDetail({
               <LiveTimer since={timer.since} />
             </p>
             <p className="meta">Clocked in at {timeFormat.format(new Date(timer.since))}</p>
-            <button type="button" className="btn" onClick={() => clockOut(timer)} disabled={busy}>
-              Clock Out · <LiveTimer since={timer.since} />
+            <button type="button" className="btn" onClick={() => stop(timer)} disabled={busy}>
+              {timer.resumeGeneral ? "Stop Timer" : "Clock Out"} · <LiveTimer since={timer.since} />
             </button>
             {editStart}
-          </>
-        ) : timer ? (
-          <>
-            <p>
-              You&apos;re clocked in on <strong>{timer.jobTitle}</strong> (
-              <LiveTimer since={timer.since} />, since {timeFormat.format(new Date(timer.since))}). Clock out of
-              it before clocking in here.
-            </p>
-            <button type="button" className="btn btn-secondary" onClick={() => clockOut(timer)} disabled={busy}>
-              Clock out of {timer.jobTitle}
-            </button>
-            {editStart}
+            {timer.resumeGeneral && (
+              <p className="meta">You&apos;ll go back to General time. Done working? Use Clock Out at the top instead.</p>
+            )}
           </>
         ) : (
-          <button type="button" className="btn" onClick={clockIn} disabled={busy}>
-            Clock In
-          </button>
+          <>
+            {timer && wentBack && isGeneralTimer(timer) ? (
+              <p className="notice notice-warning" role="status">
+                <strong>You&apos;re still on the clock.</strong> This job&apos;s timer stopped and General time is running
+                again. Clock out when you&apos;re done working.
+              </p>
+            ) : timer ? (
+              <p className="meta">
+                You&apos;re timing <strong>{timer.jobTitle}</strong>. Clocking in here stops that timer.
+              </p>
+            ) : null}
+            <button type="button" className="btn" onClick={clockIn} disabled={busy}>
+              Clock In
+            </button>
+          </>
         )}
         {!online && <p className="meta">Saved on this device; it syncs when you&apos;re back online.</p>}
       </div>

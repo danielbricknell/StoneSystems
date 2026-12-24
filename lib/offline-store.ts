@@ -147,8 +147,8 @@ export type PhotoChange = {
 export type OutboxItem = (FieldChange | PhotoChange) & { error?: string };
 type NewChange =
   | { type: "note"; jobId: string; body: string }
-  | { type: "clock-in"; jobId: string }
-  | { type: "clock-out"; jobId: string | null; timeEntryId?: string; clockInChangeId?: string }
+  | { type: "clock-in"; jobId: string | null }
+  | { type: "clock-out"; jobId: string | null; timeEntryId?: string; clockInChangeId?: string; then: "general" | "off" }
   | { type: "visit-status"; jobId: string; appointmentId: string; status: "done" | "scheduled" };
 
 // Photos are shrunk on the phone before saving: quicker to send on a weak
