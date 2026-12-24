@@ -26,7 +26,7 @@ export default async function CompanySettingsPage({
   return (
     <>
       <div className="page-header">
-        <h1>Company settings</h1>
+        <h1>Company Settings</h1>
       </div>
 
       {searchParams.saved && (
