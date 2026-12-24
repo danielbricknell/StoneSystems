@@ -20,7 +20,7 @@ function depotData(formData: FormData) {
 }
 
 function refreshDepots() {
-  revalidatePath("/depots");
+  revalidatePath("/offices");
   revalidatePath("/schedule");
   revalidatePath("/inventory", "layout");
 }
@@ -29,12 +29,12 @@ export async function createDepot(formData: FormData) {
   await requirePermission("edit_jobs");
   await prisma.depot.create({ data: depotData(formData) });
   refreshDepots();
-  redirect("/depots");
+  redirect("/offices");
 }
 
 export async function updateDepot(depotId: string, formData: FormData) {
   await requirePermission("edit_jobs");
   await prisma.depot.update({ where: { id: depotId }, data: depotData(formData) });
   refreshDepots();
-  redirect("/depots");
+  redirect("/offices");
 }

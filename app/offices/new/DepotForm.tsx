@@ -66,9 +66,9 @@ export function DepotForm({
 
       <div className="button-row">
         <button type="submit" className="btn">
-          Save Depot
+          Save Office
         </button>
-        <Link href="/depots" className="btn btn-secondary">
+        <Link href="/offices" className="btn btn-secondary">
           Cancel
         </Link>
       </div>

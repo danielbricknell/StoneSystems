@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
     : "all";
   const { rows, totals } = await stockReport({
     status,
-    depotId: params.get("depot") || null,
+    depotId: params.get("location") || null,
     q: params.get("q") ?? "",
   });
 

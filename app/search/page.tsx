@@ -341,11 +341,11 @@ export default async function SearchPage({
 
       {depots.length > 0 && (
         <div className="card">
-          <p className="section-title">Depots</p>
+          <p className="section-title">Offices</p>
           <div className="stack">
             {depots.map((depot) => (
               <div key={depot.id}>
-                <Link href={`/depots/${depot.id}`}>{depot.name}</Link>
+                <Link href={`/offices/${depot.id}`}>{depot.name}</Link>
                 <p className="meta">{formatEnum(depot.type)}</p>
               </div>
             ))}

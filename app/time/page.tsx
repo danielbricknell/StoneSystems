@@ -5,8 +5,7 @@ import { hasPermission } from "@/lib/permissions";
 import { isAdminRole } from "@/lib/roles";
 import { getSetting } from "@/lib/settings";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
-import { formatEnum, statusBadgeClass } from "@/lib/format";
-import { formatHoursMinutes, workedMinutes } from "@/lib/pay-periods";
+import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { LiveTimer } from "@/components/LiveTimer";
 import { ListFilters } from "@/components/ListFilters";
@@ -24,18 +23,11 @@ import {
   startOfCalendarWeek,
 } from "@/lib/time";
 import { TimesheetsHeader } from "./TimesheetsHeader";
-import { ReviewFlag } from "./ReviewFlag";
+import { EntriesTable, entryDetails } from "./EntriesTable";
 import { TIME_ENTRY_ERRORS } from "./entry-errors";
 import { clockInFromTimesheets, clockOut } from "./actions";
 
 const PATH = "/time";
-
-// Jobber-style: the day once, then just the times. An end time on a later
-// day (overnight shift) also shows its date.
-function formatEnd(clockIn: Date, clockOutAt: Date): string {
-  if (businessDateString(clockIn) === businessDateString(clockOutAt)) return formatTime(clockOutAt);
-  return `${formatShortDate(clockOutAt)}, ${formatTime(clockOutAt)}`;
-}
 
 // Timesheets, after Jobber's: a Day or Week of time per team member with
 // totals. People who approve time see everyone; others see their own.
@@ -73,7 +65,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
         ...(canApprove ? {} : { userId: session.userId }),
       },
       orderBy: { clockIn: "asc" },
-      include: { job: { include: { customer: true } } },
+      include: entryDetails,
     }),
     prisma.timeEntry.findMany({
       where: { clockOut: null, ...(canApprove ? {} : { userId: session.userId }) },
@@ -231,7 +223,15 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
             <tbody>
               {rows.map((row) => (
                 <tr key={row.person.id}>
-                  <td>{row.person.fullName}</td>
+                  <td>
+                    {canApprove ? (
+                      <Link href={`/time/by-person?person=${row.person.id}&from=${first}&to=${days[6]}`}>
+                        {row.person.fullName}
+                      </Link>
+                    ) : (
+                      row.person.fullName
+                    )}
+                  </td>
                   {row.byDay.map((list, i) => (
                     <td key={days[i]} className={`num${days[i] === today ? " is-today" : ""}`}>
                       <Link
@@ -282,51 +282,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
             {row.entries.length === 0 ? (
               <p className="empty">No time on this day.</p>
             ) : (
-              <div className="table-scroll">
-                <table className="table-compact">
-                  <thead>
-                    <tr>
-                      <th>Job or category</th>
-                      <th>Start</th>
-                      <th>End</th>
-                      <th>Break</th>
-                      <th>Duration</th>
-                      <th>Status</th>
-                      <th>
-                        <span className="visually-hidden">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {row.entries.map((entry) => (
-                      <tr key={entry.id}>
-                        <td className="cell-text">
-                          {entry.jobId ? <Link href={`/jobs/${entry.jobId}`}>{workTitle(entry)}</Link> : workTitle(entry)}
-                          <div className="row-sub">{entry.notes ?? entry.job?.customer.name}</div>
-                        </td>
-                        <td className="nowrap">{formatTime(entry.clockIn)}</td>
-                        <td className="nowrap">{entry.clockOut ? formatEnd(entry.clockIn, entry.clockOut) : "In progress"}</td>
-                        <td className="nowrap">{entry.breakMinutes ? formatHoursMinutes(entry.breakMinutes) : "—"}</td>
-                        <td className="nowrap">
-                          {entry.clockOut ? formatHoursMinutes(workedMinutes(entry)) : <LiveTimer since={entry.clockIn} />}
-                        </td>
-                        <td>
-                          <span className={statusBadgeClass(entry.approvalStatus)}>{formatEnum(entry.approvalStatus)}</span>
-                          {entry.jobId && !entry.billable && <span className="badge">Not billable</span>}
-                          <ReviewFlag reason={entry.reviewReason} />
-                        </td>
-                        <td className="row-actions">
-                          {(canApprove || entry.approvalStatus !== "approved") && (
-                            <Link href={`/time/${entry.id}`} className="btn-text">
-                              Edit
-                            </Link>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <EntriesTable days={[{ entries: row.entries }]} canApprove={canApprove} />
             )}
           </details>
         ))

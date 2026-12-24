@@ -38,7 +38,7 @@ export function UserFields({ user, roles, depots }: { user?: UserValues; roles: 
         </select>
       </div>
       <div className="field">
-        <label htmlFor="depotId">Home Depot *</label>
+        <label htmlFor="depotId">Home Office *</label>
         <select id="depotId" name="depotId" required defaultValue={user?.depotId}>
           {depots.map((depot) => (
             <option key={depot.id} value={depot.id}>

@@ -32,7 +32,7 @@ export default async function UsersPage({ searchParams }: { searchParams: { save
             <tr>
               <th>Name</th>
               <th>Role</th>
-              <th>Depot</th>
+              <th>Office</th>
               <th>Email</th>
               <th>Status</th>
             </tr>

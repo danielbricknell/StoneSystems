@@ -1,6 +1,6 @@
 // What a job cost: materials (unit cost of its lines), labor and expenses.
 
-import { workedMinutes } from "./pay-periods";
+import { workedMinutes } from "./hours";
 import { toNumber } from "./totals";
 
 type Num = number | { toNumber(): number } | null;

@@ -239,21 +239,6 @@ export async function saveTimeCategories(formData: FormData) {
   redirect("/settings/timesheets?saved=1");
 }
 
-export async function saveTimesheetSettings(formData: FormData) {
-  const session = await requireAdmin();
-  try {
-    await setSetting(
-      "timesheets.payPeriod",
-      { frequency: formData.get("frequency"), startsOn: formData.get("startsOn") },
-      session.userId,
-    );
-  } catch {
-    redirect("/settings/timesheets?error=1");
-  }
-  revalidatePath("/time", "layout");
-  redirect("/settings/timesheets?saved=1");
-}
-
 // ---- Schedule ---------------------------------------------------------------
 
 export async function saveScheduleSettings(formData: FormData) {

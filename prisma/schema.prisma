@@ -552,9 +552,8 @@ model TimeEntry {
   @@map("time_entries")
 }
 
-// A pay period someone approved (Timesheets → Pay period). Periods themselves
-// come from the Timesheets setting (frequency + start date); a row exists only
-// once a period is approved. Dates are Eastern calendar dates ("YYYY-MM-DD").
+// A pay period someone approved, from before time was approved per person
+// (December 2026). Nothing writes to this any more; it's kept as a record.
 model PayPeriod {
   id         String   @id @default(uuid()) @db.Uuid
   startDate  String   @map("start_date")

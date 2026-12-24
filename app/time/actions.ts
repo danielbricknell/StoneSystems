@@ -7,9 +7,8 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission, requirePermission } from "@/lib/permissions";
 import { dateOrNull, numberOrNull, str } from "@/lib/form-data";
 import { getSetting } from "@/lib/settings";
-import { businessDateString, isDateString } from "@/lib/time";
+import { addCalendarDays, businessDateString, isDateString, startOfBusinessDay } from "@/lib/time";
 import { parseWork } from "@/lib/time-work";
-import { payPeriodContaining, payPeriodCanBeApproved, payPeriodInstants } from "@/lib/pay-periods";
 
 type Work = { jobId: string | null; category: string | null };
 
@@ -214,39 +213,31 @@ export async function deleteTimeEntry(entryId: string) {
   redirect(dayHref(entry));
 }
 
-// Timesheets → Pay period → "Approve pay period" (as in Jobber): approves
-// every finished time entry clocked in during the period. Only from the
-// period's last day on, and not while someone is still clocked in. Approving
-// again later picks up entries added since (e.g. synced from a phone).
-export async function approvePayPeriod(start: string) {
+// Timesheets → By person → Approve: approves one person's finished time in a
+// range of days. Time added or changed since the page was loaded is left
+// pending, so nobody approves hours they haven't seen.
+export async function approvePersonTime(userId: string, from: string, to: string, loadedAt: string) {
   const session = await requirePermission("approve_timesheets");
-  const settings = await getSetting("timesheets.payPeriod");
-  const back = (query: string) => redirect(`/time/pay-period?period=${encodeURIComponent(start)}&${query}`);
+  const seenUntil = new Date(loadedAt);
+  if (!isDateString(from) || !isDateString(to) || Number.isNaN(seenUntil.getTime())) {
+    throw new Error("Unknown dates.");
+  }
 
-  if (!isDateString(start)) throw new Error("Unknown pay period.");
-  const period = payPeriodContaining(start, settings);
-  if (period.start !== start) back("error=changed");
-  if (!payPeriodCanBeApproved(period)) back("error=not-ended");
-
-  const { from, to } = payPeriodInstants(period);
-  const inPeriod = { clockIn: { gte: from, lt: to } };
-  const stillClockedIn = await prisma.timeEntry.count({ where: { ...inPeriod, clockOut: null } });
-  if (stillClockedIn > 0) back("error=clocked-in");
-
-  const now = new Date();
-  await prisma.$transaction([
-    prisma.payPeriod.upsert({
-      where: { startDate_endDate: { startDate: period.start, endDate: period.end } },
-      create: { startDate: period.start, endDate: period.end, approvedBy: session.userId, approvedAt: now },
-      update: { approvedBy: session.userId, approvedAt: now },
-    }),
-    prisma.timeEntry.updateMany({
-      where: { ...inPeriod, clockOut: { not: null }, approvalStatus: "pending" },
-      data: { approvalStatus: "approved", approvedBy: session.userId, approvedAt: now },
-    }),
-  ]);
+  const pending = {
+    userId,
+    clockIn: { gte: startOfBusinessDay(from), lt: startOfBusinessDay(addCalendarDays(to, 1)) },
+    clockOut: { not: null },
+    approvalStatus: "pending" as const,
+  };
+  const { count } = await prisma.timeEntry.updateMany({
+    where: { ...pending, updatedAt: { lte: seenUntil } },
+    data: { approvalStatus: "approved", approvedBy: session.userId, approvedAt: new Date() },
+  });
+  const left = await prisma.timeEntry.count({ where: pending });
 
   revalidatePath("/time", "layout");
   revalidatePath("/jobs", "layout");
-  back("approved=1");
+  const query = new URLSearchParams({ person: userId, from, to, approved: String(count) });
+  if (left > 0) query.set("left", String(left));
+  redirect(`/time/by-person?${query}`);
 }
