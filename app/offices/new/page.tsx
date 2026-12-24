@@ -12,7 +12,7 @@ export default async function NewDepotPage() {
   return (
     <main className="narrow">
       <div className="page-header">
-        <h1>New Depot</h1>
+        <h1>New Office</h1>
       </div>
 
       <DepotForm action={createDepot} technicians={technicians.map((tech) => ({ id: tech.id, fullName: tech.fullName }))} />

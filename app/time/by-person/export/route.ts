@@ -2,13 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
-import { getSetting } from "@/lib/settings";
 import { formatEnum } from "@/lib/format";
-import { businessDateString, formatTime, isDateString } from "@/lib/time";
+import { businessDateString, formatTime } from "@/lib/time";
 import { workTitle } from "@/lib/time-work";
-import { payPeriodContaining, payPeriodInstants, workedMinutes } from "@/lib/pay-periods";
+import { workedMinutes } from "@/lib/hours";
+import { clockedInDuring, quickRanges, readRange } from "../range";
 
-// Timesheets → Pay period → ••• → Export: the period's time entries as CSV,
+// Timesheets → By person → Export: time entries as CSV, for one person or
+// (with no person in the address) everyone,
 // one row per entry, for payroll. Dates and times are Eastern.
 
 function csvCell(value: string | number): string {
@@ -25,13 +26,16 @@ export async function GET(request: NextRequest) {
     return new NextResponse("You don't have permission to do that.", { status: 403 });
   }
 
-  const settings = await getSetting("timesheets.payPeriod");
-  const requested = request.nextUrl.searchParams.get("period");
-  const period = payPeriodContaining(isDateString(requested) ? requested : businessDateString(), settings);
-  const { from, to } = payPeriodInstants(period);
+  const params = request.nextUrl.searchParams;
+  const personId = params.get("person");
+  const person = personId
+    ? await prisma.user.findUnique({ where: { id: personId }, select: { id: true, fullName: true } }).catch(() => null)
+    : null;
+  if (personId && !person) return new NextResponse("Unknown team member.", { status: 404 });
+  const range = readRange(params.get("from") ?? "", params.get("to") ?? "", (await quickRanges())[0]);
 
   const entries = await prisma.timeEntry.findMany({
-    where: { clockIn: { gte: from, lt: to } },
+    where: { userId: person?.id, clockIn: clockedInDuring(range) },
     orderBy: [{ user: { fullName: "asc" } }, { clockIn: "asc" }],
     include: { user: { select: { fullName: true } }, job: { select: { title: true } } },
   });
@@ -56,10 +60,13 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const name = person
+    ? person.fullName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team-member"
+    : "everyone";
   return new NextResponse(`${lines.join("\r\n")}\r\n`, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="timesheets-${period.start}-to-${period.end}.csv"`,
+      "Content-Disposition": `attachment; filename="timesheet-${name}-${range.from}-to-${range.to}.csv"`,
       "Cache-Control": "no-store",
     },
   });

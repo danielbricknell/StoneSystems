@@ -27,7 +27,7 @@ export async function createUser(formData: FormData) {
   const depotId = str(formData, "depotId");
 
   if (!fullName || !email || !password || !roleId || !depotId) {
-    throw new Error("Name, email, password, role, and depot are required");
+    throw new Error("Name, email, password, role, and office are required");
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
@@ -56,7 +56,7 @@ export async function updateUser(userId: string, formData: FormData) {
   const depotId = str(formData, "depotId");
   const password = str(formData, "password");
   if (!fullName || !email || !roleId || !depotId) {
-    throw new Error("Name, email, role, and depot are required");
+    throw new Error("Name, email, role, and office are required");
   }
   if (password && password.length < 8) throw new Error("The password needs at least 8 characters");
 

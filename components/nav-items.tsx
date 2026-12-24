@@ -148,7 +148,7 @@ export function groupsFor(isFieldTech: boolean): NavItem[][] {
       { href: "/inventory", label: "Inventory", icon: icon("inventory") },
       { href: "/expenses", label: "Expenses", icon: icon("expenses") },
       { href: "/time", label: "Timesheets", icon: icon("time") },
-      { href: "/depots", label: "Depots", icon: icon("depots") },
+      { href: "/offices", label: "Offices", icon: icon("depots") },
     ],
   ];
 }

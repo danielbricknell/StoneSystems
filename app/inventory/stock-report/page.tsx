@@ -11,10 +11,10 @@ import { STOCK_FILTERS, type StockFilter, stockReport } from "@/lib/stock-report
 
 const FILTER_LABELS: Record<StockFilter, string> = { all: "All", low: "Low stock", out: "Out of stock" };
 
-function reportHref(params: { status?: string; depot?: string; q?: string }, path = "/inventory/stock-report") {
+function reportHref(params: { status?: string; location?: string; q?: string }, path = "/inventory/stock-report") {
   const search = new URLSearchParams();
   if (params.status && params.status !== "all") search.set("status", params.status);
-  if (params.depot) search.set("depot", params.depot);
+  if (params.location) search.set("location", params.location);
   if (params.q) search.set("q", params.q);
   const query = search.toString();
   return query ? `${path}?${query}` : path;
@@ -31,7 +31,7 @@ export default async function StockReportPage({
     ? (searchParams.status as StockFilter)
     : "all";
   const depots = await prisma.depot.findMany({ orderBy: { name: "asc" } });
-  const depot = depots.some((d) => d.id === searchParams.depot) ? searchParams.depot! : "";
+  const depot = depots.some((d) => d.id === searchParams.location) ? searchParams.location! : "";
   const q = (searchParams.q ?? "").trim();
 
   const { rows, totals, lowStockThreshold } = await stockReport({ status, depotId: depot || null, q });
@@ -44,7 +44,7 @@ export default async function StockReportPage({
       </p>
       <div className="page-header">
         <h1>Stock Report</h1>
-        <a href={reportHref({ status, depot, q }, "/inventory/stock-report/export")} className="btn btn-secondary">
+        <a href={reportHref({ status, location: depot, q }, "/inventory/stock-report/export")} className="btn btn-secondary">
           Export (CSV)
         </a>
       </div>
@@ -74,7 +74,7 @@ export default async function StockReportPage({
         {STOCK_FILTERS.map((key) => (
           <Link
             key={key}
-            href={reportHref({ status: key, depot, q })}
+            href={reportHref({ status: key, location: depot, q })}
             className={`tab-link${key === status ? " tab-link-active" : ""}`}
             aria-current={key === status ? "page" : undefined}
           >
@@ -88,7 +88,7 @@ export default async function StockReportPage({
         {status !== "all" && <input type="hidden" name="status" value={status} />}
         <input type="search" name="q" defaultValue={q} placeholder="Search by name or SKU" aria-label="Search items" />
         {depots.length > 0 && (
-          <select name="depot" defaultValue={depot} aria-label="Location">
+          <select name="location" defaultValue={depot} aria-label="Location">
             <option value="">All locations</option>
             {depots.map((d) => (
               <option key={d.id} value={d.id}>

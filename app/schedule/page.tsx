@@ -76,7 +76,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
   const step = (direction: 1 | -1) =>
     view === "month" ? addCalendarMonths(first, direction) : addCalendarDays(first, direction * dayCount);
 
-  const depotId = param(searchParams, "depot");
+  const depotId = param(searchParams, "office");
   const personId = param(searchParams, "person");
   const status = param(searchParams, "status");
   const showUnscheduled = param(searchParams, "unscheduled") === "1";
@@ -210,8 +210,8 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
         keep={keep}
         filters={[
           {
-            name: "depot",
-            label: "Depot",
+            name: "office",
+            label: "Office",
             value: depotId,
             options: [{ value: "", label: "All" }, ...depots.map(([value, label]) => ({ value, label }))],
           },

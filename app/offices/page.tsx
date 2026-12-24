@@ -2,7 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { formatEnum } from "@/lib/format";
 
-export default async function DepotsPage() {
+export default async function OfficesPage() {
   const depots = await prisma.depot.findMany({
     orderBy: [{ type: "asc" }, { name: "asc" }],
     include: { assignedUser: true, _count: { select: { inventoryItems: true, users: true } } },
@@ -11,9 +11,9 @@ export default async function DepotsPage() {
   return (
     <main>
       <div className="page-header">
-        <h1>Depots</h1>
-        <Link href="/depots/new" className="btn">
-          New Depot
+        <h1>Offices</h1>
+        <Link href="/offices/new" className="btn">
+          New Office
         </Link>
       </div>
 
@@ -23,7 +23,7 @@ export default async function DepotsPage() {
       </p>
 
       {depots.length === 0 ? (
-        <p className="empty">No depots yet.</p>
+        <p className="empty">No offices yet.</p>
       ) : (
         <table className="table-clickable">
           <thead>
@@ -40,7 +40,7 @@ export default async function DepotsPage() {
             {depots.map((depot) => (
               <tr key={depot.id}>
                 <td>
-                  <Link href={`/depots/${depot.id}`} className="row-link">
+                  <Link href={`/offices/${depot.id}`} className="row-link">
                     {depot.name}
                   </Link>
                 </td>

@@ -1,13 +1,13 @@
 import Link from "next/link";
 
 // "Timesheets" heading with Jobber's tabs. Only people who approve time see
-// the Pay period tab; admins also get the gear for the Timesheets settings.
+// the By person tab; admins also get the gear for the Timesheets settings.
 export function TimesheetsHeader({
   active,
   canApprove,
   isAdmin,
 }: {
-  active: "timesheets" | "pay-period";
+  active: "timesheets" | "by-person";
   canApprove: boolean;
   isAdmin: boolean;
 }) {
@@ -29,8 +29,8 @@ export function TimesheetsHeader({
           <Link href="/time" className={`tab-link${active === "timesheets" ? " tab-link-active" : ""}`}>
             Timesheets
           </Link>
-          <Link href="/time/pay-period" className={`tab-link${active === "pay-period" ? " tab-link-active" : ""}`}>
-            Pay period
+          <Link href="/time/by-person" className={`tab-link${active === "by-person" ? " tab-link-active" : ""}`}>
+            By person
           </Link>
         </nav>
       )}

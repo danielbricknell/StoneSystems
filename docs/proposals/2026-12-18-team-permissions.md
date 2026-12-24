@@ -56,7 +56,7 @@ manage users, approve time). Office/Dispatcher and Manager behave almost the sam
    | --- | --- | --- | --- | --- |
    | Products & Services (our Inventory) | Pick items on their jobs, no prices | View with prices | View with prices | View and edit |
    | Stock levels | See counts | See counts | See counts | See counts and adjust |
-   | Depots | — | View | View | View and edit |
+   | Offices | — | View | View | View and edit |
    | Payments page | — | Only if Payments is on | Only if Payments is on | View |
    | QuickBooks, Backups, Danger Zone, Billing settings | — | — | — | — (administrators only) |
 
@@ -74,4 +74,4 @@ manage users, approve time). Office/Dispatcher and Manager behave almost the sam
    administrators.
 3. Should **Crew lead** see job costing (profit) or only prices? Jobber needs several permissions turned on together
    for job costing; proposed: Manager and above by default.
-4. Do we need anything Jobber doesn't have, e.g. limiting someone to **one depot's** jobs (Charlotte vs Raleigh)?
+4. Do we need anything Jobber doesn't have, e.g. limiting someone to **one office's** jobs (Charlotte vs Raleigh)?

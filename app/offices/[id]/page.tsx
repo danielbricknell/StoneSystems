@@ -21,7 +21,7 @@ export default async function EditDepotPage({ params }: { params: { id: string }
   return (
     <main className="narrow">
       <div className="page-header">
-        <h1>Edit Depot</h1>
+        <h1>Edit Office</h1>
       </div>
       <DepotForm technicians={technicians} depot={depot} action={updateDepot.bind(null, depot.id)} />
     </main>

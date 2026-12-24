@@ -71,7 +71,7 @@ Stack: Next.js (App Router, TypeScript) + Prisma + Postgres.
     requester provided, then creating the `job` and linking
     `matched_customer_id`/`converted_job_id` back on the request.
   - `/users`, `/users/new` — the staff directory (name, email, password,
-    role, home depot) — this is also where accounts are created (set a
+    role, home office) — this is also where accounts are created (set a
     password at creation; there's no self-signup).
   - `/schedule` — the scheduling dashboard from the spec: technicians down
     the left, with a Week/Month toggle across the top (`?view=week|month`).
@@ -81,29 +81,27 @@ Stack: Next.js (App Router, TypeScript) + Prisma + Postgres.
     scrollable via `.table-scroll`) — a deliberate choice to keep the same
     "each tech's day-by-day workload" mental model rather than switching to
     a traditional day-cell calendar layout for the month view. Both modes
-    share prev/next navigation and a depot filter (offices only — a tech's
+    share prev/next navigation and an office filter (offices only — a tech's
     van isn't a scheduling grouping), and each cell links through to the
     job.
-  - `/time` — "My Time Entries" (the logged-in user's own timesheet across
-    all jobs) plus a "Pending Approvals" queue across every user's completed
-    entries, with Approve/Reject actions (`app/time/actions.ts`) — the
-    dashboard-of-pending-entries the spec describes for the approval
-    workflow. That section (and the actions themselves) are restricted to
-    the `approve_timesheets` permission — see role-based permission
-    enforcement below.
+  - `/time` — timesheets by day or week: everyone's for people with the
+    `approve_timesheets` permission, otherwise your own.
+  - `/time/by-person` — one team member's time over any dates, with Approve
+    and Export (CSV), or everyone's hours with one export for the whole team.
+    Needs `approve_timesheets`.
   - `/inventory`, `/inventory/new` — the parts/materials catalog (name, SKU,
     unit cost/price, quantity on hand). Per the spec's decision, QBO would
     normally own `quantity_on_hand`; since QBO sync isn't built, it's a
     plain manual field for now rather than fully absent. Each item can
-    optionally be assigned a **Location** — any depot, office or vehicle
+    optionally be assigned a **Location** — any office or vehicle
     (see below) — answering "what's on Sam's van" at the level of "this
     item currently lives there," not a full multi-location split-quantity
     ledger (a single item can't yet show "3 at the warehouse, 2 on the
     truck" simultaneously — that would need a separate stock-per-depot
     table, a bigger increment if it's ever needed).
-  - `/depots`, `/depots/new` — depots are anywhere staff or stock are based:
+  - `/offices`, `/offices/new` — offices (`Depot` in the code) are anywhere staff or stock are based:
     a fixed office/warehouse, or a technician's van (`DepotType`:
-    office/vehicle). A vehicle depot can be assigned to one technician
+    office/vehicle). A vehicle can be assigned to one technician
     (`assignedUserId`); the create form swaps the Address field for a
     technician picker once you choose "Vehicle". This replaces what used to
     be a seed-only "Branch" concept — every staff member still has one home
@@ -112,9 +110,9 @@ Stack: Next.js (App Router, TypeScript) + Prisma + Postgres.
   - `/search` — a universal search box, always in the top nav. Queries
     Jobs (title/description), and — for every role except Field Tech —
     Customers, Properties, Contacts, Quotes, Service Requests, Inventory,
-    and Depots too (Team/Users only additionally requires `manage_users`,
+    and Offices too (Team/Users only additionally requires `manage_users`,
     i.e. Admin). Each result links to the real record where one exists;
-    Inventory/Depots/Team don't have individual detail pages yet, so those
+    Inventory/Offices/Team don't have individual detail pages yet, so those
     link to their list page instead. Uses Prisma's case-insensitive
     `contains` per field — no full-text index or ranking, fine at this
     scale but would need one (e.g. Postgres `tsvector`) if the data grows
@@ -131,7 +129,7 @@ Stack: Next.js (App Router, TypeScript) + Prisma + Postgres.
   Mutations go through server actions (`app/customers/actions.ts`,
   `app/jobs/actions.ts`, `app/quotes/actions.ts`, `app/users/actions.ts`,
   `app/time/actions.ts`, `app/inventory/actions.ts`, `app/invoices/actions.ts`,
-  `app/depots/actions.ts`).
+  `app/offices/actions.ts`).
 - **Auth**: `/login` + `/logout`, backed by `lib/auth.ts` and
   `middleware.ts`. Credentials-based — email + password (bcrypt-hashed),
   session is a signed JWT (`jose`, `SESSION_SECRET`) in an httpOnly cookie,
@@ -161,8 +159,8 @@ Stack: Next.js (App Router, TypeScript) + Prisma + Postgres.
     data) — and gates all quote/invoice mutations. `edit_jobs` gates
     job status/line-items/scheduling mutations (notes, attachments, and
     clock in/out stay open to everyone, per the spec). `approve_timesheets`
-    (Manager/Admin only) gates the Approve/Reject actions and hides the
-    "Pending Approvals" section on `/time` for anyone lacking it.
+    (Manager/Admin only) gates approving time and other people's
+    timesheets.
   - Not built: a UI for editing a role's permissions (they're seed-only
     right now), and row-level scoping like "a Field Tech's `/jobs` list
     shows only their own assigned jobs" — everyone who can reach `/jobs`

@@ -32,7 +32,7 @@ import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { laborCost, lineItemsCost } from "@/lib/job-costs";
-import { formatHoursMinutes, workedMinutes } from "@/lib/pay-periods";
+import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { workTitle } from "@/lib/time-work";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
