@@ -174,10 +174,12 @@ async function applyClockOut(
   if (found.clockOut) {
     // Already clocked out (e.g. from another device): keep that time, but
     // record the offline one for the office.
+    // Approved time goes back to be looked at again.
     await tx.timeEntry.update({
       where: { id: found.id },
       data: {
         clockOutChangeId: id,
+        ...(stoppedOthers ? {} : { approvalStatus: "pending", approvedBy: null, approvedAt: null }),
         reviewReason: joinReasons(
           found.reviewReason,
           stoppedOthers ? null : `Also clocked out offline at ${formatDateTime(time)}; kept the earlier clock-out.`,

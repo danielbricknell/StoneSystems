@@ -34,7 +34,7 @@ import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { laborCost, lineItemsCost } from "@/lib/job-costs";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { editStartHref } from "@/lib/time-back";
-import { isGeneral, workTitle } from "@/lib/time-work";
+import { APPROVAL_LABELS, isGeneral, workTitle } from "@/lib/time-work";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
@@ -473,7 +473,7 @@ export default async function JobDetailPage({
                       <td>{entry.billable ? "Yes" : "No"}</td>
                       <td>
                         <span className={statusBadgeClass(entry.approvalStatus)}>
-                          {formatEnum(entry.approvalStatus)}
+                          {APPROVAL_LABELS[entry.approvalStatus]}
                         </span>
                       </td>
                       <td className="num">{entry.clockOut ? formatHoursMinutes(workedMinutes(entry)) : "—"}</td>

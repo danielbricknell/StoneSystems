@@ -30,3 +30,6 @@ export function parseWork(value: string | null): { jobId: string; category: null
   if (value?.startsWith("category:") && value.length > 9) return { jobId: null, category: value.slice(9) };
   return null;
 }
+
+/** How an entry's approval is shown, the same everywhere. */
+export const APPROVAL_LABELS = { pending: "To approve", approved: "Approved", rejected: "Rejected" };

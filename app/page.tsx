@@ -15,6 +15,7 @@ import {
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { totalsFor } from "@/lib/totals";
+import { waitingForApproval } from "@/lib/time-approval";
 import { clockInGeneral } from "@/app/time/actions";
 import { jobListStatus, visitIsOpen } from "@/lib/work-status";
 
@@ -53,7 +54,7 @@ export default async function HomePage() {
   const dayStart = startOfBusinessDay(today);
   const dayEnd = startOfBusinessDay(addCalendarDays(today, 1));
 
-  const [visits, oldTimers, myTimers] = await Promise.all([
+  const [visits, oldTimers, myTimers, waiting] = await Promise.all([
     prisma.appointment.findMany({
       where: {
         startTime: { lt: dayEnd },
@@ -74,6 +75,7 @@ export default async function HomePage() {
       include: { user: true },
     }),
     prisma.timeEntry.count({ where: { userId: session.userId, clockOut: null } }),
+    canApproveTime ? waitingForApproval() : null,
   ]);
 
   const timers = await prisma.timeEntry.findMany({
@@ -209,6 +211,20 @@ export default async function HomePage() {
           {formatDateTime(timer.clockIn)}. <Link href={`/time/${timer.id}`}>Fix the time entry</Link>
         </p>
       ))}
+
+      {waiting && waiting.people > 0 && (
+        <div className="notice notice-info notice-row">
+          <span>
+            <strong>
+              {waiting.people} {waiting.people === 1 ? "person has" : "people have"} time to approve
+            </strong>{" "}
+            from before today.
+          </span>
+          <Link href="/time/by-person" className="btn btn-small">
+            Review time
+          </Link>
+        </div>
+      )}
 
       {cards.length > 0 && (
         <section aria-labelledby="workflow-heading">

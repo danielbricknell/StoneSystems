@@ -8,6 +8,7 @@ import { hasPermission, requirePermission } from "@/lib/permissions";
 import { dateOrNull, numberOrNull, str } from "@/lib/form-data";
 import { getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString, startOfBusinessDay } from "@/lib/time";
+import { TO_APPROVE } from "@/lib/time-approval";
 import { readBack } from "@/lib/time-back";
 import { GENERAL, isGeneral, parseWork } from "@/lib/time-work";
 import { GENERAL_WORK, createTimer, lockTimers, openTimers, switchTimer, type Work } from "@/lib/timers";
@@ -258,7 +259,7 @@ export async function updateTimeEntry(entryId: string, formData: FormData) {
   redirect(back ?? dayHref(input));
 }
 
-export async function deleteTimeEntry(entryId: string) {
+export async function deleteTimeEntry(entryId: string, back: string | null) {
   const entry = await prisma.timeEntry.findUniqueOrThrow({ where: { id: entryId } });
   const { canApprove } = await requireTimeAccess(entry.userId);
   if (entry.approvalStatus === "approved" && !canApprove) {
@@ -266,12 +267,25 @@ export async function deleteTimeEntry(entryId: string) {
   }
   await prisma.timeEntry.delete({ where: { id: entryId } });
   refreshTime(entry.jobId);
-  redirect(dayHref(entry));
+  redirect(readBack(back) ?? dayHref(entry));
 }
 
-// Timesheets → By person → Approve: approves one person's finished time in a
-// range of days. Time added or changed since the page was loaded is left
-// pending, so nobody approves hours they haven't seen.
+// ---- Approving (Timesheets → Approve time) -------------------------------------
+
+function refreshApprovals() {
+  revalidatePath("/", "layout");
+  revalidatePath("/time", "layout");
+  revalidatePath("/jobs", "layout");
+}
+
+function approveTimeHref(userId: string, from: string, to: string, extra: Record<string, string> = {}) {
+  return `/time/by-person?${new URLSearchParams({ person: userId, from, to, ...extra })}`;
+}
+
+// Approves all of one person's finished time in a range of days, except
+// entries that need review: those are approved one at a time. Time added or
+// changed since the page was loaded is left too, so nobody approves hours
+// they haven't seen.
 export async function approvePersonTime(userId: string, from: string, to: string, loadedAt: string) {
   const session = await requirePermission("approve_timesheets");
   const seenUntil = new Date(loadedAt);
@@ -279,21 +293,64 @@ export async function approvePersonTime(userId: string, from: string, to: string
     throw new Error("Unknown dates.");
   }
 
-  const pending = {
+  const toApprove = {
+    ...TO_APPROVE,
     userId,
     clockIn: { gte: startOfBusinessDay(from), lt: startOfBusinessDay(addCalendarDays(to, 1)) },
-    clockOut: { not: null },
-    approvalStatus: "pending" as const,
+    reviewReason: null,
   };
+  // The time of approval identifies this batch, for Undo.
+  const approvedAt = new Date();
   const { count } = await prisma.timeEntry.updateMany({
-    where: { ...pending, updatedAt: { lte: seenUntil } },
+    where: { ...toApprove, updatedAt: { lte: seenUntil } },
+    data: { approvalStatus: "approved", approvedBy: session.userId, approvedAt },
+  });
+  const left = await prisma.timeEntry.count({ where: toApprove });
+
+  refreshApprovals();
+  redirect(
+    approveTimeHref(userId, from, to, {
+      approved: String(count),
+      ...(count > 0 ? { batch: approvedAt.toISOString() } : {}),
+      ...(left > 0 ? { left: String(left) } : {}),
+    }),
+  );
+}
+
+/** Undo on the "Approved 5 entries" message: that approval, not earlier ones. */
+export async function undoPersonApproval(userId: string, from: string, to: string, batch: string) {
+  const session = await requirePermission("approve_timesheets");
+  const approvedAt = new Date(batch);
+  if (Number.isNaN(approvedAt.getTime())) throw new Error("Unknown approval.");
+  const { count } = await prisma.timeEntry.updateMany({
+    where: { userId, approvedAt, approvedBy: session.userId, approvalStatus: "approved" },
+    data: { approvalStatus: "pending", approvedBy: null, approvedAt: null },
+  });
+  refreshApprovals();
+  redirect(approveTimeHref(userId, from, to, { undone: String(count) }));
+}
+
+// Approve on one row; also how an entry that needs review is settled. Stays on
+// the page. If the entry changed since the page was loaded, the row just shows
+// it as it is now, and says so.
+export async function approveEntry(entryId: string, loadedAt: string): Promise<{ changed: boolean }> {
+  const session = await requirePermission("approve_timesheets");
+  const seenUntil = new Date(loadedAt);
+  if (Number.isNaN(seenUntil.getTime())) throw new Error("Unknown time.");
+  const { count } = await prisma.timeEntry.updateMany({
+    where: { ...TO_APPROVE, id: entryId, updatedAt: { lte: seenUntil } },
     data: { approvalStatus: "approved", approvedBy: session.userId, approvedAt: new Date() },
   });
-  const left = await prisma.timeEntry.count({ where: pending });
+  refreshApprovals();
+  return { changed: count === 0 };
+}
 
-  revalidatePath("/time", "layout");
-  revalidatePath("/jobs", "layout");
-  const query = new URLSearchParams({ person: userId, from, to, approved: String(count) });
-  if (left > 0) query.set("left", String(left));
-  redirect(`/time/by-person?${query}`);
+export async function undoEntryApproval(entryId: string): Promise<{ changed: boolean }> {
+  await requirePermission("approve_timesheets");
+  await prisma.timeEntry.updateMany({
+    where: { id: entryId, approvalStatus: "approved" },
+    data: { approvalStatus: "pending", approvedBy: null, approvedAt: null },
+  });
+  refreshApprovals();
+  return { changed: false };
 }
