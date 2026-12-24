@@ -18,6 +18,7 @@ import {
   syncOutbox,
   WORK_PACK_EVENT,
 } from "@/lib/offline-store";
+import { editStartHref } from "@/lib/time-back";
 import type { WorkPack, WorkPackVisit } from "@/lib/work-pack";
 
 // Times here use the device's own time zone (the offline-mode exception to
@@ -115,6 +116,9 @@ function useVisitHash() {
   const [visitId, setVisitId] = useState<string | null>(null);
   useEffect(() => {
     const update = () => setVisitId(window.location.hash.slice(1) || null);
+    // "?open=" is how other pages link to a visit: a "#" is lost in a redirect.
+    const open = new URLSearchParams(window.location.search).get("open");
+    if (open) window.history.replaceState(null, "", `/visits#${open}`);
     update();
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
@@ -153,7 +157,8 @@ export function MyVisits() {
     loadWorkPack().then((stored) => {
       if (stored) setPack(stored);
       setLoaded(true);
-      refresh(false);
+      // Landing straight on a visit can mean its timer was just edited: get a new copy.
+      refresh(window.location.hash !== "");
     });
     const onPack = (event: Event) => {
       const detail = (event as CustomEvent<WorkPack | null>).detail;
@@ -411,6 +416,16 @@ function VisitDetail({
     });
     input.value = "";
   }
+  // Needs signal, and a clock-in that has reached the server.
+  const editStart =
+    timer &&
+    (online && timer.timeEntryId ? (
+      <Link className="btn-text" href={editStartHref(timer.timeEntryId, `/visits?open=${visit.id}`)}>
+        Edit start time
+      </Link>
+    ) : (
+      <span className="meta"> You can edit the start time once this has synced.</span>
+    ));
   const phone = customer.phone ?? visit.contacts.find((c) => c.phone)?.phone ?? null;
 
   return (
@@ -479,6 +494,7 @@ function VisitDetail({
             <button type="button" className="btn" onClick={() => clockOut(timer)} disabled={busy}>
               Clock Out · <LiveTimer since={timer.since} />
             </button>
+            {editStart}
           </>
         ) : timer ? (
           <>
@@ -490,6 +506,7 @@ function VisitDetail({
             <button type="button" className="btn btn-secondary" onClick={() => clockOut(timer)} disabled={busy}>
               Clock out of {timer.jobTitle}
             </button>
+            {editStart}
           </>
         ) : (
           <button type="button" className="btn" onClick={clockIn} disabled={busy}>

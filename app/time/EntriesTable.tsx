@@ -15,11 +15,11 @@ export const entryDetails = {
 
 type Entry = Prisma.TimeEntryGetPayload<{ include: typeof entryDetails }>;
 
-// Jobber-style: the day once, then just the times. An end time on a later
-// day (overnight shift) also shows its date.
-function formatEnd(clockIn: Date, clockOutAt: Date): string {
-  if (businessDateString(clockIn) === businessDateString(clockOutAt)) return formatTime(clockOutAt);
-  return `${formatShortDate(clockOutAt)}, ${formatTime(clockOutAt)}`;
+// Jobber-style: the day once, then just the times. A time on another day than
+// the start (overnight shift) also shows its date.
+function formatBeside(clockIn: Date, other: Date): string {
+  if (businessDateString(clockIn) === businessDateString(other)) return formatTime(other);
+  return `${formatShortDate(other)}, ${formatTime(other)}`;
 }
 
 // One person's time entries, under a heading per day when days have a label.
@@ -62,8 +62,16 @@ export function EntriesTable({
                   {entry.jobId ? <Link href={`/jobs/${entry.jobId}`}>{workTitle(entry)}</Link> : workTitle(entry)}
                   <div className="row-sub">{entry.notes ?? entry.job?.customer.name}</div>
                 </td>
-                <td className="nowrap">{formatTime(entry.clockIn)}</td>
-                <td className="nowrap">{entry.clockOut ? formatEnd(entry.clockIn, entry.clockOut) : "In progress"}</td>
+                <td className="nowrap">
+                  {formatTime(entry.clockIn)}
+                  {entry.originalClockIn && (
+                    <>
+                      <span className="badge badge-warning person-badge">Edited</span>
+                      <div className="row-sub">was {formatBeside(entry.clockIn, entry.originalClockIn)}</div>
+                    </>
+                  )}
+                </td>
+                <td className="nowrap">{entry.clockOut ? formatBeside(entry.clockIn, entry.clockOut) : "In progress"}</td>
                 <td className="nowrap">{entry.breakMinutes ? formatHoursMinutes(entry.breakMinutes) : "—"}</td>
                 <td className="nowrap">
                   {entry.clockOut ? formatHoursMinutes(workedMinutes(entry)) : <LiveTimer since={entry.clockIn} />}

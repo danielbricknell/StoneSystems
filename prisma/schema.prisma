@@ -527,6 +527,9 @@ model TimeEntry {
   laborRate         Decimal?                @map("labor_rate") @db.Decimal(10, 2)
   clockIn           DateTime                @map("clock_in")
   clockOut          DateTime?               @map("clock_out")
+  // The first start time, once someone has changed it by hand (null = never
+  // changed, or changed back).
+  originalClockIn   DateTime?               @map("original_clock_in")
   breakMinutes      Int?                    @map("break_minutes")
   billable          Boolean                 @default(true)
   notes             String?

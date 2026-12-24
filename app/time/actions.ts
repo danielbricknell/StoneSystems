@@ -8,6 +8,7 @@ import { hasPermission, requirePermission } from "@/lib/permissions";
 import { dateOrNull, numberOrNull, str } from "@/lib/form-data";
 import { getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString, startOfBusinessDay } from "@/lib/time";
+import { readBack } from "@/lib/time-back";
 import { parseWork } from "@/lib/time-work";
 
 type Work = { jobId: string | null; category: string | null };
@@ -187,11 +188,19 @@ export async function updateTimeEntry(entryId: string, formData: FormData) {
   formData.set("userId", entry.userId);
 
   const input = await readEntry(formData, entry);
-  if (typeof input === "string") redirect(`/time/${entryId}?error=${input}`);
+  const back = readBack(formData.get("back"));
+  if (typeof input === "string") {
+    redirect(`/time/${entryId}?${new URLSearchParams({ error: input, ...(back ? { back } : {}) })}`);
+  }
+  // Remember the first start time while it differs, for the "Edited" label.
+  const firstStart = entry.originalClockIn ?? entry.clockIn;
+  const start = keepSeconds(input.clockIn, firstStart) ?? input.clockIn;
   await prisma.timeEntry.update({
     where: { id: entryId },
     data: {
       ...input,
+      clockIn: start,
+      originalClockIn: start.getTime() === firstStart.getTime() ? null : firstStart,
       approvalStatus: "pending",
       approvedBy: null,
       approvedAt: null,
@@ -199,7 +208,7 @@ export async function updateTimeEntry(entryId: string, formData: FormData) {
     },
   });
   refreshTime(entry.jobId, input.jobId);
-  redirect(dayHref(input));
+  redirect(back ?? dayHref(input));
 }
 
 export async function deleteTimeEntry(entryId: string) {

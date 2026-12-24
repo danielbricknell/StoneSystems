@@ -2222,6 +2222,11 @@ main.visits {
   cursor: pointer;
 }
 
+/* Lines the words up with the text above. */
+.running-timers .btn-text {
+  margin-left: -0.5rem;
+}
+
 .btn-text:hover {
   background: #e3edf8;
   color: var(--brand-blue-dark);

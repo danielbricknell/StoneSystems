@@ -33,6 +33,7 @@ import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { laborCost, lineItemsCost } from "@/lib/job-costs";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
+import { editStartHref } from "@/lib/time-back";
 import { workTitle } from "@/lib/time-work";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
@@ -519,6 +520,9 @@ export default async function JobDetailPage({
             <p className="timer-row">
               <LiveTimer since={openEntry.clockIn} className="live-timer-large" />
               <span className="meta">Clocked in at {formatTime(openEntry.clockIn)}</span>
+              <Link href={editStartHref(openEntry.id, `/jobs/${job.id}`)} className="btn-text">
+                Edit start time
+              </Link>
             </p>
             <form
               action={clockOut.bind(null, openEntry.id)}

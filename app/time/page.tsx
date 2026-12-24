@@ -10,6 +10,7 @@ import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { LiveTimer } from "@/components/LiveTimer";
 import { ListFilters } from "@/components/ListFilters";
 import { WorkSelect } from "@/components/WorkSelect";
+import { editStartHref } from "@/lib/time-back";
 import { workTitle } from "@/lib/time-work";
 import {
   addCalendarDays,
@@ -122,6 +123,9 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                     {businessDateString(entry.clockIn) === today ? "" : `${formatShortDate(entry.clockIn)}, `}
                     {formatTime(entry.clockIn)}
                   </div>
+                  <Link href={editStartHref(entry.id, PATH)} className="btn-text">
+                    Edit start time
+                  </Link>
                 </div>
                 <form action={clockOut.bind(null, entry.id)} className="clock-out-form">
                   <label>
