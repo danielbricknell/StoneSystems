@@ -15,6 +15,7 @@ import {
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { totalsFor } from "@/lib/totals";
+import { clockInGeneral } from "@/app/time/actions";
 import { jobListStatus, visitIsOpen } from "@/lib/work-status";
 
 // Home, laid out like Jobber's: a greeting, the Workflow cards (requests,
@@ -52,7 +53,7 @@ export default async function HomePage() {
   const dayStart = startOfBusinessDay(today);
   const dayEnd = startOfBusinessDay(addCalendarDays(today, 1));
 
-  const [visits, oldTimers] = await Promise.all([
+  const [visits, oldTimers, myTimers] = await Promise.all([
     prisma.appointment.findMany({
       where: {
         startTime: { lt: dayEnd },
@@ -72,6 +73,7 @@ export default async function HomePage() {
       orderBy: { clockIn: "asc" },
       include: { user: true },
     }),
+    prisma.timeEntry.count({ where: { userId: session.userId, clockOut: null } }),
   ]);
 
   const timers = await prisma.timeEntry.findMany({
@@ -191,6 +193,14 @@ export default async function HomePage() {
         <h1>
           {greeting(now)}, {firstName}
         </h1>
+        {/* While I'm on the clock, the bar at the top has Clock Out. */}
+        {myTimers === 0 && (
+          <form action={clockInGeneral}>
+            <button type="submit" className="btn">
+              Clock In
+            </button>
+          </form>
+        )}
       </div>
 
       {oldTimers.map((timer) => (

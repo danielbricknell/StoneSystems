@@ -1,5 +1,18 @@
 // What a time entry is for: a job, or a category such as driving.
 
+// Time that isn't for anything in particular, as in Jobber. Always available
+// (it isn't one of the categories in Settings), because timers fall back to it.
+export const GENERAL = "General";
+
+export function isGeneral(entry: { jobId: string | null; category: string | null }): boolean {
+  return entry.jobId === null && entry.category === GENERAL;
+}
+
+/** General first, then the categories from Settings. */
+export function withGeneral(categories: string[]): string[] {
+  return [GENERAL, ...categories.filter((c) => c.toLowerCase() !== GENERAL.toLowerCase())];
+}
+
 type WorkLike = { job: { title: string } | null; category: string | null };
 
 export function workTitle(entry: WorkLike): string {

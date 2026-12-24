@@ -5,6 +5,7 @@ import { hasPermission } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, isDateString } from "@/lib/time";
+import { GENERAL } from "@/lib/time-work";
 import { createTimeEntry } from "../actions";
 import { TIME_ENTRY_ERRORS } from "../entry-errors";
 import { TimeEntryFields } from "../TimeEntryFields";
@@ -54,7 +55,7 @@ export default async function NewTimeEntryPage({
           values={{
             userId: people?.some((p) => p.id === searchParams.person) ? searchParams.person! : session.userId,
             jobId: null,
-            category: null,
+            category: GENERAL,
             clockIn: `${day}T08:00`,
             clockOut: null,
             breakMinutes: 0,

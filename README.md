@@ -35,8 +35,8 @@ Stack: Next.js (App Router, TypeScript) + Prisma + Postgres.
     one or more technicians to a start/end window, which creates one
     `appointment` per technician per the spec; each can be individually
     removed), a Time Tracking section — clock in/out for the logged-in
-    user on that job (blocks clocking into a second job while already
-    clocked in elsewhere, with a link to the open one) — and an Invoicing
+    user on that job (starting a timer stops the one that's
+    running; see `docs/superpowers/specs/2026-12-24-general-timer-design.md`) — and an Invoicing
     section: "Create Invoice" snapshots the current line-item total into a
     lightweight `invoice` record and flips the job to `invoiced` status;
     from there its status (draft/sent/paid/overdue/void) is updated

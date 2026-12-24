@@ -11,7 +11,7 @@ import { LiveTimer } from "@/components/LiveTimer";
 import { ListFilters } from "@/components/ListFilters";
 import { WorkSelect } from "@/components/WorkSelect";
 import { editStartHref } from "@/lib/time-back";
-import { workTitle } from "@/lib/time-work";
+import { GENERAL, workTitle } from "@/lib/time-work";
 import {
   addCalendarDays,
   businessDateString,
@@ -91,7 +91,6 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
   const grandTotal = rows.reduce((sum, row) => sum + row.total, 0);
 
   const activeTeam = team.filter((p) => p.active);
-  const mine = running.find((e) => e.userId === session.userId);
   const errorCode = param(searchParams, "error");
   const title =
     view === "day"
@@ -141,26 +140,25 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
             ))}
           </ul>
         )}
-        {(canApprove || !mine) && (
-          <form action={clockInFromTimesheets} className={running.length > 0 ? "form-inline" : "form-inline first"}>
-            {canApprove && (
-              <div className="field">
-                <label htmlFor="userId">Team member</label>
-                <select id="userId" name="userId" defaultValue={session.userId}>
-                  {activeTeam.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.fullName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <WorkSelect jobs={jobs} categories={categories} />
-            <button type="submit" className="btn">
-              Clock In
-            </button>
-          </form>
-        )}
+        <form action={clockInFromTimesheets} className={running.length > 0 ? "form-inline" : "form-inline first"}>
+          {canApprove && (
+            <div className="field">
+              <label htmlFor="userId">Team member</label>
+              <select id="userId" name="userId" defaultValue={session.userId}>
+                {activeTeam.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <WorkSelect jobs={jobs} categories={categories} defaultValue={`category:${GENERAL}`} />
+          <button type="submit" className="btn">
+            Clock In
+          </button>
+        </form>
+        {running.length > 0 && <p className="meta">Clocking in stops the timer that person has running.</p>}
       </div>
 
       <div className="schedule-toolbar">

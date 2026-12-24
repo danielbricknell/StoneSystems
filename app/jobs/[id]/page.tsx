@@ -34,7 +34,7 @@ import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { laborCost, lineItemsCost } from "@/lib/job-costs";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { editStartHref } from "@/lib/time-back";
-import { workTitle } from "@/lib/time-work";
+import { isGeneral, workTitle } from "@/lib/time-work";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
@@ -61,7 +61,7 @@ export default async function JobDetailPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { error?: string };
+  searchParams: { error?: string; timer?: string };
 }) {
   const session = await requireSession();
 
@@ -437,11 +437,6 @@ export default async function JobDetailPage({
 
       <div className="card">
         <p className="section-title">Labor</p>
-        {searchParams.error === "already-clocked-in" && (
-          <p className="empty error-text">
-            You&apos;re already clocked in on another job. Clock out there first.
-          </p>
-        )}
 
         {job.timeEntries.length === 0 ? (
           <p className="empty">No time logged yet.</p>
@@ -546,29 +541,39 @@ export default async function JobDetailPage({
                 <label htmlFor="notes">Notes</label>
                 <input id="notes" name="notes" />
               </div>
+              {openEntry.resumeGeneral && <input type="hidden" name="resume" value="on" />}
               <button type="submit" className="btn">
-                Clock Out
+                {openEntry.resumeGeneral ? "Stop Timer" : "Clock Out"}
               </button>
             </form>
+            {openEntry.resumeGeneral && (
+              <p className="meta">You&apos;ll go back to General time. Done working? Use Clock Out at the top instead.</p>
+            )}
             </>
-          ) : openEntry ? (
-            <p className="empty">
-              You&apos;re clocked in on{" "}
-              {openEntry.jobId ? (
-                <Link href={`/jobs/${openEntry.jobId}`}>{workTitle(openEntry)}</Link>
-              ) : (
-                workTitle(openEntry)
-              )}{" "}
-              (
-              <LiveTimer since={openEntry.clockIn} />). Clock out
-              there before starting this one.
-            </p>
           ) : (
+            <>
+            {openEntry && isGeneral(openEntry) && searchParams.timer === "general" ? (
+              <p className="notice notice-warning" role="status">
+                <strong>You&apos;re still on the clock.</strong> This job&apos;s timer stopped and General time is running
+                again. Clock out when you&apos;re done working.
+              </p>
+            ) : openEntry ? (
+              <p className="meta">
+                You&apos;re timing{" "}
+                {openEntry.jobId ? (
+                  <Link href={`/jobs/${openEntry.jobId}`}>{workTitle(openEntry)}</Link>
+                ) : (
+                  workTitle(openEntry)
+                )}
+                . Clocking in here stops that timer.
+              </p>
+            ) : null}
             <form action={clockInToThisJob}>
               <button type="submit" className="btn">
                 Clock In
               </button>
             </form>
+            </>
           )}
         </div>
       </div>

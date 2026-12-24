@@ -9,36 +9,35 @@ import { dateOrNull, numberOrNull, str } from "@/lib/form-data";
 import { getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString, startOfBusinessDay } from "@/lib/time";
 import { readBack } from "@/lib/time-back";
-import { parseWork } from "@/lib/time-work";
-
-type Work = { jobId: string | null; category: string | null };
+import { GENERAL, isGeneral, parseWork } from "@/lib/time-work";
+import { GENERAL_WORK, createTimer, lockTimers, openTimers, switchTimer, type Work } from "@/lib/timers";
 
 function refreshTime(...jobIds: (string | null)[]) {
+  revalidatePath("/", "layout"); // the running-timer bar is on every page
   revalidatePath("/time", "layout");
-  revalidatePath("/");
   for (const jobId of Array.from(new Set(jobIds))) if (jobId) revalidatePath(`/jobs/${jobId}`);
 }
 
-// Starts a timer unless they already have one running. Wrapped in a
-// transaction so the "is there an open entry" check and the create happen
-// against the same snapshot, closing most of the window for a
-// double-click/two-tab race to create two open entries for one person.
+// Starts a timer, stopping the one that's running (Jobber does the same).
+// Returns false if they're already on that very timer, e.g. after a double tap.
 async function startTimer(userId: string, work: Work): Promise<boolean> {
-  return prisma.$transaction(async (tx) => {
-    if (await tx.timeEntry.findFirst({ where: { userId, clockOut: null } })) return false;
-    const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { laborCostPerHour: true } });
-    await tx.timeEntry.create({
-      data: { userId, ...work, billable: work.jobId !== null, laborRate: user.laborCostPerHour, clockIn: new Date() },
-    });
-    return true;
+  const stopped = await prisma.$transaction(async (tx) => {
+    await lockTimers(tx, userId);
+    const open = await openTimers(tx, userId);
+    if (open.some((e) => e.jobId === work.jobId && e.category === work.category)) return null;
+    await switchTimer(tx, userId, work, new Date());
+    return open.map((e) => e.jobId);
   });
+  if (!stopped) return false;
+  refreshTime(work.jobId, ...stopped);
+  return true;
 }
 
 // The job or category chosen. A category has to be one from Settings, or the
 // one the entry already had.
 async function readWork(formData: FormData, current: string | null = null): Promise<Work | null> {
   const work = parseWork(str(formData, "work"));
-  if (!work?.category || work.category === current) return work;
+  if (!work?.category || work.category === GENERAL || work.category === current) return work;
   return (await getSetting("timesheets.categories")).includes(work.category) ? work : null;
 }
 
@@ -52,8 +51,13 @@ async function requireTimeAccess(userId: string) {
 
 export async function clockIn(jobId: string) {
   const session = await requireSession();
-  if (!(await startTimer(session.userId, { jobId, category: null }))) redirect(`/jobs/${jobId}?error=already-clocked-in`);
-  refreshTime(jobId);
+  await startTimer(session.userId, { jobId, category: null });
+}
+
+// Clock In on Home: General time, until a job's timer is started.
+export async function clockInGeneral() {
+  const session = await requireSession();
+  await startTimer(session.userId, GENERAL_WORK);
 }
 
 // Clock In on the Timesheets page: choose the job or category and, for approvers, who
@@ -66,29 +70,57 @@ export async function clockInFromTimesheets(formData: FormData) {
   if (!work) redirect("/time?error=missing");
   await prisma.user.findFirstOrThrow({ where: { id: userId, active: true } });
   if (!(await startTimer(userId, work))) redirect("/time?error=open");
-  refreshTime(work.jobId);
   redirect("/time");
 }
 
+// Stops one timer. "Clock Out" means off the clock; only a job's Stop Timer
+// button (which sends `resume`) goes back to General time.
 export async function clockOut(timeEntryId: string, formData: FormData) {
-  const entry = await prisma.timeEntry.findUniqueOrThrow({ where: { id: timeEntryId } });
-  await requireTimeAccess(entry.userId);
-  if (entry.clockOut) return; // already clocked out, e.g. in another tab
+  const { userId } = await prisma.timeEntry.findUniqueOrThrow({ where: { id: timeEntryId } });
+  await requireTimeAccess(userId);
 
-  const now = new Date();
-  const minutes = Math.floor((now.getTime() - entry.clockIn.getTime()) / 60_000);
-  const breakMinutes = Math.round(numberOrNull(formData, "breakMinutes") ?? 0);
+  const { jobId, resumed } = await prisma.$transaction(async (tx) => {
+    await lockTimers(tx, userId);
+    const entry = await tx.timeEntry.findUniqueOrThrow({ where: { id: timeEntryId } });
+    // Already stopped, e.g. in another tab: just show how things are now.
+    if (entry.clockOut) return { jobId: entry.jobId, resumed: false };
 
-  await prisma.timeEntry.update({
-    where: { id: timeEntryId },
-    data: {
-      clockOut: now,
-      breakMinutes: Math.min(Math.max(breakMinutes, 0), Math.max(minutes, 0)),
-      billable: entry.jobId !== null && formData.get("billable") === "on",
-      notes: str(formData, "notes"),
-    },
+    const end = new Date(Math.max(Date.now(), entry.clockIn.getTime()));
+    const minutes = Math.floor((end.getTime() - entry.clockIn.getTime()) / 60_000);
+    const breakMinutes = Math.round(numberOrNull(formData, "breakMinutes") ?? 0);
+    await tx.timeEntry.update({
+      where: { id: timeEntryId },
+      data: {
+        clockOut: end,
+        breakMinutes: Math.min(Math.max(breakMinutes, 0), minutes),
+        billable: entry.jobId !== null && formData.get("billable") === "on",
+        ...(formData.has("notes") ? { notes: str(formData, "notes") } : {}),
+      },
+    });
+    const resume = entry.resumeGeneral && formData.get("resume") === "on";
+    if (resume) await createTimer(tx, userId, GENERAL_WORK, end);
+    return { jobId: entry.jobId, resumed: resume };
   });
-  refreshTime(entry.jobId);
+  refreshTime(jobId);
+  if (resumed && jobId) redirect(`/jobs/${jobId}?timer=general`);
+}
+
+// Clock Out on the bar shown on every page: whatever I'm timing, I'm done.
+export async function clockOutNow() {
+  const session = await requireSession();
+  const stopped = await prisma.$transaction(async (tx) => {
+    await lockTimers(tx, session.userId);
+    const open = await openTimers(tx, session.userId);
+    const now = Date.now();
+    for (const entry of open) {
+      await tx.timeEntry.update({
+        where: { id: entry.id },
+        data: { clockOut: new Date(Math.max(now, entry.clockIn.getTime())) },
+      });
+    }
+    return open.map((e) => e.jobId);
+  });
+  refreshTime(...stopped);
 }
 
 // ---- Adding and correcting entries by hand -------------------------------------
@@ -115,6 +147,7 @@ function keepSeconds(typed: Date | null, stored: Date | null | undefined): Date 
 async function readEntry(
   formData: FormData,
   existing: { id: string; category: string | null; clockIn: Date; clockOut: Date | null } | null,
+  before: { id: string; clockIn: Date } | null = null,
 ): Promise<EntryInput | string> {
   const userId = str(formData, "userId");
   const work = await readWork(formData, existing?.category);
@@ -132,10 +165,12 @@ async function readEntry(
   const breakMinutes = Math.round(numberOrNull(formData, "breakMinutes") ?? 0);
   if (breakMinutes < 0 || (end && breakMinutes * 60_000 > end.getTime() - start.getTime())) return "break";
 
+  // General time that ended when this started moves with it, but can't vanish.
+  const moves = before !== null && start > before.clockIn ? [before.id] : [];
   const overlapping = await prisma.timeEntry.count({
     where: {
       userId,
-      id: existing ? { not: existing.id } : undefined,
+      id: { notIn: [...(existing ? [existing.id] : []), ...moves] },
       clockIn: { lt: end ?? now },
       OR: [{ clockOut: null }, { clockOut: { gt: start } }],
     },
@@ -187,7 +222,14 @@ export async function updateTimeEntry(entryId: string, formData: FormData) {
   }
   formData.set("userId", entry.userId);
 
-  const input = await readEntry(formData, entry);
+  // Starting this stopped General time at the same moment. Correcting the
+  // start ("I forgot to start the job") moves the end of General with it.
+  const stopped = await prisma.timeEntry.findFirst({
+    where: { userId: entry.userId, id: { not: entry.id }, clockOut: entry.clockIn, approvalStatus: "pending" },
+  });
+  const before = stopped && isGeneral(stopped) ? stopped : null;
+
+  const input = await readEntry(formData, entry, before);
   const back = readBack(formData.get("back"));
   if (typeof input === "string") {
     redirect(`/time/${entryId}?${new URLSearchParams({ error: input, ...(back ? { back } : {}) })}`);
@@ -195,7 +237,7 @@ export async function updateTimeEntry(entryId: string, formData: FormData) {
   // Remember the first start time while it differs, for the "Edited" label.
   const firstStart = entry.originalClockIn ?? entry.clockIn;
   const start = keepSeconds(input.clockIn, firstStart) ?? input.clockIn;
-  await prisma.timeEntry.update({
+  const saveEntry = prisma.timeEntry.update({
     where: { id: entryId },
     data: {
       ...input,
@@ -207,6 +249,11 @@ export async function updateTimeEntry(entryId: string, formData: FormData) {
       ...(canApprove ? { reviewReason: null } : {}),
     },
   });
+  const moveGeneral =
+    before && start.getTime() !== entry.clockIn.getTime()
+      ? [prisma.timeEntry.update({ where: { id: before.id }, data: { clockOut: start } })]
+      : [];
+  await prisma.$transaction([saveEntry, ...moveGeneral]);
   refreshTime(entry.jobId, input.jobId);
   redirect(back ?? dayHref(input));
 }

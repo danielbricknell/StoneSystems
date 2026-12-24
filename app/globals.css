@@ -1817,6 +1817,75 @@ main.visits {
   }
 }
 
+.page-header form .btn {
+  white-space: nowrap;
+}
+
+/* My running timer, on every page while I'm on the clock. */
+.timer-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 1.25rem;
+  background: #166534;
+  color: #fff;
+}
+
+.timer-bar-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #4ade80;
+  animation: timer-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes timer-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timer-bar-dot {
+    animation: none;
+  }
+}
+
+.timer-bar-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.timer-bar-text a,
+.timer-bar-text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+  font-weight: 600;
+}
+
+.timer-bar-label {
+  font-size: 0.75rem;
+}
+
+.timer-bar .timer-bar-button {
+  background: #fff;
+  color: #166534;
+}
+
+.timer-bar .timer-bar-button:hover {
+  background: #dcfce7;
+  color: #14532d;
+}
+
 /* Live clock-in timer (Jobber shows elapsed time ticking, not "since ..."). */
 .live-timer {
   font-variant-numeric: tabular-nums;

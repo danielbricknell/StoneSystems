@@ -40,7 +40,7 @@ export type WorkPack = {
   keepOffline?: boolean; // set by the endpoint
   // My time entry that's clocked in right now, if any. jobId is null for time
   // under a category; jobTitle is then the category.
-  openEntry: { id: string; jobId: string | null; jobTitle: string; clockIn: string } | null;
+  openEntry: { id: string; jobId: string | null; jobTitle: string; clockIn: string; resumeGeneral?: boolean } | null;
   visits: WorkPackVisit[];
 };
 
@@ -89,7 +89,13 @@ export async function buildWorkPack(
     window: { from, to },
     refreshMinutes: config.refreshMinutes,
     openEntry: open
-      ? { id: open.id, jobId: open.jobId, jobTitle: workTitle(open), clockIn: open.clockIn.toISOString() }
+      ? {
+          id: open.id,
+          jobId: open.jobId,
+          jobTitle: workTitle(open),
+          clockIn: open.clockIn.toISOString(),
+          resumeGeneral: open.resumeGeneral,
+        }
       : null,
     visits: appointments.map((a) => {
       const { job } = a;
