@@ -87,7 +87,8 @@ Stack: Next.js (App Router, TypeScript) + Prisma + Postgres.
   - `/time` — timesheets by day or week: everyone's for people with the
     `approve_timesheets` permission, otherwise your own.
   - `/time/by-person` — one team member's time over any dates, with Approve
-    and Export (CSV). Needs `approve_timesheets`.
+    and Export (CSV), or everyone's hours with one export for the whole team.
+    Needs `approve_timesheets`.
   - `/inventory`, `/inventory/new` — the parts/materials catalog (name, SKU,
     unit cost/price, quantity on hand). Per the spec's decision, QBO would
     normally own `quantity_on_hand`; since QBO sync isn't built, it's a

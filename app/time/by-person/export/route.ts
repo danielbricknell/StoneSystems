@@ -8,7 +8,8 @@ import { workTitle } from "@/lib/time-work";
 import { workedMinutes } from "@/lib/hours";
 import { clockedInDuring, quickRanges, readRange } from "../range";
 
-// Timesheets → By person → Export: one person's time entries as CSV,
+// Timesheets → By person → Export: time entries as CSV, for one person or
+// (with no person in the address) everyone,
 // one row per entry, for payroll. Dates and times are Eastern.
 
 function csvCell(value: string | number): string {
@@ -26,16 +27,17 @@ export async function GET(request: NextRequest) {
   }
 
   const params = request.nextUrl.searchParams;
-  const person = await prisma.user
-    .findUnique({ where: { id: params.get("person") ?? "" }, select: { id: true, fullName: true } })
-    .catch(() => null);
-  if (!person) return new NextResponse("Unknown team member.", { status: 404 });
+  const personId = params.get("person");
+  const person = personId
+    ? await prisma.user.findUnique({ where: { id: personId }, select: { id: true, fullName: true } }).catch(() => null)
+    : null;
+  if (personId && !person) return new NextResponse("Unknown team member.", { status: 404 });
   const range = readRange(params.get("from") ?? "", params.get("to") ?? "", (await quickRanges())[0]);
 
   const entries = await prisma.timeEntry.findMany({
-    where: { userId: person.id, clockIn: clockedInDuring(range) },
-    orderBy: { clockIn: "asc" },
-    include: { job: { select: { title: true } } },
+    where: { userId: person?.id, clockIn: clockedInDuring(range) },
+    orderBy: [{ user: { fullName: "asc" } }, { clockIn: "asc" }],
+    include: { user: { select: { fullName: true } }, job: { select: { title: true } } },
   });
 
   const header = ["Team member", "Date", "Start", "End", "Break (minutes)", "Hours", "Job or category", "Billable", "Status"];
@@ -43,7 +45,7 @@ export async function GET(request: NextRequest) {
   for (const e of entries) {
     lines.push(
       [
-        person.fullName,
+        e.user.fullName,
         businessDateString(e.clockIn),
         formatTime(e.clockIn),
         e.clockOut ? formatTime(e.clockOut) : "",
@@ -58,7 +60,9 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const name = person.fullName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team-member";
+  const name = person
+    ? person.fullName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team-member"
+    : "everyone";
   return new NextResponse(`${lines.join("\r\n")}\r\n`, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

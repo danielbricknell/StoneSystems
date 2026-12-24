@@ -186,47 +186,57 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
           )}
         </>
       ) : (
-        <div className="card">
-          <table className="table-compact table-clickable people-table">
-            <thead>
-              <tr>
-                <th>Team member</th>
-                <th className="num">Hours</th>
-                <th className="num">Breaks</th>
-                <th className="num">To approve</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td className="cell-text">
-                    <span className="person">
-                      <span className="avatar" aria-hidden="true">
-                        {initials(row.fullName)}
-                      </span>
-                      <span>
-                        <Link href={href({ person: row.id })} className="row-link">
-                          {row.fullName}
-                        </Link>
-                        {row.clockedIn && <span className="badge badge-info person-badge">Clocked in</span>}
-                        {row.needsReview && <span className="badge badge-danger person-badge">Needs review</span>}
-                      </span>
-                    </span>
-                  </td>
-                  <td className="num" data-label="Hours">
-                    {formatHoursMinutes(row.minutes)}
-                  </td>
-                  <td className="num" data-label="Breaks">
-                    {formatHoursMinutes(row.breaks)}
-                  </td>
-                  <td className="num" data-label="To approve">
-                    {row.pending > 0 ? entryCount(row.pending) : "—"}
-                  </td>
+        <>
+          <div className="schedule-toolbar">
+            <h2 className="period-title">Everyone</h2>
+            {entries.length > 0 && (
+              <a href={`${PATH}/export?from=${from}&to=${to}`} className="btn btn-secondary">
+                Export Everyone (CSV)
+              </a>
+            )}
+          </div>
+          <div className="card">
+            <table className="table-compact table-clickable people-table">
+              <thead>
+                <tr>
+                  <th>Team member</th>
+                  <th className="num">Hours</th>
+                  <th className="num">Breaks</th>
+                  <th className="num">To approve</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="cell-text">
+                      <span className="person">
+                        <span className="avatar" aria-hidden="true">
+                          {initials(row.fullName)}
+                        </span>
+                        <span>
+                          <Link href={href({ person: row.id })} className="row-link">
+                            {row.fullName}
+                          </Link>
+                          {row.clockedIn && <span className="badge badge-info person-badge">Clocked in</span>}
+                          {row.needsReview && <span className="badge badge-danger person-badge">Needs review</span>}
+                        </span>
+                      </span>
+                    </td>
+                    <td className="num" data-label="Hours">
+                      {formatHoursMinutes(row.minutes)}
+                    </td>
+                    <td className="num" data-label="Breaks">
+                      {formatHoursMinutes(row.breaks)}
+                    </td>
+                    <td className="num" data-label="To approve">
+                      {row.pending > 0 ? entryCount(row.pending) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </main>
   );
