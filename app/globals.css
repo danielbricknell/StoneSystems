@@ -85,6 +85,10 @@ a:not([class]):focus-visible {
 .sidebar {
   position: sticky;
   top: 0;
+  /* Sticky traps the hover labels' and Create menu's own z-index in here, so
+     the sidebar itself must sit above page content (timer bar is 30) and
+     below the settings menu (50). */
+  z-index: 35;
   flex: 0 0 var(--sidebar-width);
   height: 100vh;
   overflow-y: auto;
