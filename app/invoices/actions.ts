@@ -7,13 +7,15 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { numberOrNull, str } from "@/lib/form-data";
 import { invoiceBalance } from "@/lib/invoices";
+import { lockJobBilling, syncJobBilling } from "@/lib/job-billing";
 import { pushInvoice, voidInvoiceInQuickBooks } from "@/lib/qbo-invoices";
 import { deletePaymentInQuickBooks } from "@/lib/qbo-payments";
 import { lineItemData, newLineItemsData } from "@/lib/line-items";
+import { SCHEDULE_LIMITS, progressInvoice, scheduleProblem, type ScheduleInput } from "@/lib/payment-schedule";
 import { pricingOf, readPricing } from "@/lib/pricing";
 import { BILLING_LIMITS, getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString } from "@/lib/time";
-import { totalsFor } from "@/lib/totals";
+import { toNumber, totalsFor } from "@/lib/totals";
 
 type Tx = Prisma.TransactionClient;
 
@@ -24,6 +26,13 @@ function refreshInvoice(invoiceId: string, jobId: string) {
   revalidatePath(`/jobs/${jobId}`);
   revalidatePath("/jobs");
   revalidatePath("/customers", "layout");
+  revalidatePath("/");
+}
+
+function refreshJobBilling(jobId: string) {
+  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath("/jobs");
+  revalidatePath("/invoices/new");
   revalidatePath("/");
 }
 
@@ -83,11 +92,8 @@ export async function createInvoice(jobId: string) {
 
   const invoice = await prisma.$transaction(async (tx) => {
     // Locks the job, so a double click can't make two invoices.
-    await tx.$queryRaw`SELECT 1 FROM jobs WHERE id = ${jobId}::uuid FOR UPDATE`;
-    const job = await tx.job.findUniqueOrThrow({
-      where: { id: jobId },
-      include: { lineItems: { orderBy: { createdAt: "asc" } }, invoices: { where: { status: { not: "void" } } } },
-    });
+    const { job, state } = await lockJobBilling(tx, jobId);
+    if (state.rows.length > 0) return null;
     if (job.invoices[0]) return job.invoices[0];
 
     const created = await tx.invoice.create({
@@ -115,8 +121,120 @@ export async function createInvoice(jobId: string) {
     return created;
   });
 
+  // Billed in parts: the next payment on its schedule.
+  if (!invoice) return createScheduledInvoice(jobId, null);
   refreshInvoice(invoice.id, jobId);
   redirect(`/invoices/${invoice.id}`);
+}
+
+// ---- Payment schedule -----------------------------------------------------------
+
+/** The invoice for one payment of the job's schedule (null = the next one). */
+export async function createScheduledInvoice(jobId: string, itemId: string | null) {
+  await requirePermission("view_financials");
+  const defaults = await getSetting("billing.invoices");
+
+  const result = await prisma.$transaction(async (tx) => {
+    const { job, state } = await lockJobBilling(tx, jobId);
+    const index = state.rows.findIndex((row) => (itemId ? row.id === itemId : !row.invoice));
+    const row = state.rows[index];
+    if (!row) return { id: null, error: "schedule" };
+    if (row.invoice) return { id: row.invoice.id, error: null }; // a double click
+    if (row.total <= 0 || state.remaining <= 0) return { id: null, error: "nothing-left" };
+
+    const pricing = pricingOf(job);
+    const { lines, ...discount } = progressInvoice({
+      lines: job.lineItems,
+      pricing,
+      billed: job.invoices,
+      target: row.total,
+      remaining: state.remaining,
+      exact: state.openCount === 1 || job.paymentSchedule[index]!.amount !== null,
+    });
+    const now = Date.now();
+    const created = await tx.invoice.create({
+      data: {
+        jobId,
+        paymentScheduleItemId: row.id,
+        subject: `${job.title} - ${index + 1} of ${state.rows.length}`,
+        message: defaults.message || null,
+        termsDays: defaults.termsDays,
+        ...pricing,
+        ...discount,
+        total: totalsFor(lines, { ...pricing, ...discount }).total,
+        // Lines are listed oldest first; a millisecond apart keeps the job's order.
+        lineItems: { create: lines.map((line, i) => ({ ...line, createdAt: new Date(now + i) })) },
+      },
+    });
+    await syncJobBilling(tx, jobId);
+    return { id: created.id, error: null };
+  });
+
+  if (result.id === null) redirect(`/jobs/${jobId}?error=${result.error}#billing`);
+  refreshInvoice(result.id, jobId);
+  redirect(`/invoices/${result.id}`);
+}
+
+/** Saves the payments not invoiced yet. Returns why it can't, or null. */
+export async function savePaymentSchedule(jobId: string, input: ScheduleInput): Promise<string | null> {
+  await requirePermission("view_financials");
+  const splitBy = input.splitBy === "amount" ? ("amount" as const) : ("percent" as const);
+  const payments = input.payments.map((payment) => ({
+    id: payment.id,
+    name: String(payment.name).trim().slice(0, SCHEDULE_LIMITS.nameLength),
+    value: Math.round(Number(payment.value) * 100) / 100,
+  }));
+
+  const problem = await prisma.$transaction(async (tx) => {
+    const { job, total, state } = await lockJobBilling(tx, jobId);
+    if (state.rows.length === 0 && job.invoices.length > 0) {
+      return "This job already has an invoice. Void or delete it first to bill the job in parts.";
+    }
+    const open = state.rows.filter((row) => !row.invoice);
+    if (payments.some((p) => p.id && !open.some((row) => row.id === p.id))) {
+      return "Someone else changed this schedule in the meantime. Reload the page and try again.";
+    }
+    if (state.rows.length - open.length + payments.length === 0) return "Add at least one payment.";
+    const wrong = scheduleProblem({ splitBy, payments }, total, state.billed);
+    if (wrong) return wrong;
+
+    for (const row of state.rows.filter((r) => r.invoice)) {
+      const amounts = splitBy === "percent" ? { percent: row.percent, amount: null } : { percent: null, amount: row.total };
+      await tx.paymentScheduleItem.update({ where: { id: row.id }, data: amounts });
+    }
+    const kept = payments.flatMap((p) => (p.id ? [p.id] : []));
+    await tx.paymentScheduleItem.deleteMany({
+      where: { jobId, id: { in: open.map((row) => row.id).filter((id) => !kept.includes(id)) } },
+    });
+    // New payments go at the end, so the ones already invoiced keep their place.
+    let position = Math.max(0, ...job.paymentSchedule.map((item) => item.position));
+    for (const payment of payments) {
+      const data = {
+        name: payment.name,
+        percent: splitBy === "percent" ? payment.value : null,
+        amount: splitBy === "amount" ? payment.value : null,
+      };
+      if (payment.id) await tx.paymentScheduleItem.update({ where: { id: payment.id, jobId }, data });
+      else await tx.paymentScheduleItem.create({ data: { jobId, position: ++position, ...data } });
+    }
+    await syncJobBilling(tx, jobId);
+    return null;
+  });
+  if (!problem) refreshJobBilling(jobId);
+  return problem;
+}
+
+/** Back to one invoice for the whole job; only while nothing is invoiced. */
+export async function removePaymentSchedule(jobId: string) {
+  await requirePermission("view_financials");
+  const removed = await prisma.$transaction(async (tx) => {
+    const { state } = await lockJobBilling(tx, jobId);
+    if (state.rows.some((row) => row.invoice)) return false;
+    await tx.paymentScheduleItem.deleteMany({ where: { jobId } });
+    return true;
+  });
+  refreshJobBilling(jobId);
+  if (!removed) redirect(`/jobs/${jobId}?error=schedule-invoiced#billing`);
 }
 
 export async function createInvoiceFromForm(formData: FormData) {
@@ -175,22 +293,23 @@ export async function markInvoiceDraft(invoiceId: string) {
   const result = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     if (invoice.payments.length > 0) return { jobId: invoice.jobId, error: "payments" };
-    const other = await tx.invoice.findFirst({
-      where: { jobId: invoice.jobId, id: { not: invoiceId }, status: { not: "void" } },
-    });
-    if (other) return { jobId: invoice.jobId, error: "other" };
+    const { state, job } = await lockJobBilling(tx, invoice.jobId);
+    if (state.rows.length === 0) {
+      if (job.invoices.some((other) => other.id !== invoiceId)) return { jobId: invoice.jobId, error: "other" };
+    } else if (invoice.status === "void") {
+      // Its payment may have been invoiced again, removed, or billed on the others since.
+      const row = state.rows.find((r) => r.id === invoice.paymentScheduleItemId);
+      if (!row || row.invoice) return { jobId: invoice.jobId, error: "slot" };
+      if (toNumber(invoice.total) > state.remaining) return { jobId: invoice.jobId, error: "overbilled" };
+    }
     await tx.invoice.update({ where: { id: invoiceId }, data: { status: "draft", issueDate: null, dueDate: null } });
-    await tx.job.update({ where: { id: invoice.jobId }, data: { status: JobStatus.invoiced } });
+    if (state.rows.length > 0) await syncJobBilling(tx, invoice.jobId);
+    else await tx.job.update({ where: { id: invoice.jobId }, data: { status: JobStatus.invoiced } });
     return { jobId: invoice.jobId, error: null };
   });
   if (!result.error) await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, result.jobId);
   if (result.error) redirect(`/invoices/${invoiceId}?error=${result.error}`);
-}
-
-// The job needs invoicing again once its invoice is void or deleted.
-async function releaseJob(tx: Tx, jobId: string) {
-  await tx.job.updateMany({ where: { id: jobId, status: "invoiced" }, data: { status: JobStatus.completed } });
 }
 
 export async function voidInvoice(invoiceId: string) {
@@ -199,7 +318,7 @@ export async function voidInvoice(invoiceId: string) {
     const invoice = await lockInvoice(tx, invoiceId);
     if (invoice.payments.length > 0) return { jobId: invoice.jobId, error: "payments" };
     await tx.invoice.update({ where: { id: invoiceId }, data: { status: "void" } });
-    await releaseJob(tx, invoice.jobId);
+    await syncJobBilling(tx, invoice.jobId);
     return { jobId: invoice.jobId, error: null };
   });
   if (!result.error) await syncToQuickBooks(invoiceId);
@@ -217,7 +336,7 @@ export async function deleteInvoice(invoiceId: string) {
     if (invoice.qboInvoiceId) return null;
     await tx.invoiceLineItem.deleteMany({ where: { invoiceId } });
     await tx.invoice.delete({ where: { id: invoiceId } });
-    await releaseJob(tx, invoice.jobId);
+    await syncJobBilling(tx, invoice.jobId);
     return invoice.jobId;
   });
   if (!jobId) redirect(`/invoices/${invoiceId}?error=inqbo`);

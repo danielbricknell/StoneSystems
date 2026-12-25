@@ -25,11 +25,13 @@ export function LineItemsTable({
   items,
   canEdit,
   showMoney = true,
+  quantityStep = "0.01",
   footer,
 }: {
   items: LineItemRow[];
   canEdit: boolean;
   showMoney?: boolean;
+  quantityStep?: string; // finer on invoices, which can bill part of a job
   footer?: { label: string; value: string; strong?: boolean }[];
 }) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -73,7 +75,7 @@ export function LineItemsTable({
                     </div>
                     <div className="field">
                       <label htmlFor={`q-${item.id}`}>Quantity</label>
-                      <input id={`q-${item.id}`} name="quantity" type="number" step="0.01" required defaultValue={item.quantity} />
+                      <input id={`q-${item.id}`} name="quantity" type="number" step={quantityStep} required defaultValue={item.quantity} />
                     </div>
                     <div className="field">
                       <label htmlFor={`p-${item.id}`}>Unit price</label>

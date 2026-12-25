@@ -117,6 +117,8 @@ export type TaxRateSettings = { rates: TaxRate[]; defaultId: string | null };
 export type InvoiceSettings = {
   termsDays: number; // days from issue until payment is due
   message: string; // printed at the bottom of the invoice
+  scheduleSplit: number[]; // percentages a new payment schedule starts with
+  paymentName: string; // its payments are called this, numbered
 };
 
 export const BILLING_LIMITS = { termsDays: { min: 0, max: 365 }, taxRate: { min: 0, max: 100 } } as const;
@@ -137,6 +139,15 @@ function nameList(raw: unknown): string[] | null {
 function wholeNumberIn(raw: unknown, min: number, max: number): number | null {
   const n = typeof raw === "number" ? raw : Number(raw);
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
+/** Percentages that add up to 100: a list, or typed as "50, 50". */
+function percentSplit(raw: unknown): number[] | null {
+  const parts = typeof raw === "string" ? raw.replaceAll("%", " ").split(/[\s,;/]+/).filter(Boolean) : raw;
+  if (!Array.isArray(parts) || parts.length === 0 || parts.length > 24) return null;
+  const hundredths = parts.map((part) => Math.round(Number(part) * 100));
+  if (hundredths.some((n) => !Number.isFinite(n) || n <= 0)) return null;
+  return hundredths.reduce((a, b) => a + b, 0) === 10_000 ? hundredths.map((n) => n / 100) : null;
 }
 
 const DEFINITIONS = {
@@ -253,6 +264,8 @@ const DEFINITIONS = {
     default: {
       termsDays: 30,
       message: "Thank you for your business. Please contact us with any questions about this invoice.",
+      scheduleSplit: [50, 50],
+      paymentName: "Payment",
     } as InvoiceSettings,
     parse: (raw: unknown) => {
       if (!raw || typeof raw !== "object") return null;
@@ -260,7 +273,15 @@ const DEFINITIONS = {
       const { min, max } = BILLING_LIMITS.termsDays;
       const termsDays = input.termsDays === "" ? null : wholeNumberIn(input.termsDays, min, max);
       if (termsDays === null) return null;
-      return { termsDays, message: typeof input.message === "string" ? input.message.trim().slice(0, 2000) : "" };
+      const scheduleSplit = input.scheduleSplit === undefined ? [50, 50] : percentSplit(input.scheduleSplit);
+      if (!scheduleSplit) return null;
+      const paymentName = typeof input.paymentName === "string" ? input.paymentName.trim().slice(0, MAX_LIST_ITEM_LENGTH) : "";
+      return {
+        termsDays,
+        message: typeof input.message === "string" ? input.message.trim().slice(0, 2000) : "",
+        scheduleSplit,
+        paymentName: paymentName || "Payment",
+      };
     },
   } as Definition<InvoiceSettings>,
   "billing.paymentMethods": {

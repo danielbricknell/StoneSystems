@@ -39,6 +39,8 @@ const ERRORS: Record<string, string> = {
   toomuch: "Payment not saved. It's more than what's still owed.",
   payments: "This invoice has payments on it. Delete those first.",
   other: "This job already has another invoice. Void that one first.",
+  slot: "This invoice's payment was invoiced again or removed from the job's payment schedule, so it stays void.",
+  overbilled: "The rest of the job has been billed since, so this invoice would bill too much. It stays void.",
   inqbo: "This invoice is still in QuickBooks. Retry voiding it there first.",
   fromqbo: "This payment came from QuickBooks. Delete it in QuickBooks; it will disappear here.",
   qbopayment: "QuickBooks didn't delete the payment, so it was kept here. Try again in a moment.",
@@ -220,6 +222,7 @@ export default async function InvoicePage({
         ) : (
           <LineItemsTable
             canEdit={canEdit}
+            quantityStep="0.0001"
             items={invoice.lineItems.map((item) => ({
               id: item.id,
               description: item.description,

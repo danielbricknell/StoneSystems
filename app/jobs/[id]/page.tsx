@@ -22,7 +22,9 @@ import {
   updateJobPricing,
 } from "../actions";
 import { clockIn, clockOut } from "../../time/actions";
-import { createInvoice } from "../../invoices/actions";
+import { createInvoice, removePaymentSchedule, savePaymentSchedule } from "../../invoices/actions";
+import { PaymentSchedule } from "./PaymentSchedule";
+import { ScheduleForm } from "./ScheduleForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { LineItemsTable } from "@/components/LineItemsTable";
 import { MoreMenu } from "@/components/MoreMenu";
@@ -31,10 +33,12 @@ import { PrintButton } from "@/components/PrintButton";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
+import { withInvoices } from "@/lib/job-billing";
 import { laborCost, lineItemsCost } from "@/lib/job-costs";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { editStartHref } from "@/lib/time-back";
 import { APPROVAL_LABELS, isGeneral, workTitle } from "@/lib/time-work";
+import { isActive, scheduleState } from "@/lib/payment-schedule";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
@@ -54,6 +58,9 @@ const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
 const ERRORS: Record<string, string> = {
   "visit-missing": "Visit not added. Pick at least one team member, a start and an end.",
   "visit-times": "Visit not added. It has to end after it starts.",
+  schedule: "Every payment on this job's schedule is already invoiced.",
+  "nothing-left": "Invoice not created. The job's total is already invoiced.",
+  "schedule-invoiced": "The payment schedule has an invoice, so it can't be removed. Void or delete the invoice first.",
 };
 
 export default async function JobDetailPage({
@@ -69,7 +76,7 @@ export default async function JobDetailPage({
     hasPermission(session.userId, "view_financials"),
     hasPermission(session.userId, "edit_jobs"),
   ]);
-  const [job, technicians, openEntry, inventoryOptions, lowStockThreshold, taxRates] = await Promise.all([
+  const [job, technicians, openEntry, inventoryOptions, lowStockThreshold, taxRates, billing] = await Promise.all([
     prisma.job.findUnique({
       where: { id: params.id },
       include: {
@@ -88,6 +95,7 @@ export default async function JobDetailPage({
         notes: { orderBy: { createdAt: "desc" }, include: { user: true } },
         attachments: { orderBy: { createdAt: "desc" }, include: { uploader: true } },
         quotes: true,
+        paymentSchedule: { orderBy: { position: "asc" } },
       },
     }),
     prisma.user.findMany({
@@ -101,6 +109,7 @@ export default async function JobDetailPage({
     catalogOptions({ withCost: canViewFinancials }),
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
+    getSetting("billing.invoices"),
   ]);
 
   if (!job) notFound();
@@ -112,6 +121,10 @@ export default async function JobDetailPage({
   const addNoteForJob = addJobNote.bind(null, job.id);
   const addAttachmentForJob = addJobAttachment.bind(null, job.id);
   const totals = totalsFor(job.lineItems, job);
+  const schedule = scheduleState(totals.total, withInvoices(job.paymentSchedule, job.invoices), job.invoices);
+  const hasSchedule = schedule.rows.length > 0;
+  // Invoices of a schedule are listed on it; only the void ones are listed apart.
+  const listedInvoices = hasSchedule ? job.invoices.filter((invoice) => !isActive(invoice)) : job.invoices;
 
 
   // Job costing, as in Jobber: what's charged, less materials, labor and expenses.
@@ -323,7 +336,11 @@ export default async function JobDetailPage({
           />
         )}
         {canEditJobs && job.invoices.length > 0 && (
-          <p className="meta no-print">The invoice keeps its own lines: changing them here doesn&apos;t change it.</p>
+          <p className="meta no-print">
+            {hasSchedule
+              ? "Invoices keep their own lines: changing them here changes the payments that aren't invoiced yet."
+              : "The invoice keeps its own lines: changing them here doesn't change it."}
+          </p>
         )}
 
         {canEditJobs && (
@@ -739,9 +756,11 @@ export default async function JobDetailPage({
       </div>
 
       {canViewFinancials && (
-        <div className="card no-print">
-          <p className="section-title">Invoices</p>
-          {job.invoices.length > 0 && (
+        <div className="card no-print" id="billing">
+          <p className="section-title">{hasSchedule ? "Payment schedule" : "Invoices"}</p>
+          {hasSchedule && <PaymentSchedule jobId={job.id} totals={totals} state={schedule} />}
+          {hasSchedule && listedInvoices.length > 0 && <p className="detail-label divider-top">Void invoices</p>}
+          {listedInvoices.length > 0 && (
             <div className="table-scroll">
               <table className="table-clickable">
                 <thead>
@@ -754,7 +773,7 @@ export default async function JobDetailPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {job.invoices.map((invoice) => {
+                  {listedInvoices.map((invoice) => {
                     const status = invoiceDisplayStatus(invoice);
                     return (
                       <tr key={invoice.id}>
@@ -778,12 +797,32 @@ export default async function JobDetailPage({
               </table>
             </div>
           )}
-          {job.invoices.every((invoice) => invoice.status === "void") && (
-            <form action={createInvoiceForJob} className={job.invoices.length > 0 ? "divider-top" : undefined}>
+          {/* One invoice for the whole job, or split it up. */}
+          {!hasSchedule && !job.invoices.some(isActive) && (
+            <form action={createInvoiceForJob} className={listedInvoices.length > 0 ? "divider-top" : undefined}>
               <button type="submit" className="btn">
                 Create Invoice ({money(totals.total)})
               </button>
             </form>
+          )}
+          {(hasSchedule || (totals.total > 0 && !job.invoices.some(isActive))) && (
+            <ScheduleForm
+              // Starts afresh when what's saved or invoiced changes.
+              key={JSON.stringify([totals.total, schedule.billed, job.paymentSchedule])}
+              jobTotal={totals.total}
+              billed={schedule.billed}
+              rows={schedule.rows.map(({ id, name, invoice, total, percent }) => ({
+                id,
+                name,
+                total,
+                percent,
+                invoiceNumber: invoice?.number ?? null,
+              }))}
+              splitBy={job.paymentSchedule.some((item) => item.amount !== null) ? "amount" : "percent"}
+              defaults={{ split: billing.scheduleSplit, name: billing.paymentName }}
+              save={savePaymentSchedule.bind(null, job.id)}
+              remove={removePaymentSchedule.bind(null, job.id)}
+            />
           )}
         </div>
       )}
