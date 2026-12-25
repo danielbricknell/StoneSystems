@@ -11,27 +11,25 @@ const line = (id: string, quantity: number, unitPrice: number, taxable = true): 
 const pricing = (over: Partial<Pricing> = {}): Pricing => ({
   discountType: null, discountValue: null, taxName: "NC", taxRate: 7.25, ...over,
 });
-type Made = { jobLineItemId: string | null; isCatchUp: boolean; quantity: number; lineTotal: number }[];
+type Billed = Parameters<typeof progressInvoice>[0]["billed"];
 
 /** Bills a job payment by payment, as the app does, and returns each invoice. */
 function bill(jobs: { lines: BillableLine[]; pricing: Pricing }[], percents: number[], inDollars = false) {
-  const billedLines: Made = [];
+  const earlier: Billed = [];
   let billed = 0;
-  let billedDiscount = 0;
   return percents.map((_, i) => {
     const job = jobs[Math.min(i, jobs.length - 1)]!;
     const jobTotal = totalsFor(job.lines, job.pricing).total;
     const remaining = Math.round((jobTotal - billed) * 100) / 100;
     const target = shareOut(remaining, percents.slice(i).map((percent) => ({ percent, amount: null })))[0]!;
     const exact = inDollars || i === percents.length - 1;
-    const made = progressInvoice({ ...job, billedLines, billedDiscount, target, remaining, exact });
+    const made = progressInvoice({ ...job, billed: earlier, target, remaining, exact });
     const totals = totalsFor(made.lines, { ...job.pricing, ...made });
     const difference = Math.round(Math.abs(totals.total - target) * 100);
     assert.ok(difference <= (exact ? 0 : 5), `${totals.total} instead of ${target}`);
-    billedLines.push(...made.lines);
+    earlier.push({ ...job.pricing, discountType: made.discountType, discountValue: made.discountValue, lineItems: made.lines });
     billed = Math.round((billed + totals.total) * 100) / 100;
-    billedDiscount += totals.discount;
-    return { ...made, totals, jobTotal, billed };
+    return { ...made, totals, jobTotal, billed, jobTax: totalsFor(job.lines, job.pricing).tax };
   });
 }
 
@@ -68,7 +66,7 @@ test("random jobs always add up to the cent", () => {
     };
     const made = bill([job], [[50, 50], [33.33, 33.33, 33.34], [10, 20, 30, 40], [100]][random(4)]!, random(2) === 0);
     assert.equal(made.at(-1)!.billed, made.at(-1)!.jobTotal);
-    assert.ok(!made.some((m) => m.lines.some((l) => l.description.startsWith("Adjustment"))), "no adjustment without a change");
+    assert.ok(!made.some((m) => m.lines.some((l) => /^(Adjustment|Tax diff)/.test(l.description))), "no adjustment without a change");
   }
 });
 
@@ -104,6 +102,27 @@ test("a tax or discount change, or a removed line, is made up on the last invoic
   ]) {
     const made = bill([{ lines, pricing: pricing() }, later], [50, 50]);
     assert.equal(made[1]!.billed, made[1]!.jobTotal);
+  }
+});
+
+test("the sales tax on all invoices together is right after a change", () => {
+  const lines = [line("a", 1, 1000), line("b", 1, 300), line("labor", 1, 500, false)];
+  const start = { lines, pricing: pricing() };
+  const changes = {
+    removedTaxed: { lines: [lines[0]!, lines[2]!], pricing: pricing() },
+    removedUntaxed: { lines: lines.slice(0, 2), pricing: pricing() },
+    price: { lines: [line("a", 1, 1200), ...lines.slice(1)], pricing: pricing() },
+    percentOff: { lines, pricing: pricing({ discountType: "percent", discountValue: 10 }) },
+    amountOff: { lines, pricing: pricing({ discountType: "amount", discountValue: 250 }) },
+    removedAndOff: { lines: [lines[0]!, lines[2]!], pricing: pricing({ discountType: "percent", discountValue: 10 }) },
+  };
+  for (const [name, later] of Object.entries(changes)) {
+    for (const percents of [[50, 50], [25, 25, 50], [33.33, 33.33, 33.34]]) {
+      const made = bill([start, later], percents);
+      const tax = made.reduce((sum, m) => sum + m.totals.tax, 0);
+      assert.ok(Math.abs(tax - made.at(-1)!.jobTax) < 0.055, `${name}: ${tax} for ${made.at(-1)!.jobTax}`);
+      assert.equal(made.at(-1)!.billed, made.at(-1)!.jobTotal);
+    }
   }
 });
 

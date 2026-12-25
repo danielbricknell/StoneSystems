@@ -146,8 +146,7 @@ export async function createScheduledInvoice(jobId: string, itemId: string | nul
     const { lines, ...discount } = progressInvoice({
       lines: job.lineItems,
       pricing,
-      billedLines: job.invoices.flatMap((invoice) => invoice.lineItems),
-      billedDiscount: job.invoices.reduce((sum, i) => sum + totalsFor(i.lineItems, i).discount, 0),
+      billed: job.invoices,
       target: row.total,
       remaining: state.remaining,
       exact: state.openCount === 1 || job.paymentSchedule[index]!.amount !== null,

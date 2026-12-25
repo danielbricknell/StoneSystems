@@ -25,9 +25,21 @@ they bill, so what's left of each line is always known.
 - Found while testing: discount and tax rounding can make an exact share impossible, so a % payment can be a few cents off
   its share (Jobber's is too) and the last payment makes up for it. $ payments and the last one are always exact.
 - Found while click-testing: a price raised after the first invoice made "0.5 x $20,000 = $10,750" on the last one. The
-  catch-up is now its own line, "(price change on the part already invoiced)". Tax, discount or removed-line changes get
+  catch-up is now its own line, "(price change on the part already invoiced)". Discount or removed-line changes get
   an "Adjustment for changes since earlier invoices" line.
 - Click-tested locally: set up in % and $, wrong sum refused, remove, create (also a double click), send, price change,
   complete, archive, delete, void, un-void refused when its payment was invoiced again, New Invoice page, payment,
   settings, a job without a schedule, phone width.
-- Not tested: a real QuickBooks connection.
+
+## Checked in the QuickBooks sandbox (25 Dec 2026)
+- Eight split invoices (50/50 with a 20% discount, thirds, and a job changed after its first invoice) match the app to the cent,
+  including part quantities (1.5, 0.3333), $0 lines, the price-change line and a negative adjustment.
+- **Found and fixed:** a taxed line removed after the first invoice was credited as untaxed, so QuickBooks would have
+  reported too much sales tax ($111.38 instead of $99.00). Adjustments are now taxed like what they make up for, with a
+  test for removed lines, price and discount changes. Only a changed tax rate still gives an untaxed line, "Tax difference
+  on earlier invoices", because it is itself tax.
+- **Stock:** QuickBooks takes each part's share off when that invoice is marked as sent (10 pumps at 50/50: 25, 20, 15),
+  not when the parts are used. Voiding puts it back.
+- Voiding one part leaves the others alone. A payment made in QuickBooks lands on the right part.
+- Not checked: the live company, the automatic webhook (the payment was brought in with a sync), a changed tax rate in
+  QuickBooks itself.
