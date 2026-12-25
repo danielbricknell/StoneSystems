@@ -11,7 +11,7 @@ const SAVED: Record<string, string> = {
 
 const ERRORS: Record<string, string> = {
   tax: "Tax rates not saved. Each one needs a name and a rate from 0 to 100.",
-  invoices: "Invoice settings not saved. Days until payment is due has to be a whole number from 0 to 365.",
+  invoices: "Invoice settings not saved. Days until payment is due has to be a whole number from 0 to 365, and the default payment schedule has to add up to 100%.",
   methods: "Payment methods not saved. Keep at least one.",
   numbers: "Not all numbers were saved. The next number has to be higher than every number already used.",
 };
@@ -145,6 +145,27 @@ export default async function BillingSettingsPage({
           <div className="field">
             <label htmlFor="message">Message at the bottom of new invoices</label>
             <textarea id="message" name="message" rows={3} maxLength={2000} defaultValue={invoices.message} />
+          </div>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="scheduleSplit">Default payment schedule (%)</label>
+              <input
+                id="scheduleSplit"
+                name="scheduleSplit"
+                required
+                maxLength={200}
+                defaultValue={invoices.scheduleSplit.join(", ")}
+              />
+              <span className="meta">
+                How a job starts out when it&apos;s split into multiple invoices, e.g. 50, 50 or 30, 30, 40. It has to
+                add up to 100.
+              </span>
+            </div>
+            <div className="field">
+              <label htmlFor="paymentName">Payment name</label>
+              <input id="paymentName" name="paymentName" required maxLength={60} defaultValue={invoices.paymentName} />
+              <span className="meta">Numbered on each job: {invoices.paymentName} 1, {invoices.paymentName} 2.</span>
+            </div>
           </div>
           <div>
             <button type="submit" className="btn">

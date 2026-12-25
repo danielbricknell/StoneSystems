@@ -199,7 +199,12 @@ export async function saveInvoiceSettings(formData: FormData) {
   try {
     await setSetting(
       "billing.invoices",
-      { termsDays: formData.get("termsDays"), message: formData.get("message") },
+      {
+        termsDays: formData.get("termsDays"),
+        message: formData.get("message"),
+        scheduleSplit: String(formData.get("scheduleSplit") ?? ""),
+        paymentName: formData.get("paymentName"),
+      },
       session.userId,
     );
   } catch {

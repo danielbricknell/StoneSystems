@@ -8,6 +8,7 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission, requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
 import { dateOrNull, str } from "@/lib/form-data";
+import { syncJobBilling } from "@/lib/job-billing";
 import { syncJobSchedule } from "@/lib/job-schedule";
 import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
 import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
@@ -201,7 +202,10 @@ const SETTABLE: JobStatus[] = ["in_progress", "completed", "closed"];
 export async function setJobStatus(jobId: string, status: JobStatus) {
   await requirePermission("edit_jobs");
   if (!SETTABLE.includes(status)) throw new Error("Unknown job status");
-  await prisma.job.update({ where: { id: jobId }, data: { status } });
+  await prisma.$transaction(async (tx) => {
+    await tx.job.update({ where: { id: jobId }, data: { status } });
+    if (status === "completed") await syncJobBilling(tx, jobId); // may be invoiced in parts already
+  });
   refreshJob(jobId);
 }
 
