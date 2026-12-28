@@ -12,8 +12,8 @@ only): each has one crew, one set of instructions and one completion.
   dragging to "Unassigned" takes that person off. The new day and time apply to the whole crew.
 - **Anytime:** no set time, one or more whole Eastern days. Dragging keeps it Anytime.
 - **My Visits:** who else is going, the visit's instructions, also offline. Timesheets stay per person.
-- **Existing visits:** upcoming ones for the same job with exactly the same start, end and status become one. Past ones
-  stay. Nothing is combined automatically afterwards (Jobber doesn't either).
+- **Existing visits** stay as they are, each with its one person. Nothing is ever combined automatically, even visits for
+  the same job at the same time: Jobber doesn't either (Connor, 28 Dec 2026).
 
 ## Approaches
 1. **A team list on each visit (chosen).** One record, so it can't get out of step.

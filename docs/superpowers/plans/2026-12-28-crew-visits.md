@@ -12,8 +12,8 @@ Spec: `docs/superpowers/specs/2026-12-28-crew-visits-design.md`
 
 ## Log
 - **2026-12-28** Built on `claude/crew-visits`.
-  - Migration run on 11 visits booked the old way: the 4 matching ones (one person twice) became 1 visit with 3 people.
-    Visits with another end or status, past ones and completed ones were left alone. No new schema drift.
+  - The migration first combined upcoming visits booked once per person. Connor decided against it (Jobber doesn't), so
+    that step was removed before going live. Retested on 11 visits booked the old way: all 11 kept, each with its person.
   - A backup made before the migration, restored into an empty database, kept everyone on their visits
     (`scripts/restore-backup.ts` fills in the team).
   - Click-tested in the local preview: drag a crew to another day, swap one person, drop on someone already on the visit
