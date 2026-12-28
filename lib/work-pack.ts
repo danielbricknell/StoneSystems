@@ -6,11 +6,16 @@ import { prisma } from "./prisma";
 import { workTitle } from "./time-work";
 import { getSetting, type OfflineSettings } from "./settings";
 import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
+import { WITH_TEAM } from "./visits";
 
 export type WorkPackVisit = {
   id: string;
   start: string; // ISO instant
   end: string;
+  // No set time: these Eastern dates instead (so a phone in another time zone
+  // shows the right day). Missing in copies saved by older versions.
+  anytime?: { first: string; last: string } | null;
+  instructions?: string | null; // for this visit; the job has its own
   status: string;
   job: {
     id: string;
@@ -23,7 +28,7 @@ export type WorkPackVisit = {
   customer: { name: string; phone: string | null; email: string | null };
   property: { label: string | null; address: string | null; accessNotes: string | null };
   contacts: { name: string; role: string | null; phone: string | null; email: string | null }[];
-  team: string[]; // everyone on this visit's job at the same time, incl. me
+  team: string[]; // everyone on this visit, incl. me
   lineItems: { description: string; quantity: string }[];
   notes: { body: string; author: string; createdAt: string }[];
   // Photos on the job (they open only with signal; not kept on the phone).
@@ -57,9 +62,10 @@ export async function buildWorkPack(
   const rangeEnd = startOfBusinessDay(addCalendarDays(to, 1));
 
   const appointments = await prisma.appointment.findMany({
-    where: { userId: user.userId, startTime: { lt: rangeEnd }, endTime: { gt: rangeStart } },
+    where: { team: { some: { userId: user.userId } }, startTime: { lt: rangeEnd }, endTime: { gt: rangeStart } },
     orderBy: { startTime: "asc" },
     include: {
+      ...WITH_TEAM,
       job: {
         include: {
           customer: true,
@@ -67,7 +73,6 @@ export async function buildWorkPack(
           lineItems: { orderBy: { createdAt: "asc" } },
           notes: { orderBy: { createdAt: "desc" }, include: { user: { select: { fullName: true } } } },
           attachments: { orderBy: { createdAt: "desc" }, include: { uploader: { select: { fullName: true } } } },
-          appointments: { include: { user: { select: { fullName: true } } } },
         },
       },
     },
@@ -99,17 +104,14 @@ export async function buildWorkPack(
       : null,
     visits: appointments.map((a) => {
       const { job } = a;
-      const team = Array.from(
-        new Set(
-          job.appointments
-            .filter((other) => other.startTime < a.endTime && other.endTime > a.startTime)
-            .map((other) => other.user.fullName),
-        ),
-      );
       return {
         id: a.id,
         start: a.startTime.toISOString(),
         end: a.endTime.toISOString(),
+        anytime: a.allDay
+          ? { first: businessDateString(a.startTime), last: businessDateString(a.endTime) }
+          : null,
+        instructions: a.instructions,
         status: a.status,
         job: {
           id: job.id,
@@ -135,7 +137,7 @@ export async function buildWorkPack(
           phone: phone(contact.phone),
           email: contact.email,
         })),
-        team,
+        team: a.team.map((member) => member.user.fullName),
         lineItems: job.lineItems.map((li) => ({
           description: li.description,
           quantity: li.quantity.toString(),

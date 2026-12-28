@@ -18,6 +18,7 @@ import { totalsFor } from "@/lib/totals";
 import { waitingForApproval } from "@/lib/time-approval";
 import { clockInGeneral } from "@/app/time/actions";
 import { jobListStatus, visitIsOpen } from "@/lib/work-status";
+import { WITH_TEAM, teamNames, visitHours } from "@/lib/visits";
 
 // Home, laid out like Jobber's: a greeting, the Workflow cards (requests,
 // quotes, jobs, invoices that need attention) and today's visits.
@@ -59,10 +60,10 @@ export default async function HomePage() {
       where: {
         startTime: { lt: dayEnd },
         endTime: { gt: dayStart },
-        ...(isFieldTech ? { userId: session.userId } : {}),
+        ...(isFieldTech ? { team: { some: { userId: session.userId } } } : {}),
       },
       orderBy: { startTime: "asc" },
-      include: { user: true, job: { include: { customer: true, property: true } } },
+      include: { ...WITH_TEAM, job: { include: { customer: true, property: true } } },
     }),
     // Timers nobody stopped: still running from an earlier day.
     prisma.timeEntry.findMany({
@@ -84,7 +85,7 @@ export default async function HomePage() {
   });
   const visitState = (visit: (typeof visits)[number]) => {
     if (!visitIsOpen(visit)) return "completed";
-    if (timers.some((t) => t.userId === visit.userId && t.jobId === visit.jobId)) return "active";
+    if (timers.some((t) => visit.team.some((m) => m.userId === t.userId) && t.jobId === visit.jobId)) return "active";
     return visit.endTime < now ? "overdue" : "remaining";
   };
   const groups = VISIT_GROUPS.map((group) => ({
@@ -299,7 +300,7 @@ export default async function HomePage() {
                     group.visits.map((visit) => (
                       <tr key={visit.id}>
                         <td className="nowrap">
-                          {formatTime(visit.startTime)} – {formatTime(visit.endTime)}
+                          {visitHours(visit)}
                         </td>
                         <td className="cell-text">
                           <Link href={`/jobs/${visit.job.id}`} className="row-link">
@@ -308,7 +309,7 @@ export default async function HomePage() {
                         </td>
                         <td className="cell-text">{visit.job.title}</td>
                         <td className="cell-text">{visit.job.property.label ?? visit.job.property.address ?? "—"}</td>
-                        {!isFieldTech && <td>{visit.user.fullName}</td>}
+                        {!isFieldTech && <td className="cell-text">{teamNames(visit.team)}</td>}
                         <td>
                           <span className={group.badge}>{group.label}</span>
                         </td>

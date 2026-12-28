@@ -184,18 +184,18 @@ model User {
   depot Depot @relation(fields: [depotId], references: [id])
 
   jobNotes            JobNote[]
-  uploadedAttachments JobAttachment[]  @relation("AttachmentUploadedBy")
-  createdQuotes       Quote[]          @relation("QuoteCreatedBy")
-  appointments        Appointment[]
-  timeEntries         TimeEntry[]      @relation("TimeEntryUser")
-  approvedTimeEntries TimeEntry[]      @relation("TimeEntryApprovedBy")
-  approvedPayPeriods  PayPeriod[]      @relation("PayPeriodApprovedBy")
-  assignedDepots      Depot[]          @relation("DepotAssignedUser")
-  createdRequests     ServiceRequest[] @relation("RequestCreatedBy")
-  recordedPayments    Payment[]        @relation("PaymentRecordedBy")
-  enteredExpenses     Expense[]        @relation("ExpenseEnteredBy")
-  reimbursedExpenses  Expense[]        @relation("ExpenseReimburseTo")
-  reviewedExpenses    Expense[]        @relation("ExpenseReviewedBy")
+  uploadedAttachments JobAttachment[]     @relation("AttachmentUploadedBy")
+  createdQuotes       Quote[]             @relation("QuoteCreatedBy")
+  visits              AppointmentMember[]
+  timeEntries         TimeEntry[]         @relation("TimeEntryUser")
+  approvedTimeEntries TimeEntry[]         @relation("TimeEntryApprovedBy")
+  approvedPayPeriods  PayPeriod[]         @relation("PayPeriodApprovedBy")
+  assignedDepots      Depot[]             @relation("DepotAssignedUser")
+  createdRequests     ServiceRequest[]    @relation("RequestCreatedBy")
+  recordedPayments    Payment[]           @relation("PaymentRecordedBy")
+  enteredExpenses     Expense[]           @relation("ExpenseEnteredBy")
+  reimbursedExpenses  Expense[]           @relation("ExpenseReimburseTo")
+  reviewedExpenses    Expense[]           @relation("ExpenseReviewedBy")
 
   @@map("users")
 }
@@ -519,20 +519,37 @@ model ServiceRequest {
 // ---------------------------------------------------------------------------
 
 model Appointment {
-  id        String            @id @default(uuid()) @db.Uuid
-  jobId     String            @map("job_id") @db.Uuid
-  userId    String            @map("user_id") @db.Uuid
-  startTime DateTime          @map("start_time")
-  endTime   DateTime          @map("end_time")
-  status    AppointmentStatus @default(scheduled)
+  id           String            @id @default(uuid()) @db.Uuid
+  jobId        String            @map("job_id") @db.Uuid
+  startTime    DateTime          @map("start_time")
+  endTime      DateTime          @map("end_time")
+  // "Anytime": no set time. Runs from midnight to 11:59:59 PM Eastern.
+  allDay       Boolean           @default(false) @map("all_day")
+  instructions String?
+  status       AppointmentStatus @default(scheduled)
+  // Not used any more: the one person a visit had before crews (see team).
+  // Kept so backups from then can still be restored.
+  formerUserId String?           @map("user_id") @db.Uuid
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  job  Job  @relation(fields: [jobId], references: [id])
-  user User @relation(fields: [userId], references: [id])
+  job  Job                 @relation(fields: [jobId], references: [id])
+  team AppointmentMember[] // nobody yet: "Unassigned"
 
   @@map("appointments")
+}
+
+model AppointmentMember {
+  appointmentId String @map("appointment_id") @db.Uuid
+  userId        String @map("user_id") @db.Uuid
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id])
+
+  @@id([appointmentId, userId])
+  @@index([userId])
+  @@map("appointment_team")
 }
 
 // ---------------------------------------------------------------------------

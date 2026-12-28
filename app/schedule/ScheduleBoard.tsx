@@ -9,9 +9,11 @@ export type BoardGroup = { id: string; name: string; people: { id: string; name:
 export type BoardVisit = {
   id: string;
   jobId: string;
-  userId: string;
+  userIds: string[]; // everyone on it; nobody: "Unassigned"
+  team: string; // their names
   days: string[]; // every shown day it covers
-  time: string; // "8:00 AM – 10:00 AM"
+  time: string; // "8:00 AM – 10:00 AM" or "Anytime"
+  anytime: boolean;
   title: string;
   customer: string;
   state: "open" | "late" | "done";
@@ -21,7 +23,9 @@ export type BoardVisit = {
 };
 export type BoardJob = { id: string; title: string; customer: string; note: string };
 
-type Dragged = { kind: "visit"; id: string; fromDay: string; grab: number } | { kind: "job"; id: string };
+type Dragged =
+  | { kind: "visit"; id: string; from: { userId: string | null; day: string }; grab: number }
+  | { kind: "job"; id: string };
 
 const SNAP_MINUTES = 15; // dropping on the timeline lands on a quarter hour
 
@@ -46,15 +50,18 @@ function withLanes(visits: BoardVisit[]) {
   return { placed, lanes: Math.max(1, laneEnds.length) };
 }
 
+const UNASSIGNED = { id: null, name: "Unassigned" };
+
 // People down the left, grouped by depot, and days (or hours) across the top,
 // in every view: the gap in Jobber's week and month views that this app was
-// asked to close. Visits can be dragged to another person, day or time, and
+// asked to close. A visit is in the row of everyone on it. It can be dragged to another person, day or time, and
 // unscheduled jobs dragged on from the side.
 export function ScheduleBoard({
   view,
   days,
   hours,
   groups,
+  showUnassigned,
   visits,
   unscheduled,
   canEdit,
@@ -63,6 +70,7 @@ export function ScheduleBoard({
   days: BoardDay[];
   hours: { start: number; end: number };
   groups: BoardGroup[];
+  showUnassigned: boolean;
   visits: BoardVisit[];
   unscheduled: BoardJob[] | null; // null: panel closed
   canEdit: boolean;
@@ -89,7 +97,7 @@ export function ScheduleBoard({
     startTransition(async () => {
       try {
         setResult(
-          item.kind === "visit" ? await moveVisit(item.id, item.fromDay, target) : await bookJob(item.id, target),
+          item.kind === "visit" ? await moveVisit(item.id, item.from, target) : await bookJob(item.id, target),
         );
       } catch {
         setResult({ ok: false, message: "That didn't save. Check your connection and try again." });
@@ -123,19 +131,19 @@ export function ScheduleBoard({
     return Math.min(Math.max(snapped, 0), 24 * 60 - SNAP_MINUTES);
   }
 
-  function chip(visit: BoardVisit, day: string, style?: React.CSSProperties) {
+  function chip(visit: BoardVisit, userId: string | null, day: string, style?: React.CSSProperties) {
     return (
       <Link
         key={visit.id}
         href={`/jobs/${visit.jobId}`}
         className={`visit-chip visit-chip-${visit.state}`}
         style={style}
-        title={`${visit.time}\n${visit.title}\n${visit.customer}`}
+        title={`${visit.time}\n${visit.title}\n${visit.customer}\n${visit.team}`}
         draggable={canEdit}
         onDragStart={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           const grab = ((event.clientX - rect.left) / rect.width) * (visit.to - visit.from);
-          pickUp(event, { kind: "visit", id: visit.id, fromDay: day, grab: view === "day" ? grab : 0 });
+          pickUp(event, { kind: "visit", id: visit.id, from: { userId, day }, grab: view === "day" ? grab : 0 });
         }}
         onDragEnd={() => {
           setDragged(null);
@@ -145,10 +153,70 @@ export function ScheduleBoard({
         {view !== "month" && <span className="visit-chip-time">{visit.time}</span>}
         <span className="visit-chip-title">{visit.customer}</span>
         {view !== "month" && <span className="visit-chip-sub">{visit.title}</span>}
+        {view === "week" && visit.userIds.length > 1 && (
+          <span className="visit-chip-sub">{visit.userIds.length} people</span>
+        )}
         {visit.state !== "open" && (
           <span className="visually-hidden">{visit.state === "late" ? "Overdue" : "Completed"}</span>
         )}
       </Link>
+    );
+  }
+
+  function row(person: { id: string | null; name: string }) {
+    const rowKey = person.id ?? "unassigned";
+    const theirs = visits.filter((visit) =>
+      person.id ? visit.userIds.includes(person.id) : visit.userIds.length === 0,
+    );
+    if (view === "day") {
+      const day = days[0].key;
+      const { placed, lanes } = withLanes(theirs);
+      return (
+        <tr key={rowKey}>
+          <th scope="row" className="schedule-person">
+            {person.name}
+          </th>
+          <td
+            className={`schedule-timeline${over === rowKey ? " drop-target" : ""}`}
+            style={{
+              height: `${lanes * 62 + 8}px`,
+              backgroundSize: `${100 / (hours.end - hours.start)}% 100%`,
+            }}
+            {...dropZone(rowKey, (event) => ({ userId: person.id, day, minutes: minutesAt(event) }))}
+          >
+            {placed.map(({ visit, lane }) =>
+              chip(visit, person.id, day, {
+                left: `${((visit.from - firstMinute) / span) * 100}%`,
+                width: `${((visit.to - visit.from) / span) * 100}%`,
+                top: `${lane * 62 + 4}px`,
+              }),
+            )}
+          </td>
+        </tr>
+      );
+    }
+    return (
+      <tr key={rowKey}>
+        <th scope="row" className="schedule-person">
+          {person.name}
+        </th>
+        {days.map((day) => {
+          const key = `${rowKey}:${day.key}`;
+          return (
+            <td
+              key={day.key}
+              className={`${day.isToday ? "is-today" : ""}${day.isWeekend ? " is-weekend" : ""}${
+                over === key ? " drop-target" : ""
+              }`}
+              {...dropZone(key, () => ({ userId: person.id, day: day.key }))}
+            >
+              {theirs
+                .filter((visit) => visit.days.includes(day.key))
+                .map((visit) => chip(visit, person.id, day.key))}
+            </td>
+          );
+        })}
+      </tr>
     );
   }
 
@@ -191,6 +259,7 @@ export function ScheduleBoard({
                 )}
               </tr>
             </thead>
+            {showUnassigned && <tbody>{row(UNASSIGNED)}</tbody>}
             {groups.map((group) => (
               <tbody key={group.id}>
                 <tr className="schedule-group">
@@ -198,59 +267,7 @@ export function ScheduleBoard({
                     <span>{group.name}</span>
                   </th>
                 </tr>
-                {group.people.map((person) => {
-                  const theirs = visits.filter((visit) => visit.userId === person.id);
-                  if (view === "day") {
-                    const day = days[0].key;
-                    const { placed, lanes } = withLanes(theirs);
-                    return (
-                      <tr key={person.id}>
-                        <th scope="row" className="schedule-person">
-                          {person.name}
-                        </th>
-                        <td
-                          className={`schedule-timeline${over === person.id ? " drop-target" : ""}`}
-                          style={{
-                            height: `${lanes * 62 + 8}px`,
-                            backgroundSize: `${100 / (hours.end - hours.start)}% 100%`,
-                          }}
-                          {...dropZone(person.id, (event) => ({ userId: person.id, day, minutes: minutesAt(event) }))}
-                        >
-                          {placed.map(({ visit, lane }) =>
-                            chip(visit, day, {
-                              left: `${((visit.from - firstMinute) / span) * 100}%`,
-                              width: `${((visit.to - visit.from) / span) * 100}%`,
-                              top: `${lane * 62 + 4}px`,
-                            }),
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  }
-                  return (
-                    <tr key={person.id}>
-                      <th scope="row" className="schedule-person">
-                        {person.name}
-                      </th>
-                      {days.map((day) => {
-                        const key = `${person.id}:${day.key}`;
-                        return (
-                          <td
-                            key={day.key}
-                            className={`${day.isToday ? "is-today" : ""}${day.isWeekend ? " is-weekend" : ""}${
-                              over === key ? " drop-target" : ""
-                            }`}
-                            {...dropZone(key, () => ({ userId: person.id, day: day.key }))}
-                          >
-                            {theirs
-                              .filter((visit) => visit.days.includes(day.key))
-                              .map((visit) => chip(visit, day.key))}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
+                {group.people.map(row)}
               </tbody>
             ))}
           </table>

@@ -7,11 +7,12 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission, requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
-import { dateOrNull, str } from "@/lib/form-data";
+import { str } from "@/lib/form-data";
 import { syncJobBilling } from "@/lib/job-billing";
 import { syncJobSchedule } from "@/lib/job-schedule";
 import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
 import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
+import { readVisitTimes } from "@/lib/visits";
 
 function refreshJob(jobId: string) {
   revalidatePath(`/jobs/${jobId}`);
@@ -30,6 +31,14 @@ function userIdsFrom(formData: FormData): string[] {
   return Array.from(new Set(ids));
 }
 
+function visitTimesFrom(formData: FormData) {
+  return readVisitTimes(str(formData, "startTime"), str(formData, "endTime"), formData.get("anytime") !== null);
+}
+
+function teamFrom(formData: FormData) {
+  return { create: userIdsFrom(formData).map((userId) => ({ userId })) };
+}
+
 export async function createJob(formData: FormData) {
   await requirePermission("edit_jobs");
 
@@ -43,13 +52,14 @@ export async function createJob(formData: FormData) {
   }
   await requireOwnProperty(customerId, propertyId);
 
-  const start = dateOrNull(formData, "scheduledStart");
-  const end = dateOrNull(formData, "scheduledEnd");
-  if (start && end && end <= start) throw new Error("The job has to end after it starts");
-  const userIds = userIdsFrom(formData);
-  if (userIds.length > 0 && (!start || !end)) {
-    throw new Error("Start and end times are required to assign the team");
-  }
+  // Given dates, the job gets its first visit; with nobody picked it's
+  // unassigned, as in Jobber.
+  const instructions = str(formData, "instructions");
+  const wantsVisit =
+    !!str(formData, "startTime") || !!str(formData, "endTime") || !!instructions || userIdsFrom(formData).length > 0;
+  const times = wantsVisit ? visitTimesFrom(formData) : null;
+  if (times === "missing") throw new Error("The visit needs a start and an end");
+  if (times === "times") throw new Error("The visit has to end after it starts");
 
   const tax = await defaultTax();
   const job = await prisma.$transaction(async (tx) => {
@@ -61,15 +71,11 @@ export async function createJob(formData: FormData) {
         type,
         priority: (str(formData, "priority") as JobPriority | null) ?? undefined,
         description: str(formData, "description"),
-        scheduledStart: start,
-        scheduledEnd: end,
         ...tax,
       },
     });
-    if (userIds.length > 0) {
-      await tx.appointment.createMany({
-        data: userIds.map((userId) => ({ jobId: created.id, userId, startTime: start!, endTime: end! })),
-      });
+    if (times) {
+      await tx.appointment.create({ data: { jobId: created.id, ...times, instructions, team: teamFrom(formData) } });
       await syncJobSchedule(tx, created.id);
     }
     return created;
@@ -228,16 +234,12 @@ export async function reopenJob(jobId: string) {
 export async function scheduleJob(jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
 
-  const startTime = dateOrNull(formData, "startTime");
-  const endTime = dateOrNull(formData, "endTime");
-  const userIds = userIdsFrom(formData);
-
-  if (!startTime || !endTime || userIds.length === 0) redirect(`/jobs/${jobId}?error=visit-missing`);
-  if (endTime <= startTime) redirect(`/jobs/${jobId}?error=visit-times`);
+  const times = visitTimesFrom(formData);
+  if (typeof times === "string") redirect(`/jobs/${jobId}?error=visit-${times}`);
 
   await prisma.$transaction(async (tx) => {
-    await tx.appointment.createMany({
-      data: userIds.map((userId) => ({ jobId, userId, startTime, endTime })),
+    await tx.appointment.create({
+      data: { jobId, ...times, instructions: str(formData, "instructions"), team: teamFrom(formData) },
     });
     await syncJobSchedule(tx, jobId);
   });
@@ -246,17 +248,20 @@ export async function scheduleJob(jobId: string, formData: FormData) {
 
 export async function updateAppointment(appointmentId: string, jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
-  const startTime = dateOrNull(formData, "startTime");
-  const endTime = dateOrNull(formData, "endTime");
-  const userId = str(formData, "userId");
+  const times = visitTimesFrom(formData);
   const status = str(formData, "status") as AppointmentStatus | null;
-  if (!startTime || !endTime || !userId || !status || endTime <= startTime) {
+  if (typeof times === "string" || !status) {
     redirect(`/jobs/${jobId}/visits/${appointmentId}?error=1`);
   }
   await prisma.$transaction(async (tx) => {
     await tx.appointment.update({
       where: { id: appointmentId, jobId },
-      data: { startTime, endTime, userId, status },
+      data: {
+        ...times,
+        status,
+        instructions: str(formData, "instructions"),
+        team: { deleteMany: {}, ...teamFrom(formData) },
+      },
     });
     await syncJobSchedule(tx, jobId);
   });
@@ -264,11 +269,15 @@ export async function updateAppointment(appointmentId: string, jobId: string, fo
   redirect(`/jobs/${jobId}`);
 }
 
-// The office can complete any visit; a technician only their own.
+// Completes a visit for everyone on it. The office can complete any visit; a
+// technician only one they're on.
 export async function setVisitDone(appointmentId: string, jobId: string, done: boolean) {
   const session = await requireSession();
-  const visit = await prisma.appointment.findFirstOrThrow({ where: { id: appointmentId, jobId } });
-  if (visit.userId !== session.userId) await requirePermission("edit_jobs");
+  const visit = await prisma.appointment.findFirstOrThrow({
+    where: { id: appointmentId, jobId },
+    include: { team: true },
+  });
+  if (!visit.team.some((member) => member.userId === session.userId)) await requirePermission("edit_jobs");
   await prisma.appointment.update({
     where: { id: visit.id },
     data: { status: done ? "done" : "scheduled" },

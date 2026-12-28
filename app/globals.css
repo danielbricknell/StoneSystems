@@ -1418,6 +1418,18 @@ td.num {
   white-space: nowrap;
 }
 
+.plain-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.plain-fieldset legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+
 .field-label {
   font-weight: 600;
   font-size: var(--text-base);

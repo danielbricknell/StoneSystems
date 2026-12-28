@@ -142,6 +142,13 @@ async function main() {
             json,
           );
         }
+        // Backups from before crew visits hold each visit's one person on the
+        // visit itself.
+        if (!backup.tables["appointment_team"]) {
+          await tx.$executeRaw`
+            INSERT INTO appointment_team (appointment_id, user_id)
+            SELECT id, user_id FROM appointments WHERE user_id IS NOT NULL`;
+        }
         // Keep any auto-numbered columns counting on from the restored rows.
         const serials = await tx.$queryRaw<{ table: string; column: string }[]>`
           SELECT table_name AS table, column_name AS column FROM information_schema.columns

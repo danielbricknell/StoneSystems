@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
-import { toBusinessDateTimeInput } from "@/lib/time";
+import { getSetting } from "@/lib/settings";
+import { businessDateString, toBusinessDateTimeInput } from "@/lib/time";
+import { usualHours } from "@/lib/visits";
+import { TeamPicker } from "@/components/TeamPicker";
+import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { removeAppointment, updateAppointment } from "../../../actions";
 
@@ -24,13 +28,22 @@ export default async function EditVisitPage({
 }) {
   await requirePermissionOrRedirect("edit_jobs", "/jobs");
   const visit = await prisma.appointment
-    .findFirst({ where: { id: params.visitId, jobId: params.id }, include: { job: true } })
+    .findFirst({ where: { id: params.visitId, jobId: params.id }, include: { job: true, team: true } })
     .catch(() => null);
   if (!visit) notFound();
-  const team = await prisma.user.findMany({
-    where: { OR: [{ active: true, email: { not: SYSTEM_USER_EMAIL } }, { id: visit.userId }] },
-    orderBy: { fullName: "asc" },
-  });
+  const onIt = visit.team.map((member) => member.userId);
+  const [team, settings] = await Promise.all([
+    prisma.user.findMany({
+      where: { OR: [{ active: true, email: { not: SYSTEM_USER_EMAIL } }, { id: { in: onIt } }] },
+      orderBy: { fullName: "asc" },
+      select: { id: true, fullName: true },
+    }),
+    getSetting("schedule.view"),
+  ]);
+  // An Anytime visit has only dates; given a time later, it starts from the usual ones.
+  const usual = usualHours(settings);
+  const input = (date: Date, time: string) =>
+    visit.allDay ? `${businessDateString(date)}T${time}` : toBusinessDateTimeInput(date);
 
   return (
     <main className="narrow">
@@ -40,42 +53,23 @@ export default async function EditVisitPage({
       <p className="meta">{visit.job.title}</p>
       {searchParams.error && (
         <p className="notice notice-danger" role="alert">
-          Not saved. The visit has to end after it starts.
+          Not saved. The visit needs a start, and an end after it.
         </p>
       )}
       <form action={updateAppointment.bind(null, visit.id, visit.jobId)}>
-        <div className="card">
+        <div className="card stack">
+          <VisitTimeFields
+            start={input(visit.startTime, usual.start)}
+            end={input(visit.endTime, usual.end)}
+            anytime={visit.allDay}
+            usual={usual}
+          />
+          <TeamPicker team={team} selected={onIt} />
+          <div className="field">
+            <label htmlFor="instructions">Visit instructions</label>
+            <textarea id="instructions" name="instructions" rows={3} defaultValue={visit.instructions ?? ""} />
+          </div>
           <div className="form-grid">
-            <div className="field">
-              <label htmlFor="userId">Team member</label>
-              <select id="userId" name="userId" defaultValue={visit.userId}>
-                {team.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="startTime">Start</label>
-              <input
-                id="startTime"
-                name="startTime"
-                type="datetime-local"
-                required
-                defaultValue={toBusinessDateTimeInput(visit.startTime)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="endTime">End</label>
-              <input
-                id="endTime"
-                name="endTime"
-                type="datetime-local"
-                required
-                defaultValue={toBusinessDateTimeInput(visit.endTime)}
-              />
-            </div>
             <div className="field">
               <label htmlFor="status">Status</label>
               <select id="status" name="status" defaultValue={visit.status}>
