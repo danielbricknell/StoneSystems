@@ -8,6 +8,7 @@ import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { markServiceRequestReviewed, markServiceRequestSpam } from "../actions";
 import { ConvertServiceRequestForm } from "./ConvertServiceRequestForm";
 import { formatDateTime } from "@/lib/time";
+import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const SOURCES = { email: "Email", web_form: "Website form", office: "Entered by the office" } as const;
 
@@ -72,6 +73,7 @@ export default async function ServiceRequestDetailPage({
         <span className="record-number">Request</span>
         {request.title ?? `Request from ${request.customerName ?? "someone"}`}
       </h1>
+      <CopiedFromJobber kind="request" id={request.id} />
 
       <div className="card detail-grid">
         <div>

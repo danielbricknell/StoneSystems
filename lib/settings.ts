@@ -150,7 +150,24 @@ function percentSplit(raw: unknown): number[] | null {
   return hundredths.reduce((a, b) => a + b, 0) === 10_000 ? hundredths.map((n) => n / 100) : null;
 }
 
+// TESTING: the copy of Jobber (Testing → Settings).
+export const TESTING_KINDS = [
+  { value: "quote", label: "Quotes" },
+  { value: "job", label: "Jobs" },
+  { value: "visit", label: "Visits" },
+] as const;
+export type TestingSettings = { daily: boolean; kinds: string[] };
+
 const DEFINITIONS = {
+  "testing.jobber": {
+    default: { daily: true, kinds: TESTING_KINDS.map((k) => k.value) } as TestingSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const { daily, kinds } = raw as Record<string, unknown>;
+      if (!Array.isArray(kinds)) return null;
+      return { daily: daily !== false, kinds: TESTING_KINDS.map((k) => k.value as string).filter((k) => kinds.includes(k)) };
+    },
+  } as Definition<TestingSettings>,
   // Company details (Settings → Company Settings), used on customer-facing
   // documents and the browser title.
   "company.details": {

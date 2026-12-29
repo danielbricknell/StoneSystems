@@ -26,6 +26,7 @@ import {
   updateQuoteLineItem,
   updateQuotePricing,
 } from "../actions";
+import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const MARK_AS: { status: QuoteStatus; label: string }[] = [
   { status: "draft", label: "Mark as Draft" },
@@ -131,6 +132,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
         <span className="record-number">Quote #{quote.number}</span>
         {quote.title ?? `Quote for ${quote.customer.name}`}
       </h1>
+      <CopiedFromJobber kind="quote" id={quote.id} />
 
       {isOpen && !quote.propertyId && (
         <p className="notice notice-info no-print">
