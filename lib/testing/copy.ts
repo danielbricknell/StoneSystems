@@ -30,6 +30,8 @@ type Stage<T extends { id: string } = { id: string }> = {
   page: number; // records a page, kept under Jobber's cost limit
   /** Jobber's own answers: they may change without the record having changed. */
   answers?: (keyof T)[];
+  /** Jobber's answers in our words, for one that only matters when ours changes. */
+  answerAs?: (record: T) => object;
   save: (tx: Tx, record: T, localId: string | null, context: Context) => Promise<Saved>;
 };
 
@@ -67,11 +69,12 @@ async function freeNumber(tx: Tx, table: "quotes" | "jobs" | "invoices", number:
   await (model as typeof tx.job).update({ where: { id: holder.id }, data: { number: moved } });
 }
 
-/** New quotes, jobs and invoices carry on from Jobber's highest number. */
+/** New quotes, jobs and invoices carry on from Jobber's highest number, or from a higher one chosen in Settings. */
 async function carryOnNumbers() {
   for (const table of ["quotes", "jobs", "invoices"] as const) {
     await prisma.$executeRawUnsafe(
-      `SELECT setval('"${table}_number_seq"', GREATEST((SELECT COALESCE(max("number"), 1) FROM "${table}" WHERE "number" < ${MOVED_BY}), 1))`,
+      `SELECT setval('"${table}_number_seq"', GREATEST((SELECT COALESCE(max("number"), 1) FROM "${table}" WHERE "number" < ${MOVED_BY}),
+        (SELECT last_value - CASE WHEN is_called THEN 0 ELSE 1 END FROM "${table}_number_seq"), 1))`,
     );
   }
 }
@@ -297,7 +300,9 @@ const invoices: Stage<JobberInvoice> = {
      paymentRecords(first: ${MAX_PAYMENTS}) { nodes { id amount entryDate adjustmentType } }
      ${LINES.replace("unitCost ", "").replace("OPTIONAL", "")}`,
   ),
-  answers: ["amounts"],
+  answers: ["amounts", "invoiceStatus"],
+  // Falling due isn't a change; being sent, paid or voided is.
+  answerAs: (invoice) => ({ status: invoice.invoiceStatus === "paid" ? "paid" : invoiceFacts(invoice).status }),
   async save(tx, invoice, localId) {
     const number = wholeNumber(invoice.invoiceNumber);
     const full = tooManyLines(invoice);
@@ -313,7 +318,7 @@ const invoices: Stage<JobberInvoice> = {
     const id = localId ?? randomUUID();
     // Two copied ones would keep taking the number from each other.
     const holder = await tx.invoice.findUnique({ where: { number }, select: { id: true } });
-    if (holder && holder.id !== id && (await tx.testingLink.count({ where: { kind: "invoice", localId: holder.id } }))) {
+    if (holder && holder.id !== id && (await tx.testingLink.count({ where: { kind: "invoice", localId: holder.id, removedAt: null } }))) {
       return { problem: `Jobber has another invoice with number ${number}. Ours have a number each.` };
     }
     await freeNumber(tx, "invoices", number, id);
@@ -421,8 +426,11 @@ export async function startCopy({ carryOn }: { carryOn?: string | null } = {}): 
   });
 }
 
-const without = (record: object, keys: readonly PropertyKey[] = []) =>
-  sorted(Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key))));
+/** What a record is saved from: the same text means there's nothing to save. */
+const saveable = (stage: Stage, record: object) => {
+  const keys: readonly string[] = stage.answers ?? [];
+  return sorted([Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key))), stage.answerAs?.(record as { id: string })]);
+};
 
 /** The same text for the same content; the database keeps keys in its own order. */
 function sorted(value: unknown): string {
@@ -456,7 +464,7 @@ async function savePage(kind: Kind, records: { id: string }[], context: Context,
     const link = links.get(record.id);
     const localId = link?.localId && here.has(link.localId) ? link.localId : null;
     const data = record as unknown as Prisma.InputJsonValue;
-    if (link && localId && !link.problem && without(link.data as object, stage.answers) === without(record, stage.answers)) {
+    if (link && localId && !link.problem && saveable(stage, link.data as object) === saveable(stage, record)) {
       if (sorted(link.data) === sorted(record)) unchanged.push(link.id);
       else await tx.testingLink.update({ where: { id: link.id }, data: { data, seenRunId: context.runId, removedAt: null } });
       continue;

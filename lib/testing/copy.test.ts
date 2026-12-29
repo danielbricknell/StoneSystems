@@ -256,6 +256,36 @@ it("an invoice we can't hold any more still counts as copied, and comes back wit
   assert.equal(await prisma.invoice.count({ where: { number: { lt: 90_000 } } }), 2);
 });
 
+it("falling due in Jobber doesn't undo what was changed here; voiding it there does", async () => {
+  const { prisma } = await load();
+  const { id } = await prisma.invoice.findUniqueOrThrow({ where: { number: 31 } });
+  await prisma.invoice.update({ where: { id }, data: { subject: "Changed here" } });
+  const was = jobber.invoices![0]!;
+  const now = async (invoiceStatus: string) => {
+    jobber.invoices![0] = { ...was, invoiceStatus };
+    await copyAll();
+    const { subject, status } = await prisma.invoice.findUniqueOrThrow({ where: { id } });
+    return [subject, status];
+  };
+  assert.deepEqual(await now("awaiting_payment"), ["Changed here", "sent"]);
+  assert.deepEqual(await now("voided"), ["Cameras", "void"]);
+  assert.deepEqual(await now("past_due"), ["Cameras", "sent"]);
+});
+
+it("a deleted invoice gives up its number, and the next number chosen here isn't moved back", async () => {
+  const { prisma } = await load();
+  const [second] = jobber.invoices!.splice(1, 1); // I2 has 32, which I3 wants too
+  await copyAll();
+  await prisma.$executeRawUnsafe(`SELECT setval('invoices_number_seq', 5000, false)`);
+  await copyAll();
+  const link = await prisma.testingLink.findFirstOrThrow({ where: { kind: "invoice", externalId: "I3" } });
+  assert.equal((await prisma.invoice.findUniqueOrThrow({ where: { number: 32 } })).id, link.localId);
+  assert.ok(await prisma.invoice.findUnique({ where: { number: 90_032 } }), "the deleted one stepped aside");
+  const [next] = await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT nextval('invoices_number_seq') AS n`);
+  assert.equal(Number(next!.n), 5000);
+  jobber.invoices!.push(second!);
+});
+
 it("copied invoices and payments never go to QuickBooks; our own still do", async () => {
   const { prisma, encryptToken } = await load();
   const { pushInvoice, linkCustomer, customersToReview, countCustomersToReview } = await import("../qbo-invoices");

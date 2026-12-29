@@ -446,7 +446,9 @@ export async function deletePayment(invoiceId: string, paymentId: string) {
   const jobId = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     await tx.payment.delete({ where: { id: paymentId, invoiceId } });
-    if (invoice.status === "paid") {
+    // Still paid when the others cover it, e.g. it was recorded twice.
+    const payments = invoice.payments.filter((p) => p.id !== paymentId);
+    if (invoice.status === "paid" && (payments.length === 0 || invoiceBalance({ ...invoice, payments }) > 0)) {
       await tx.invoice.update({ where: { id: invoiceId }, data: { status: InvoiceStatus.sent } });
     }
     return invoice.jobId;
