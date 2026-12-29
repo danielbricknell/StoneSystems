@@ -80,6 +80,13 @@ const PATHS = {
     </>
   ),
   depots: <path d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10" />,
+  vendors: (
+    <>
+      <path d="M2.5 6h11v11h-11zM13.5 10h4l4 4v3h-8" />
+      <circle cx="7" cy="18" r="2" />
+      <circle cx="17.5" cy="18" r="2" />
+    </>
+  ),
   search: (
     <>
       <circle cx="11" cy="11" r="6.5" />
@@ -146,6 +153,7 @@ export function groupsFor(isFieldTech: boolean): NavItem[][] {
     ],
     [
       { href: "/inventory", label: "Inventory", icon: icon("inventory") },
+      { href: "/vendors", label: "Vendors", icon: icon("vendors") },
       { href: "/expenses", label: "Expenses", icon: icon("expenses") },
       { href: "/time", label: "Timesheets", icon: icon("time") },
       { href: "/offices", label: "Offices", icon: icon("depots") },

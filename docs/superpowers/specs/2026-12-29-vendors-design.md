@@ -3,7 +3,7 @@
 Asked for by Daniel, 29 Dec 2026: "I want a section called 'Vendors' to save details of people we buy from."
 Connor: connect it to parts and expenses, allow several vendors per part, and keep track of prices.
 
-**Status:** waiting for Connor's approval.
+**Status:** approved by Connor, 29 Dec 2026.
 
 **Goal:** the office can look up who sells a part, what they charge and how to reach them.
 
@@ -32,13 +32,13 @@ Dec 12   Cable and anchors   $84.20   Job #318
 
 ```
 Vendors                                    [Add vendor]
-ABC Supply (usual)   $42.50    Updated Dec 29
+ABC Supply  Default   $42.50    Updated Dec 29
 Home Depot           $47.99    Updated Nov 2
 ```
 (Made-up details.)
 
 - Vendors and prices can be added and changed from either page. A price can be left blank.
-- One vendor is the usual one. The first one added is usual until someone changes it.
+- **One vendor is the default**, chosen for each part. The first one added is the default until someone changes it.
 - **Every price change is kept**, with its date and who changed it. Opening a price shows the full list.
 - Bundles have no vendors of their own; the parts in them do.
 
