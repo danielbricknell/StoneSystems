@@ -19,6 +19,33 @@ Settings (stored in `app_settings`, key `backups`):
 
 A backup holds every customer, invoice and login (password hashes) in the database, so treat a downloaded file like the database itself.
 
+## Second copy on a Mac (Dropbox)
+
+The app and its Blob store share one Vercel account, so a Mac also keeps its own copy of every backup, in a Dropbox folder. This runs in the background and has no Settings page.
+
+- `scripts/backup-copy/copy-backups.ts` asks the app which backups exist and saves the ones the folder doesn't have. It runs every hour, at login, and when the Mac wakes. Several missed nights are all caught up, as long as the app still has them (see the retention setting).
+- It only adds files. It never changes or deletes anything in the folder, so the retention setting doesn't apply there.
+- A file is only saved once it has arrived complete and opens as a backup.
+- If the newest copy is two or more days old, the Mac shows a notification (once a day).
+- It signs in with `BACKUP_COPY_KEY`, which only opens `/api/backup-copy` (list and download backups). While that isn't set in Vercel, the route refuses everyone.
+
+Setting it up:
+
+1. Make a key and put it in the Mac's Keychain:
+   ```bash
+   security add-generic-password -U -a backup-copy -s stonesystems-backup-copy -w "$(openssl rand -hex 32)"
+   ```
+2. Add the same value to the Vercel project as `BACKUP_COPY_KEY` (Production, marked Sensitive) and redeploy. To copy it without showing it:
+   ```bash
+   security find-generic-password -s stonesystems-backup-copy -w | tr -d '\n' | pbcopy
+   ```
+3. Install the job:
+   ```bash
+   scripts/backup-copy/install-mac.sh "<folder to save into>"
+   ```
+
+The log is `~/Library/Application Support/stonesystems-backup-copy/log.txt`. To change the key, repeat steps 1 and 2. To stop the copies, run `launchctl bootout gui/$(id -u)/com.stonesystems.backup-copy` and delete `~/Library/LaunchAgents/com.stonesystems.backup-copy.plist`.
+
 ## Restoring
 
 The restore script only writes into an **empty** database, and it does everything in one transaction, so it can never overwrite or half-change live data.

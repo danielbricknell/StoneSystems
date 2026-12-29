@@ -13,6 +13,9 @@ const PUBLIC_PATHS = [
   "/api/cron",
   // QuickBooks calls this; requests are checked with Intuit's signature.
   "/api/qbo/webhook",
+  // The off-site backup copy calls this; requests are checked against
+  // BACKUP_COPY_KEY (lib/backup-copy-auth.ts).
+  "/api/backup-copy",
   "/request-service",
   "/logo.png",
   "/icon.png",
