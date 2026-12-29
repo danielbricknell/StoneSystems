@@ -118,3 +118,7 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - Work made in the app before this change (none on the live site) would get a new price on quotes and jobs with a discount.
   - Left for later: saving a line on a part invoice whose tax was set can leave a few cents unbilled; the Testing page can briefly list a visit that
     ends while a copy runs; more than 4 decimals in a part of a rate drops the parts.
+- **2026-12-29** Matching totals live (#66) and copied from the real Jobber at 4:11 PM. All job tax differences and all but one quote's are fixed.
+  - New (2): invoice #2328 (paid in Jobber, still shows an amount owed there) and quote #1280 (tax a cent apart, September 2025).
+  - Explained (3): #2042, #2048 and #2061, which don't add up in Jobber itself. The visit that was Late there and Today here is gone.
+  - 24 tax rates came over. None is the default, which fits: 181 of 187 quotes and jobs at a property without a rate have no tax in Jobber.
