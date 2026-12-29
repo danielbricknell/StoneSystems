@@ -15,6 +15,7 @@ import { getConnection, qboFetch } from "./qbo";
 import { getSetting } from "./settings";
 import { toNumber, totalsFor } from "./totals";
 import { pushPendingPayments } from "./qbo-payments";
+import { copiedIds, isCopiedInvoice } from "./testing/copied"; // TESTING
 
 export type PushResult = "pushed" | "needs_review" | "off" | "not_connected" | "failed";
 
@@ -154,6 +155,7 @@ export async function pushInvoice(invoiceId: string): Promise<PushResult> {
 
   const invoice = await loadInvoice(invoiceId);
   if (invoice.status === "draft" || invoice.status === "void") return "off";
+  if (await isCopiedInvoice(invoiceId)) return "off"; // TESTING
   const { customer } = invoice.job;
   if (!customerLinked(customer, connection.realmId)) {
     await prisma.customer.update({ where: { id: customer.id }, data: { qboSyncStatus: "pending" } });
@@ -229,7 +231,8 @@ async function waitingInvoiceIds(customerId: string, realmId: string) {
     select: { id: true, qboInvoiceId: true, qboRealmId: true },
     orderBy: { number: "asc" },
   });
-  return invoices.filter((i) => !i.qboInvoiceId || i.qboRealmId !== realmId).map((i) => i.id);
+  const copied = await copiedIds("invoice", invoices.map((i) => i.id)); // TESTING
+  return invoices.filter((i) => !copied.has(i.id) && (!i.qboInvoiceId || i.qboRealmId !== realmId)).map((i) => i.id);
 }
 
 // ---- Customers ----------------------------------------------------------------
@@ -278,19 +281,16 @@ export async function customersToReview() {
     },
     orderBy: { name: "asc" },
   });
+  const copied = await copiedIds("invoice", pending.flatMap((c) => c.jobs.flatMap((j) => j.invoices.map((i) => i.id)))); // TESTING
   return pending
     .filter((c) => !customerLinked(c, connection.realmId))
-    .map((c) => ({ ...c, invoices: c.jobs.flatMap((j) => j.invoices) }));
+    .map((c) => ({ ...c, invoices: c.jobs.flatMap((j) => j.invoices).filter((i) => !copied.has(i.id)) }))
+    .filter((c) => c.invoices.length > 0);
 }
 
 export async function countCustomersToReview(): Promise<number> {
-  const connection = await getConnection();
-  if (!connection || !(await getSetting("qbo.invoices")).enabled) return 0;
-  const candidates = await prisma.customer.findMany({
-    where: { jobs: { some: { invoices: { some: { status: { in: ["sent", "paid"] } } } } } },
-    select: { qboId: true, qboRealmId: true },
-  });
-  return candidates.filter((c) => !customerLinked(c, connection.realmId)).length;
+  if (!(await getSetting("qbo.invoices")).enabled) return 0;
+  return (await customersToReview()).length;
 }
 
 /**

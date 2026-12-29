@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isAdminRole } from "@/lib/roles";
-import { setSetting } from "@/lib/settings";
+import { TESTING_KINDS, setSetting } from "@/lib/settings";
 import { saveUploadedFile } from "@/lib/storage";
 import { disconnectJobber } from "@/lib/testing/jobber";
 import { STATUSES } from "@/lib/testing/labels";
@@ -83,6 +83,7 @@ export async function reportProblem(formData: FormData) {
 
 export async function saveTestingSettings(formData: FormData) {
   const { userId } = await requireAdmin();
-  await setSetting("testing.jobber", { daily: formData.get("daily") === "on", kinds: formData.getAll("kinds").map(String) }, userId);
+  const known = TESTING_KINDS.map((k) => k.value as string);
+  await setSetting("testing.jobber", { daily: formData.get("daily") === "on", kinds: formData.getAll("kinds").map(String), known }, userId);
   redirect("/testing?saved=1");
 }

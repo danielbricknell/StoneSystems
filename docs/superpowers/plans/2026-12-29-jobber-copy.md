@@ -35,7 +35,7 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
 - [x] Real copy into a local database; 20 records checked by eye against Jobber; click test; build; PR. (PR waits for Connor to hear about the migration.)
 
 ## PR 2: invoices, hours, expenses
-- [ ] Copy and compare. Copied invoices blocked from QuickBooks, with a test for `pushInvoice`, `linkCustomer` and
+- [x] Copy and compare. Copied invoices blocked from QuickBooks, with a test for `pushInvoice`, `linkCustomer` and
       `pushPayment`.
 
 ## PR 3: real QuickBooks, read only
@@ -75,3 +75,18 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
     person. A finished visit can't be dragged back off.
   - Undated visits aren't in My Visits, which goes by date.
 - When what the copy saves changes, raise `RULES` in `lib/testing/copy.ts` so everything is saved again.
+- **2026-12-29** Live site connected and copied (102 explained tax differences, nothing else). One Jobber app allows one connection per account:
+  connecting a local copy with the same keys breaks the live one. A local test with real data needs a second Jobber app.
+- **2026-12-29** Test data from before the copy deleted on the live site: the test customer with its property, job, visit, note and four
+  time entries, then the 23 QuickBooks sandbox items in Settings → Danger Zone.
+- **2026-12-29** PR 2 built: invoices with payments, hours and expenses. 31 tests, plus a whole copy into the local database with a stand-in for
+  Jobber (30 made-up invoices). **Not tried with real Jobber invoices yet**; the field names were checked against Jobber's own list.
+  - An invoice for several jobs, or none, or with a number that's already taken, is listed as "Can't be copied".
+  - Jobber gives no payment method, so copied payments say "Other". Only payments, deposits and refunds are taken over.
+  - Paid once payments cover our total or Jobber's, whichever is lower, so a tax cent doesn't leave it owed.
+  - An hour that's still being timed is copied once it's stopped.
+  - A review found, and tests now cover: falling due in Jobber no longer saves an invoice over changes made here; a deleted invoice gives up its
+    number; the copy never moves the next number in Settings back. Deleting a payment keeps an invoice paid when the others cover it.
+  - Left for later: a payment schedule made here on a copied job hides invoices Jobber adds afterwards; a copied draft without an issue
+    date loses its due date when marked as sent (Jobber has no drafts now); time approved only here needs approving again after a
+    change to it in Jobber; two invoices that swap numbers in Jobber.

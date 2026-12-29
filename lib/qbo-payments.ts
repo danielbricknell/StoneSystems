@@ -16,6 +16,7 @@ import { getConnection, qboFetch } from "./qbo";
 import { getSetting } from "./settings";
 import { invoiceBalance } from "./invoices";
 import { businessDateString } from "./time";
+import { isCopiedInvoice } from "./testing/copied"; // TESTING
 
 const PUSH_MEMO = "Stone Systems payment ";
 const STATUS_KEY = "status.qbo.paymentSync";
@@ -79,6 +80,7 @@ export async function pushPayment(paymentId: string): Promise<PaymentPushResult>
   });
   if (payment.qboPaymentId && payment.qboRealmId === connection.realmId) return "pushed";
   const { invoice } = payment;
+  if (await isCopiedInvoice(invoice.id)) return "off"; // TESTING
   if (!invoice.qboInvoiceId || invoice.qboRealmId !== connection.realmId || !invoice.job.customer.qboId) {
     return "waiting"; // goes with the invoice
   }
