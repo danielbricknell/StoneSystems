@@ -1,6 +1,6 @@
 # Jobber copy and Testing page: design
 
-Status: **waiting for Connor's approval** (29 Dec 2026). Nothing is built yet.
+Status: **approved by Connor** (29 Dec 2026), hosted in the Vercel account already used. Nothing is built yet.
 
 ## Why
 The new software has only been tested with made-up jobs. Copying the real ones out of Jobber, letting our software
@@ -195,6 +195,13 @@ used only by the test version, so it can't affect a live deploy.
 - The payment pull in `lib/qbo-payments.ts` is changed so it can read from either connection. The live app's behaviour
   must stay the same.
 
+### Easy to remove
+- Everything for this lives in its own folders: `lib/testing/`, `app/testing/`, `app/api/testing/`,
+  `components/testing/`, and its own tables, all named `testing_...`.
+- Existing files only get small hooks, each marked `// TESTING` so one search finds them all.
+- To remove it: delete the second Vercel site and its database, then one PR deletes the folders, hooks and tables. The
+  live app's data isn't involved, because no copied data was ever in it.
+
 ## Order of work
 Each step is its own PR, useful by itself, and approved separately.
 1. **Test version and copy:** safety blocks, Jobber connection, customers to visits, Testing page with counts, visits
@@ -215,7 +222,8 @@ Each step is its own PR, useful by itself, and approved separately.
 1. **Jobber:** a Developer Center account, and an admin of the Jobber account to approve read-only access. Jobber says
    an app for one business is allowed and I found no plan requirement in its help page, but another site claims a
    higher plan is needed. Trying it is the way to find out. **If refused, we stop and look at spreadsheets instead.**
-2. **Vercel and database:** whose account hosts the test version, and whether it has the Pro plan. There may be a cost.
+2. **Vercel and database:** a second site in the Vercel account already used, with its own database. Connor's Vercel
+   login can't see that account, so Daniel needs to give access. To find out: whether it has the Pro plan, and any cost.
 3. **Intuit (step 3 only):** a second Intuit app with production keys. Intuit reviews apps before giving those, private
    ones included, so this can start early.
 4. **Daniel's agreement** that a second copy of customer, job and hours data will exist, behind a login.
