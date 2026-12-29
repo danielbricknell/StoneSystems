@@ -1,6 +1,7 @@
 // Visits: when they are and who's on them. As in Jobber a visit has one time
 // and any number of people, possibly nobody yet ("Unassigned"), and may have
-// no set time ("Anytime": it covers whole Eastern days).
+// no set time ("Anytime": it covers whole Eastern days), or no date yet
+// ("Unscheduled").
 
 import {
   addCalendarDays,
@@ -16,6 +17,16 @@ import {
 } from "./time";
 
 export type VisitTimes = { startTime: Date; endTime: Date; allDay: boolean };
+/** Also a visit that has no date yet. */
+export type AnyVisitTimes = { startTime: Date | null; endTime: Date | null; allDay: boolean };
+
+export const NO_DATE = { startTime: null, endTime: null, allDay: false } as const;
+
+export function hasDate<V extends { startTime: Date | null; endTime: Date | null }>(
+  visit: V,
+): visit is V & { startTime: Date; endTime: Date } {
+  return visit.startTime !== null && visit.endTime !== null;
+}
 type Member = { user: { fullName: string } };
 
 /** What to load to show who's on a visit, by name. */
@@ -65,8 +76,9 @@ function oneDay(visit: VisitTimes): boolean {
   return businessDateString(visit.startTime) === businessDateString(visit.endTime);
 }
 
-/** "Dec 30, 2026, 9:00 AM – 5:00 PM" or "Dec 30, 2026, Anytime" */
-export function visitWhen(visit: VisitTimes): string {
+/** "Dec 30, 2026, 9:00 AM – 5:00 PM", "Dec 30, 2026, Anytime" or "Unscheduled" */
+export function visitWhen(visit: AnyVisitTimes): string {
+  if (!hasDate(visit)) return "Unscheduled";
   if (visit.allDay) {
     const last = oneDay(visit) ? "" : ` – ${formatDate(visit.endTime)}`;
     return `${formatDate(visit.startTime)}${last}, Anytime`;
@@ -74,8 +86,9 @@ export function visitWhen(visit: VisitTimes): string {
   return `${formatDateTime(visit.startTime)} – ${oneDay(visit) ? formatTime(visit.endTime) : formatDateTime(visit.endTime)}`;
 }
 
-/** "Dec 30, 2026, 9:00 AM" or "Dec 30, 2026, Anytime" */
-export function visitStart(visit: VisitTimes): string {
+/** "Dec 30, 2026, 9:00 AM", "Dec 30, 2026, Anytime" or "To be scheduled" */
+export function visitStart(visit: AnyVisitTimes): string {
+  if (!hasDate(visit)) return "To be scheduled";
   return visit.allDay ? `${formatDate(visit.startTime)}, Anytime` : formatDateTime(visit.startTime);
 }
 

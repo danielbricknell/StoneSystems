@@ -526,8 +526,9 @@ model ServiceRequest {
 model Appointment {
   id           String            @id @default(uuid()) @db.Uuid
   jobId        String            @map("job_id") @db.Uuid
-  startTime    DateTime          @map("start_time")
-  endTime      DateTime          @map("end_time")
+  // Neither: "Unscheduled", to be given a date later. Always both or neither.
+  startTime    DateTime?         @map("start_time")
+  endTime      DateTime?         @map("end_time")
   // "Anytime": no set time. Runs from midnight to 11:59:59 PM Eastern.
   allDay       Boolean           @default(false) @map("all_day")
   instructions String?

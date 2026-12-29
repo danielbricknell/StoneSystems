@@ -3,7 +3,7 @@
 
 import { money } from "../money";
 import { totalsFor, toNumber, type Pricing } from "../totals";
-import { jobListStatus, jobStatusLabel, visitIsLate, visitIsOpen } from "../work-status";
+import { jobListStatus, jobStatusLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "../work-status";
 import { businessDateString } from "../time";
 
 type Num = number | { toNumber(): number } | null;
@@ -21,7 +21,6 @@ export const CAUSES = {
 
 export const GAPS = {
   decimals: "Jobber keeps more decimals than Stone Systems does (2 for a quantity, 4 for a price).",
-  noDate: "Stone Systems can't hold a visit without a date yet.",
 };
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
@@ -86,7 +85,7 @@ export function compareTotals(lines: Line[], pricing: Pricing, theirs: TheirTota
   return [];
 }
 
-type Visit = { startTime: Date; endTime: Date; status: string };
+type Visit = { startTime: Date | null; endTime: Date | null; status: string };
 
 const JOB_STATUSES = ["late", "today", "upcoming", "action_required", "unscheduled"];
 
@@ -98,7 +97,7 @@ export function compareJobStatus(
 ): Difference[] {
   if (job.status === "completed" || job.status === "closed" || job.status === "invoiced") return [];
   const ours = jobListStatus(job, now);
-  if (ours === theirs) return [];
+  if (ours === (theirs === "active" ? "ongoing" : theirs)) return [];
   const label = JOB_STATUSES.includes(theirs) ? jobStatusLabel(theirs as typeof ours) : theirs.replaceAll("_", " ");
   return [{ field: "Status", theirs: label, ours: jobStatusLabel(ours) }];
 }
@@ -109,11 +108,13 @@ export function compareVisitStatus(visit: Visit, theirs: string, now = new Date(
   const today = businessDateString(now);
   const ours = !visitIsOpen(visit)
     ? "Completed"
-    : visitIsLate(visit, now)
-      ? "Late"
-      : businessDateString(visit.startTime) <= today
-        ? "Today"
-        : "Upcoming";
+    : visitIsUnscheduled(visit)
+      ? "Unscheduled"
+      : visitIsLate(visit, now)
+        ? "Late"
+        : businessDateString(visit.startTime!) <= today
+          ? "Today"
+          : "Upcoming";
   const their = VISIT_LABELS[theirs] ?? theirs;
   return ours === their ? [] : [{ field: "Status", theirs: their, ours }];
 }

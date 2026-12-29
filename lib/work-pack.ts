@@ -6,7 +6,7 @@ import { prisma } from "./prisma";
 import { workTitle } from "./time-work";
 import { getSetting, type OfflineSettings } from "./settings";
 import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
-import { WITH_TEAM } from "./visits";
+import { WITH_TEAM, hasDate } from "./visits";
 
 export type WorkPackVisit = {
   id: string;
@@ -102,7 +102,7 @@ export async function buildWorkPack(
           resumeGeneral: open.resumeGeneral,
         }
       : null,
-    visits: appointments.map((a) => {
+    visits: appointments.filter(hasDate).map((a) => {
       const { job } = a;
       return {
         id: a.id,

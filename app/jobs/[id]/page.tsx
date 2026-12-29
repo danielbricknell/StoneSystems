@@ -40,11 +40,11 @@ import { editStartHref } from "@/lib/time-back";
 import { APPROVAL_LABELS, isGeneral, workTitle } from "@/lib/time-work";
 import { isActive, scheduleState } from "@/lib/payment-schedule";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
-import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate } from "@/lib/work-status";
+import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate, visitIsUnscheduled } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, formatCalendarDate, formatDateTime, formatTime } from "@/lib/time";
-import { WITH_TEAM, teamNames, usualHours, visitEnd, visitStart, visitWhen } from "@/lib/visits";
+import { WITH_TEAM, hasDate, teamNames, usualHours, visitEnd, visitStart, visitWhen } from "@/lib/visits";
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { LiveTimer } from "@/components/LiveTimer";
@@ -120,7 +120,7 @@ export default async function JobDetailPage({
   if (!job) notFound();
 
   const addLineItemForJob = addJobLineItem.bind(null, job.id);
-  const lastVisit = [...job.appointments].sort((a, b) => b.endTime.getTime() - a.endTime.getTime())[0];
+  const lastVisit = job.appointments.filter(hasDate).sort((a, b) => b.endTime.getTime() - a.endTime.getTime())[0];
   const scheduleThisJob = scheduleJob.bind(null, job.id);
   const clockInToThisJob = clockIn.bind(null, job.id);
   const createInvoiceForJob = createInvoice.bind(null, job.id);
@@ -399,6 +399,8 @@ export default async function JobDetailPage({
                       <td>
                         {visitIsLate(visit) ? (
                           <span className="badge badge-danger">Overdue</span>
+                        ) : visitIsUnscheduled(visit) ? (
+                          <span className="badge badge-warning">Unscheduled</span>
                         ) : (
                           <span className={statusBadgeClass(visit.status)}>
                             {done ? "Completed" : formatEnum(visit.status)}

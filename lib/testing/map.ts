@@ -2,6 +2,7 @@
 // are taken over (lines, prices, times, who); line totals, tax, totals and
 // statuses are left for the app to work out, so they can be compared.
 
+import { NO_DATE } from "../visits";
 import { startOfBusinessDay, businessDateString, addCalendarDays } from "../time";
 import { lineAmount, totalsFor } from "../totals";
 
@@ -136,7 +137,7 @@ export function jobStatus(job: Pick<JobberJob, "completedAt" | "jobStatus" | "st
 export const wholeNumber = (text: string): number | null => (/^\d{1,9}$/.test(text) && Number(text) > 0 ? Number(text) : null);
 
 export function mapVisitTimes(visit: Pick<JobberVisit, "allDay" | "startAt" | "endAt">) {
-  if (!visit.startAt) return { problem: "This visit has no date in Jobber. Our visits need one." };
+  if (!visit.startAt) return NO_DATE;
   const start = new Date(visit.startAt);
   if (visit.allDay) {
     const first = businessDateString(start);

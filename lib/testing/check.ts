@@ -11,7 +11,7 @@ import { visitStart } from "../visits";
 import { getPaymentSyncSummary } from "../qbo-payments";
 import { compareJobStatus, compareTotals, compareVisitStatus, GAPS, partsOfRate, type Difference } from "./compare";
 import { nextFinding } from "./findings";
-import { roundedLines, type JobberJob, type JobberPricing, type JobberQuote, type JobberVisit } from "./map";
+import { mapVisitTimes, roundedLines, type JobberJob, type JobberPricing, type JobberQuote, type JobberVisit } from "./map";
 
 export const APP_AUTHOR = "Stone Systems";
 export const CANT_COPY = "Can't be copied";
@@ -65,7 +65,7 @@ async function differences(kinds: string[]): Promise<Row[]> {
   for (const link of links) {
     if (link.removedAt) {
       if (link.localId) add(link, [{ field: DELETED, theirs: "Deleted", ours: "Still here" }]);
-    } else if (link.problem) add(link, [{ field: CANT_COPY, theirs: "In Jobber", ours: link.problem, gap: link.kind === "visit" && link.problem.includes("no date") ? GAPS.noDate : undefined }]);
+    } else if (link.problem) add(link, [{ field: CANT_COPY, theirs: "In Jobber", ours: link.problem }]);
   }
   const live = links.filter((l) => l.localId && !l.removedAt && kinds.includes(l.kind));
   const taxParts = taxPartsFrom(live.filter((l) => l.kind === "quote" || l.kind === "job").map((l) => l.data as unknown as Taxed));
@@ -214,7 +214,7 @@ export async function sideBySide(kind: string, externalId: string): Promise<Side
     result.jobberHref = ((job?.data as { jobberWebUri?: string } | undefined)?.jobberWebUri) ?? null;
     if (visit) {
       result.ourHref = `/jobs/${visit.jobId}`;
-      const start = theirs.startAt ? visitStart({ startTime: new Date(theirs.startAt), endTime: new Date(theirs.endAt ?? theirs.startAt), allDay: theirs.allDay }) : "None";
+      const start = visitStart(mapVisitTimes(theirs));
       result.rows = [{ what: "Start", theirs: start, ours: visitStart(visit) }];
     }
   }

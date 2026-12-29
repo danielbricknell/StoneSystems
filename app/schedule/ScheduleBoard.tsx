@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition, type DragEvent } from "react";
-import { bookJob, moveVisit, type DropResult, type DropTarget } from "./actions";
+import { bookJob, moveVisit, scheduleVisit, unscheduleVisit, type DropResult, type DropTarget } from "./actions";
 
 export type BoardDay = { key: string; href: string; label: string; title: string; isToday: boolean; isWeekend: boolean };
 export type BoardGroup = { id: string; name: string; people: { id: string; name: string }[] };
@@ -21,11 +21,12 @@ export type BoardVisit = {
   from: number;
   to: number;
 };
-export type BoardJob = { id: string; title: string; customer: string; note: string };
+// In the side panel: a visit without a date, or a job without a visit.
+export type BoardUnscheduled = { kind: "undated" | "job"; id: string; href: string; title: string; customer: string; note: string };
 
 type Dragged =
   | { kind: "visit"; id: string; from: { userId: string | null; day: string }; grab: number }
-  | { kind: "job"; id: string };
+  | { kind: "undated" | "job"; id: string };
 
 const SNAP_MINUTES = 15; // dropping on the timeline lands on a quarter hour
 
@@ -55,7 +56,7 @@ const UNASSIGNED = { id: null, name: "Unassigned" };
 // People down the left, grouped by depot, and days (or hours) across the top,
 // in every view: the gap in Jobber's week and month views that this app was
 // asked to close. A visit is in the row of everyone on it. It can be dragged to another person, day or time, and
-// unscheduled jobs dragged on from the side.
+// unscheduled visits and jobs dragged on from the side, and back off again.
 export function ScheduleBoard({
   view,
   days,
@@ -72,7 +73,7 @@ export function ScheduleBoard({
   groups: BoardGroup[];
   showUnassigned: boolean;
   visits: BoardVisit[];
-  unscheduled: BoardJob[] | null; // null: panel closed
+  unscheduled: BoardUnscheduled[] | null; // null: panel closed
   canEdit: boolean;
 }) {
   const [dragged, setDragged] = useState<Dragged | null>(null);
@@ -89,15 +90,22 @@ export function ScheduleBoard({
     setDragged(item);
   }
 
-  function drop(target: DropTarget) {
+  // Without a target: dropped on the unscheduled panel.
+  function drop(target: DropTarget | null) {
     const item = dragged;
     setDragged(null);
     setOver(null);
-    if (!item) return;
+    if (!item || (!target && item.kind !== "visit")) return;
     startTransition(async () => {
       try {
         setResult(
-          item.kind === "visit" ? await moveVisit(item.id, item.from, target) : await bookJob(item.id, target),
+          !target
+            ? await unscheduleVisit(item.id)
+            : item.kind === "visit"
+              ? await moveVisit(item.id, item.from, target)
+              : item.kind === "undated"
+                ? await scheduleVisit(item.id, target)
+                : await bookJob(item.id, target),
         );
       } catch {
         setResult({ ok: false, message: "That didn't save. Check your connection and try again." });
@@ -105,7 +113,7 @@ export function ScheduleBoard({
     });
   }
 
-  function dropZone(key: string, target: (event: DragEvent<HTMLElement>) => DropTarget) {
+  function dropZone(key: string, target: (event: DragEvent<HTMLElement>) => DropTarget | null) {
     if (!canEdit) return {};
     return {
       onDragOver: (event: DragEvent<HTMLElement>) => {
@@ -275,29 +283,35 @@ export function ScheduleBoard({
       </div>
 
       {unscheduled && (
-        <aside className="unscheduled-panel card" aria-label="Unscheduled jobs">
-          <p className="section-title">Unscheduled jobs</p>
+        <aside
+          className={`unscheduled-panel card${over === "unscheduled" && dragged?.kind === "visit" ? " drop-target" : ""}`}
+          aria-label="Unscheduled"
+          {...dropZone("unscheduled", () => null)}
+        >
+          <p className="section-title">Unscheduled</p>
+          {canEdit && (
+            <p className="meta">Drag one onto someone&apos;s day, or open it. Drag a visit here to take its date off.</p>
+          )}
           {unscheduled.length === 0 ? (
-            <p className="empty">Every open job has a visit.</p>
+            <p className="empty">Every open job has a visit with a date.</p>
           ) : (
             <>
-              {canEdit && <p className="meta">Drag a job onto someone&apos;s day, or open it to book a visit.</p>}
               <ul>
-                {unscheduled.map((job) => (
-                  <li key={job.id}>
+                {unscheduled.map((item) => (
+                  <li key={item.id}>
                     <Link
-                      href={`/jobs/${job.id}`}
+                      href={item.href}
                       className="unscheduled-job"
                       draggable={canEdit}
-                      onDragStart={(event) => pickUp(event, { kind: "job", id: job.id })}
+                      onDragStart={(event) => pickUp(event, { kind: item.kind, id: item.id })}
                       onDragEnd={() => {
                         setDragged(null);
                         setOver(null);
                       }}
                     >
-                      <strong>{job.customer}</strong>
-                      <span>{job.title}</span>
-                      {job.note && <span className="meta">{job.note}</span>}
+                      <strong>{item.customer}</strong>
+                      <span>{item.title}</span>
+                      {item.note && <span className="meta">{item.note}</span>}
                     </Link>
                   </li>
                 ))}

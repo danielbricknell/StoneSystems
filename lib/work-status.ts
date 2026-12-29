@@ -3,8 +3,9 @@
 // someone set it to late.
 
 import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
+import { hasDate } from "./visits";
 
-type VisitLike = { startTime: Date; endTime: Date; status: string };
+type VisitLike = { startTime: Date | null; endTime: Date | null; status: string }; // no times: no date yet
 type JobLike = {
   status: string;
   scheduledStart: Date | null;
@@ -20,6 +21,7 @@ export const JOB_LIST_STATUSES = [
   { value: "unscheduled", label: "Unscheduled" },
   { value: "today", label: "Today" },
   { value: "upcoming", label: "Upcoming" },
+  { value: "ongoing", label: "Active" }, // open, past its start date, and never had a visit
   { value: "archived", label: "Archived" },
 ] as const;
 
@@ -32,6 +34,7 @@ export const JOB_STATUS_TONES: Record<JobListStatus, string> = {
   unscheduled: "badge badge-warning",
   today: "badge badge-success",
   upcoming: "badge badge-info",
+  ongoing: "badge badge-success",
   archived: "badge",
 };
 
@@ -46,35 +49,43 @@ export function visitIsOpen(visit: { status: string }): boolean {
 
 /** An open visit from an earlier day, as Jobber marks it "Overdue". */
 export function visitIsLate(visit: VisitLike, now = new Date()): boolean {
-  return visitIsOpen(visit) && visit.endTime < startOfBusinessDay(businessDateString(now));
+  return visitIsOpen(visit) && visit.endTime !== null && visit.endTime < startOfBusinessDay(businessDateString(now));
+}
+
+/** An open visit that still has to be given a date. */
+export function visitIsUnscheduled(visit: VisitLike): boolean {
+  return visitIsOpen(visit) && !hasDate(visit);
 }
 
 export function jobListStatus(job: JobLike, now = new Date()): JobListStatus {
   if (job.status === "invoiced" || job.status === "closed") return "archived";
   if (job.status === "completed") return "requires_invoicing";
 
-  // A job given dates but no visits yet counts as one visit on those dates.
-  const visits: VisitLike[] =
-    job.appointments.length > 0
-      ? job.appointments
-      : job.scheduledStart
-        ? [{ startTime: job.scheduledStart, endTime: job.scheduledEnd ?? job.scheduledStart, status: "scheduled" }]
-        : [];
-  if (visits.length === 0) return "unscheduled";
+  const today = businessDateString(now);
+  const tomorrow = startOfBusinessDay(addCalendarDays(today, 1));
+  if (job.appointments.length === 0) {
+    if (!job.scheduledStart) return "unscheduled";
+    // Given dates but no visits. With no visit to miss it's never late: as in
+    // Jobber it's just active once those dates have passed.
+    if ((job.scheduledEnd ?? job.scheduledStart) < startOfBusinessDay(today)) return "ongoing";
+    return job.scheduledStart < tomorrow ? "today" : "upcoming";
+  }
 
-  if (visits.some((v) => visitIsLate(v, now))) return "late";
-  const open = visits.filter(visitIsOpen);
+  if (job.appointments.some((v) => visitIsLate(v, now))) return "late";
+  const open = job.appointments.filter(visitIsOpen);
   // Every visit is done but the job is still open: complete it or book more.
   if (open.length === 0) return "action_required";
-  const tomorrow = startOfBusinessDay(addCalendarDays(businessDateString(now), 1));
-  return open.some((v) => v.startTime < tomorrow) ? "today" : "upcoming";
+  const dated = open.filter(hasDate);
+  if (dated.length === 0) return "unscheduled"; // only visits still to be given a date
+  return dated.some((v) => v.startTime < tomorrow) ? "today" : "upcoming";
 }
 
 /** The date to show in the list: the next open visit, else the last one. */
 export function jobListDate(job: JobLike): Date | null {
-  const open = job.appointments.filter(visitIsOpen).map((v) => v.startTime.getTime());
+  const dated = job.appointments.filter(hasDate);
+  const open = dated.filter(visitIsOpen).map((v) => v.startTime.getTime());
   if (open.length > 0) return new Date(Math.min(...open));
-  const all = job.appointments.map((v) => v.startTime.getTime());
+  const all = dated.map((v) => v.startTime.getTime());
   return all.length > 0 ? new Date(Math.max(...all)) : job.scheduledStart;
 }
 

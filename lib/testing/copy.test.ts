@@ -27,13 +27,13 @@ const jobber: Record<string, any[]> = { // eslint-disable-line @typescript-eslin
   requests: [{ id: "R1", title: "Camera", requestStatus: "converted", source: "", createdAt: at, jobberWebUri: "", client: { id: "C1" }, property: { id: "P1" }, contactName: null, email: null, phone: null }],
   quotes: [{
     id: "Q1", quoteNumber: "5", title: null, message: null, quoteStatus: "converted", sentAt: null, createdAt: at, jobberWebUri: "", client: { id: "C1" }, request: { id: "R1" }, salesperson: { id: "U2" },
-    amounts: { subtotal: 30, discountAmount: 0, taxAmount: 0, total: 30, depositAmount: 0 }, discount: null, taxDetails: null, property: { id: "P1", taxRate: null }, lineItems: lines(10, 20),
+    amounts: { subtotal: 30, discountAmount: 0, taxAmount: 0, total: 30, depositAmount: 0 }, discount: null, taxDetails: null, property: { id: "P1", taxRate: null }, lineItems: { nodes: [...lines(10, 20).nodes, { ...lines(5).nodes[0], optional: true, recommended: false }] },
   }],
   jobs: [{
     id: "J1", jobNumber: 7, title: "Job", instructions: null, jobStatus: "archived", jobType: "ONE_OFF", billingType: "", startAt: at, endAt: at, completedAt: at, createdAt: at, jobberWebUri: "",
     total: 30, client: { id: "C1" }, quote: { id: "Q1" }, request: { id: "R1" }, taxDetails: null, property: { id: "P1", taxRate: null }, lineItems: lines(10, 20),
   }],
-  visits: [visit("V1", ["U1", "U2"]), visit("V2", [])],
+  visits: [visit("V1", ["U1", "U2"]), visit("V2", []), { ...visit("V3", ["U2"]), allDay: true, startAt: null, endAt: null, isComplete: false, visitStatus: "UNSCHEDULED", instructions: "Bring a ladder" }],
 };
 
 let failOn: string | null = null;
@@ -114,10 +114,12 @@ it("everything arrives, linked together", async () => {
   const job = await prisma.job.findUniqueOrThrow({ where: { number: 7 }, include: { quotes: true, serviceRequest: true, appointments: { include: { team: true } }, customer: true, lineItems: { orderBy: { createdAt: "asc" } } } });
   assert.equal(job.title, "Job");
   assert.equal(job.customer.name, "Customer C1");
-  assert.equal(job.quotes[0]?.number, 5);
+  assert.deepEqual([job.quotes[0]?.number, Number(job.quotes[0]?.total)], [5, 30], "a line the customer left out doesn't count");
   assert.equal(job.serviceRequest?.title, "Camera");
   assert.deepEqual(job.lineItems.map((l) => l.description), ["Item 1", "Item 2"]);
-  assert.deepEqual(job.appointments.map((v) => v.team.length).sort(), [0, 2]);
+  assert.deepEqual(job.appointments.map((v) => v.team.length).sort(), [0, 1, 2]);
+  const undated = job.appointments.find((v) => !v.startTime);
+  assert.deepEqual([undated?.endTime, undated?.instructions, undated?.team.length], [null, "Bring a ladder", 1]);
   assert.ok(await prisma.job.findUnique({ where: { number: 90_007 } }), "the test job moved to another number");
 });
 
@@ -144,7 +146,7 @@ it("changed lines keep their ids, and a deleted record is listed, not removed", 
   await copyAll();
   const after = await prisma.jobLineItem.findMany({ where: mine });
   assert.deepEqual(after.map((l) => [l.id, Number(l.unitPrice)]), [[first!.id, 15]]);
-  assert.equal(await prisma.appointment.count(), 2);
+  assert.equal(await prisma.appointment.count(), 3);
   const listed = await prisma.testingFinding.findFirstOrThrow({ where: { kind: "visit", externalId: gone.id } });
   assert.equal(listed.field, "Deleted in Jobber");
   jobber.visits!.push(gone);

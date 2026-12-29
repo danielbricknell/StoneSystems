@@ -17,7 +17,7 @@ import {
   jobListStatus,
   jobStatusLabel,
   quoteStatusLabel,
-  visitIsLate,
+  visitIsLate, visitIsUnscheduled,
   visitIsOpen,
 } from "@/lib/work-status";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -141,12 +141,13 @@ export default async function CustomerDetailPage({
 
   // What's coming up first, then the most recent past visits.
   const visits = customer.jobs.flatMap((job) => job.appointments.map((visit) => ({ visit, job })));
+  const timeOf = ({ visit }: (typeof visits)[number]) => visit.startTime?.getTime() ?? 0; // no date yet: on top
   const openVisits = visits
     .filter(({ visit }) => visitIsOpen(visit))
-    .sort((a, b) => a.visit.startTime.getTime() - b.visit.startTime.getTime());
+    .sort((a, b) => timeOf(a) - timeOf(b));
   const pastVisits = visits
     .filter(({ visit }) => !visitIsOpen(visit))
-    .sort((a, b) => b.visit.startTime.getTime() - a.visit.startTime.getTime());
+    .sort((a, b) => timeOf(b) - timeOf(a));
   const schedule = [...openVisits, ...pastVisits].slice(0, 10);
 
   const canDelete = customer.jobs.length + customer.quotes.length + customer.serviceRequests.length === 0;
@@ -433,6 +434,8 @@ export default async function CustomerDetailPage({
                         <td>
                           {visitIsLate(visit) ? (
                             <span className="badge badge-danger">Overdue</span>
+                          ) : visitIsUnscheduled(visit) ? (
+                            <span className="badge badge-warning">Unscheduled</span>
                           ) : (
                             <span className={statusBadgeClass(visit.status)}>
                               {visit.status === "done" ? "Completed" : formatEnum(visit.status)}
