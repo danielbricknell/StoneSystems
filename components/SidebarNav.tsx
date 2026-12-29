@@ -14,7 +14,7 @@ import { groupsFor, isActive, svg } from "@/components/nav-items";
 
 const COLLAPSED_KEY = "sidebar-collapsed";
 
-export default function SidebarNav({ isFieldTech }: { isFieldTech: boolean }) {
+export default function SidebarNav({ isFieldTech, isAdmin }: { isFieldTech: boolean; isAdmin: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -83,7 +83,7 @@ export default function SidebarNav({ isFieldTech }: { isFieldTech: boolean }) {
       </div>
       <nav id="sidebar-nav" className="sidebar-nav" aria-label="Main">
         {!isFieldTech && <CreateMenu collapsed={collapsed} />}
-        {groupsFor(isFieldTech).map((group, i) => (
+        {groupsFor(isFieldTech, isAdmin).map((group, i) => (
           <ul key={i} className="sidebar-group">
             {group.map((item) => {
               const active = isActive(pathname, item.href);

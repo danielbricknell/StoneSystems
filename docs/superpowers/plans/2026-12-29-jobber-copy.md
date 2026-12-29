@@ -22,8 +22,8 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
 5. Editing, retrying or linking a copied invoice's customer: nothing is sent to QuickBooks.
 
 ## PR 1: connection, copy and page
-- [ ] Tables: connections, links (Jobber id to ours, with Jobber's answers), runs, findings, notes.
-- [ ] `lib/testing/jobber.ts`: `jobberRead(query)`. Tests: any change request is refused before a request is made; one
+- [x] Tables: connections, links (Jobber id to ours, with Jobber's answers), runs, findings, notes.
+- [x] `lib/testing/jobber.ts`: `jobberRead(query)`. Tests: any change request is refused before a request is made; one
       token refresh at a time. Connect and disconnect on the Testing page.
 - [ ] Read the real field names from Jobber once connected, and log what isn't available.
 - [ ] `lib/testing/map.ts` and `copy.ts`: team, customers, properties, requests, quotes, jobs, visits. Tests: copied twice
@@ -45,3 +45,10 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
 ## Log
 - **2026-12-29** First version had a separate test site; Connor asked for one page in the site as it is. Rewritten.
 - **2026-12-29** Tax differences explained from Jobber's help page and five real records (see the spec).
+- **2026-12-29** Private Jobber app created (Developer Center, Connor's account), read permission only: clients, requests,
+  quotes, jobs, scheduled items, invoices, users, expenses, timesheets. "Tax Rates" is left off because Jobber only offers
+  it with write access; rates are worked out from each record's tax. Keys are in `.env.local`, not in git.
+  **Before going live:** add `JOBBER_CLIENT_ID`, `JOBBER_CLIENT_SECRET` and `JOBBER_REDIRECT_URI`
+  (`https://stone-systems.vercel.app/api/testing/jobber/callback`) in Vercel.
+- **2026-12-29** Built the tables, read-only client (3 tests), Testing page with Connect and Disconnect, sidebar item.
+  Still to test: two token refreshes at once.
