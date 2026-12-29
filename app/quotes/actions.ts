@@ -118,6 +118,7 @@ export async function createSimilarQuote(quoteId: string) {
           lineTotal: item.lineTotal,
           taxable: item.taxable,
           unitCost: item.unitCost,
+          createdAt: item.createdAt, // keeps them in the same order
           optional: item.optional,
           selected: item.selected,
         })),
@@ -227,6 +228,7 @@ export async function convertQuoteToJob(quoteId: string) {
           lineTotal: item.lineTotal,
           taxable: item.taxable,
           unitCost: item.unitCost,
+          createdAt: item.createdAt, // keeps them in the same order
         })),
       });
     }
