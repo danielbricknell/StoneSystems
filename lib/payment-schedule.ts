@@ -146,11 +146,12 @@ export function progressInvoice({
     const before = billedLines.filter((b) => b.jobLineItemId === line.id);
     const quantity = toNumber(line.quantity) - before.reduce((sum, b) => sum + (b.isCatchUp ? 0 : toNumber(b.quantity)), 0);
     const total = cents(line.lineTotal) - before.reduce((sum, b) => sum + cents(b.lineTotal), 0);
+    const priceInCents = toNumber(line.unitPrice) * 100; // can be part of a cent
     // A price change also applies to the part that's already billed. That goes
     // on a line of its own, so quantity times price is right on this one. What
     // quantities lose by keeping 4 decimals doesn't count as a price change.
-    const catchUp = Math.round((total - quantity * cents(line.unitPrice)) * share);
-    const lostToRounding = MAX_ROUNDING_CENTS + cents(line.unitPrice) * 0.0001 * (before.length + 1);
+    const catchUp = Math.round((total - quantity * priceInCents) * share);
+    const lostToRounding = MAX_ROUNDING_CENTS + priceInCents * 0.0001 * (before.length + 1);
     const priceChanged = before.length > 0 && Math.abs(catchUp) > lostToRounding;
     const part = { quantity: round4(quantity * share), total: Math.round(total * share) - (priceChanged ? catchUp : 0) };
     if (part.quantity !== 0 || part.total !== 0) {

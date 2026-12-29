@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { money, unitMoney } from "@/lib/money";
 import { ConfirmButton } from "./ConfirmButton";
+import { OptionalFields } from "./OptionalFields";
 
 export type LineItemRow = {
   id: string;
@@ -11,12 +13,10 @@ export type LineItemRow = {
   lineTotal: number;
   taxable: boolean;
   unitCost?: number | null; // left out for people who may not see costs
+  option?: { optional: boolean; selected: boolean }; // on quotes
   update: (formData: FormData) => Promise<void>;
   remove: () => Promise<void>;
 };
-
-const usd = (n: number) =>
-  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Line items on a quote or job. As in Jobber they can be changed or removed
 // after they're added. The unit cost only shows while editing, so it's never
@@ -79,7 +79,7 @@ export function LineItemsTable({
                     </div>
                     <div className="field">
                       <label htmlFor={`p-${item.id}`}>Unit price</label>
-                      <input id={`p-${item.id}`} name="unitPrice" type="number" step="0.01" required defaultValue={item.unitPrice} />
+                      <input id={`p-${item.id}`} name="unitPrice" type="number" step="any" required defaultValue={item.unitPrice} />
                     </div>
                     {item.unitCost !== undefined && (
                       <div className="field">
@@ -88,7 +88,7 @@ export function LineItemsTable({
                           id={`c-${item.id}`}
                           name="unitCost"
                           type="number"
-                          step="0.01"
+                          step="any"
                           min="0"
                           defaultValue={item.unitCost ?? ""}
                         />
@@ -97,6 +97,7 @@ export function LineItemsTable({
                     <label className="field-inline">
                       <input type="checkbox" name="taxable" defaultChecked={item.taxable} /> Taxable
                     </label>
+                    {item.option && <OptionalFields {...item.option} />}
                     <div className="button-row">
                       <button type="submit" className="btn">
                         Save
@@ -109,16 +110,19 @@ export function LineItemsTable({
                 </td>
               </tr>
             ) : (
-              <tr key={item.id}>
+              <tr key={item.id} className={item.option && !item.option.selected ? "line-left-out" : undefined}>
                 <td className="cell-text pre-line">
                   {item.description}
+                  {item.option?.optional && (
+                    <div className="row-sub">{item.option.selected ? "Optional" : "Not included"}</div>
+                  )}
                   {showMoney && !item.taxable && <div className="row-sub">Not taxed</div>}
                 </td>
                 <td className="num">{item.quantity}</td>
                 {showMoney && (
                   <>
-                    <td className="num">{usd(item.unitPrice)}</td>
-                    <td className="num">{usd(item.lineTotal)}</td>
+                    <td className="num">{unitMoney(item.unitPrice)}</td>
+                    <td className="num">{money(item.lineTotal)}</td>
                   </>
                 )}
                 {canEdit && (

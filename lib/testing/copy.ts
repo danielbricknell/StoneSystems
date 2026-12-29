@@ -8,11 +8,11 @@ import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { FIELD_TECH_ROLE } from "../roles";
-import { totalsFor } from "../totals";
+import { countedLines, totalsFor } from "../totals";
 import { getSetting } from "../settings";
 import { jobberConnection, jobberRead } from "./jobber";
 import {
-  addressText, jobDiscount, jobStatus, mapLine, mapPricing, mapVisitTimes, quoteStatus, requestStatus, wholeNumber,
+  addressText, jobDiscount, jobStatus, mapLine, mapPricing, mapQuoteLine, mapVisitTimes, quoteStatus, requestStatus, wholeNumber,
   type JobberClient, type JobberJob, type JobberProperty, type JobberQuote, type JobberRequest, type JobberUser, type JobberVisit,
 } from "./map";
 import { compareEverything, reportProblem, settleError } from "./check";
@@ -31,6 +31,9 @@ type Stage<T extends { id: string } = { id: string }> = {
   save: (tx: Tx, record: T, localId: string | null, context: Context) => Promise<Saved>;
 };
 
+// Raise it when what's saved for a record changes, so the next copy saves
+// everything again and not only what changed in Jobber.
+const RULES = 2;
 const MAX_LINES = 100;
 const LINES = `lineItems(first: ${MAX_LINES}) { nodes { name description quantity unitPrice unitCost taxable OPTIONAL } }`;
 const PRICED = "discount { rate type } ";
@@ -188,7 +191,7 @@ const quotes: Stage<JobberQuote> = {
   query: list(
     "quotes",
     `quoteNumber title message quoteStatus sentAt createdAt jobberWebUri client { id } request { id } salesperson { id }
-     amounts { subtotal discountAmount taxAmount total depositAmount } ${PRICED} ${TAX} ${LINES.replace("OPTIONAL", "optional")}`,
+     amounts { subtotal discountAmount taxAmount total depositAmount } ${PRICED} ${TAX} ${LINES.replace("OPTIONAL", "optional recommended")}`,
   ),
   answers: ["amounts"],
   async save(tx, quote, localId, { adminId }) {
@@ -200,11 +203,11 @@ const quotes: Stage<JobberQuote> = {
     if (!customerId) return { problem: "Its customer couldn't be found." };
     const id = localId ?? randomUUID();
     await freeNumber(tx, "quotes", number, id);
-    const lines = quote.lineItems.nodes.map(mapLine);
+    const lines = quote.lineItems.nodes.map(mapQuoteLine);
     const pricing = mapPricing(quote);
     const data = {
       number, customerId, propertyId: await ours(tx, "property", quote.property), title: quote.title || null, status: quoteStatus(quote.quoteStatus),
-      notes: quote.message, ...pricing, total: totalsFor(lines, pricing).total, sentAt: quote.sentAt ? new Date(quote.sentAt) : null,
+      notes: quote.message, ...pricing, total: totalsFor(countedLines(lines), pricing).total, sentAt: quote.sentAt ? new Date(quote.sentAt) : null,
       createdBy: (await ours(tx, "user", quote.salesperson)) ?? adminId,
     };
     await tx.quote.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(quote.createdAt) }, update: data });
@@ -341,7 +344,8 @@ async function savePage(kind: Kind, records: { id: string }[], context: Context,
   );
   const here = new Set((await LOCAL[kind](tx, [...links.values()].flatMap((l) => l.localId ?? []))).map((r) => r.id));
   const unchanged: string[] = [];
-  for (const record of records) {
+  for (const read of records) {
+    const record = { ...read, copiedBy: RULES };
     const link = links.get(record.id);
     const localId = link?.localId && here.has(link.localId) ? link.localId : null;
     const data = record as unknown as Prisma.InputJsonValue;

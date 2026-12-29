@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressText, jobDiscount, jobStatus, mapLine, mapPricing, mapVisitTimes, roundedLines, wholeNumber } from "./map";
+import { addressText, jobDiscount, jobStatus, mapLine, mapPricing, mapQuoteLine, mapVisitTimes, roundedLines, wholeNumber } from "./map";
 import { CAUSES, compareJobStatus, compareTotals, compareVisitStatus, partsOfRate } from "./compare";
 import { nextFinding, type Finding } from "./findings";
 
@@ -16,7 +16,16 @@ test("lines: name first, and our own line total", () => {
   assert.equal(mapLine(line()).description, "CAM-1: Camera");
   assert.equal(mapLine(line({ description: " " })).description, "CAM-1");
   assert.equal(mapLine(line({ quantity: 750, unitPrice: 0.3 })).lineTotal, 225);
-  assert.deepEqual(roundedLines([line(), line({ quantity: 0.1 + 0.2 }), line({ unitPrice: 0.125 })]), ["CAM-1: 1 x 0.125"]);
+  assert.deepEqual(roundedLines([line(), line({ quantity: 0.1 + 0.2 }), line({ unitPrice: 0.4125 }), line({ unitPrice: 0.41255 })]), ["CAM-1: 1 x 0.41255"]);
+});
+
+test("optional quote lines: in only when chosen", () => {
+  const flags = (over = {}) => { const { optional, selected } = mapQuoteLine(line(over)); return [optional, selected]; };
+  assert.deepEqual(flags(), [false, true]);
+  assert.deepEqual(flags({ optional: false, recommended: false }), [false, true]);
+  assert.deepEqual(flags({ optional: true, recommended: true }), [true, true]);
+  assert.deepEqual(flags({ optional: true, recommended: false }), [true, false]);
+  assert.deepEqual(flags({ optional: true, recommended: null }), [true, false]);
 });
 
 test("discount and tax", () => {

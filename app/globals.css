@@ -2558,6 +2558,11 @@ td.row-actions form {
   gap: 0.75rem;
 }
 
+/* An optional quote line the customer hasn't chosen. */
+.line-left-out td:not(.row-actions) {
+  color: var(--text-muted);
+}
+
 .line-item-edit .field,
 .line-item-edit .button-row {
   margin: 0;

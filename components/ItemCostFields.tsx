@@ -26,7 +26,7 @@ export function ItemCostFields({
           id="unitCost"
           name="unitCost"
           type="number"
-          step="0.01"
+          step="any"
           min="0"
           inputMode="decimal"
           value={cost}
@@ -39,7 +39,7 @@ export function ItemCostFields({
           id="unitPrice"
           name="unitPrice"
           type="number"
-          step="0.01"
+          step="any"
           min="0"
           inputMode="decimal"
           value={price}

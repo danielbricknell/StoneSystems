@@ -1,12 +1,16 @@
 import { prisma } from "./prisma";
 import { numberOrNull, str } from "./form-data";
+import { lineAmount } from "./totals";
 import { bundleLines, findBundle } from "./bundles";
+
+// The price or cost of one keeps 4 decimals.
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
 /** Reads the line item form; the total is always worked out here. */
 export function lineItemData(formData: FormData) {
   const description = str(formData, "description");
   const quantity = Number(str(formData, "quantity") ?? NaN);
-  const unitPrice = Number(str(formData, "unitPrice") ?? NaN);
+  const unitPrice = round4(Number(str(formData, "unitPrice") ?? NaN));
   if (!description || !Number.isFinite(quantity) || !Number.isFinite(unitPrice)) {
     throw new Error("Description, quantity, and unit price are required");
   }
@@ -14,7 +18,7 @@ export function lineItemData(formData: FormData) {
     description,
     quantity,
     unitPrice,
-    lineTotal: Math.round(quantity * unitPrice * 100) / 100,
+    lineTotal: lineAmount(quantity, unitPrice),
     taxable: formData.get("taxable") === "on",
   };
 }
@@ -22,6 +26,12 @@ export function lineItemData(formData: FormData) {
 /** The unit cost, only when the form had it (people who may not see costs don't get the field). */
 export function lineItemCost(formData: FormData) {
   return formData.has("unitCost") ? { unitCost: numberOrNull(formData, "unitCost") } : {};
+}
+
+/** On a quote: whether the customer can leave the line out, and whether it's in now. */
+export function lineItemOption(formData: FormData) {
+  const optional = formData.get("optional") === "on";
+  return { optional, selected: !optional || formData.get("selected") === "on" };
 }
 
 /** A new quote or job line, with the catalog item's cost unless one was typed. */

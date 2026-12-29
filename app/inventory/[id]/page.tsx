@@ -5,7 +5,7 @@ import { InventoryItemForm } from "@/components/InventoryItemForm";
 import { updateInventoryItem } from "../actions";
 import { formatDateTime } from "@/lib/time";
 import { BUNDLE_TYPE, findBundle, summarizeBundle } from "@/lib/bundles";
-import { money } from "@/lib/money";
+import { money, unitMoney } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
 
@@ -98,7 +98,7 @@ async function BundleDetails({ id }: { id: string }) {
                     <Link href={`/inventory/${part.id}`}>{part.name}</Link>
                   </td>
                   <td className="num">{part.quantity}</td>
-                  <td className="num">{part.unitPrice === null ? "—" : money(part.unitPrice)}</td>
+                  <td className="num">{part.unitPrice === null ? "—" : unitMoney(part.unitPrice)}</td>
                   <td className="num">{money((part.unitPrice ?? 0) * part.quantity)}</td>
                   <td>
                     <StockBadge quantity={part.onHand} lowStockThreshold={lowStockThreshold} />

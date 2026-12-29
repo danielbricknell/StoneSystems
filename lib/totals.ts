@@ -19,6 +19,15 @@ export type Pricing = {
 
 export type Totals = { subtotal: number; discount: number; tax: number; total: number };
 
+/** Quantity times the price of one, to the cent. Prices can have 4 decimals, so half cents are common. */
+export function lineAmount(quantity: number, unitPrice: number): number {
+  return Math.round(Number((quantity * unitPrice * 100).toFixed(6))) / 100;
+}
+
+/** A quote's lines without the optional ones the customer hasn't chosen. */
+export const countedLines = <L extends { optional: boolean; selected: boolean }>(lines: L[]): L[] =>
+  lines.filter((line) => !line.optional || line.selected);
+
 const cents = (value: Num) => Math.round(toNumber(value) * 100);
 
 export function totalsFor(lines: { lineTotal: Num; taxable: boolean }[], pricing: Pricing): Totals {

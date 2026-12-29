@@ -5,6 +5,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { lineAmount } from "./totals";
 
 export const BUNDLE_TYPE = "Group";
 
@@ -126,7 +127,7 @@ export function bundleLines(bundle: ItemWithComponents, bundles: number, taxable
       description: part.name,
       quantity,
       unitPrice,
-      lineTotal: round2(quantity * unitPrice),
+      lineTotal: lineAmount(quantity, unitPrice),
       taxable,
       unitCost: part.unitCost,
     };

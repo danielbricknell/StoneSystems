@@ -18,6 +18,7 @@ function csvCell(value: string | number | null): string {
 }
 
 const amount = (n: number | null) => (n === null ? null : Number(n.toFixed(2)));
+const unitAmount = (n: number | null) => (n === null ? null : Number(n.toFixed(4)));
 
 export async function GET(request: NextRequest) {
   const session = await requireSession();
@@ -45,9 +46,9 @@ export async function GET(request: NextRequest) {
         row.depot,
         row.onHand,
         STOCK_STATUS_LABELS[row.status],
-        amount(row.unitCost),
+        unitAmount(row.unitCost),
         amount(row.valueAtCost),
-        amount(row.unitPrice),
+        unitAmount(row.unitPrice),
         amount(row.valueAtPrice),
       ]
         .map(csvCell)
