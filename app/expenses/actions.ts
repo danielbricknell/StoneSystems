@@ -12,6 +12,7 @@ import { MAX_RECEIPT_BYTES, RECEIPT_TYPES } from "./receipt-limits";
 
 function refreshExpense(...jobIds: (string | null)[]) {
   revalidatePath("/expenses", "layout");
+  revalidatePath("/vendors", "layout");
   for (const jobId of jobIds) if (jobId) revalidatePath(`/jobs/${jobId}`);
 }
 
@@ -53,6 +54,7 @@ async function readExpense(
     amount,
     description: str(formData, "description"),
     jobId: str(formData, "jobId"),
+    vendorId: str(formData, "vendorId"),
     // Only the office can say someone else gets paid back.
     reimburseToId:
       seesAll || reimburseToId === userId || reimburseToId === current?.reimburseToId ? reimburseToId : null,

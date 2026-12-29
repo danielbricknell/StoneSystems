@@ -28,7 +28,7 @@ export default async function SearchPage({
   const canSearchMoney = canSearchGeneral && (await hasPermission(session.userId, "view_financials"));
   const canSearchUsers = canSearchGeneral && (await hasPermission(session.userId, "manage_users"));
 
-  const [jobs, customers, properties, contacts, quotes, invoices, serviceRequests, inventoryItems, depots, users] =
+  const [jobs, customers, properties, contacts, quotes, invoices, serviceRequests, inventoryItems, depots, users, vendors] =
     await Promise.all([
       canSearch
         ? prisma.job.findMany({
@@ -170,6 +170,31 @@ export default async function SearchPage({
             orderBy: { fullName: "asc" },
           })
         : [],
+      canSearchGeneral
+        ? prisma.vendor.findMany({
+            where: {
+              OR: [
+                { name: { contains: query, ...insensitive } },
+                { email: { contains: query, ...insensitive } },
+                { phone: { contains: query, ...insensitive } },
+                { accountNumber: { contains: query, ...insensitive } },
+                {
+                  contacts: {
+                    some: {
+                      OR: [
+                        { name: { contains: query, ...insensitive } },
+                        { email: { contains: query, ...insensitive } },
+                        { phone: { contains: query, ...insensitive } },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+            take: RESULT_LIMIT,
+            orderBy: { name: "asc" },
+          })
+        : [],
     ]);
 
   const totalResults =
@@ -182,7 +207,8 @@ export default async function SearchPage({
     serviceRequests.length +
     inventoryItems.length +
     depots.length +
-    users.length;
+    users.length +
+    vendors.length;
 
   return (
     <main>
@@ -333,6 +359,20 @@ export default async function SearchPage({
               <div key={item.id}>
                 <Link href={`/inventory/${item.id}`}>{item.name}</Link>
                 <p className="meta">{item.sku ?? "—"}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {vendors.length > 0 && (
+        <div className="card">
+          <p className="section-title">Vendors</p>
+          <div className="stack">
+            {vendors.map((vendor) => (
+              <div key={vendor.id}>
+                <Link href={`/vendors/${vendor.id}`}>{vendor.name}</Link>
+                <p className="meta">{vendor.phone ?? vendor.email ?? "—"}</p>
               </div>
             ))}
           </div>

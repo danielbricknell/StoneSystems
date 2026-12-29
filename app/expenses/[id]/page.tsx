@@ -21,12 +21,12 @@ export default async function ExpensePage({
   const session = await requireSession();
   const seesAll = await hasPermission(session.userId, "view_financials");
   const expense = await prisma.expense
-    .findUnique({ where: { id: params.id }, include: { enterer: true, reviewer: true, job: true } })
+    .findUnique({ where: { id: params.id }, include: { enterer: true, reviewer: true, job: true, vendor: true } })
     .catch(() => null);
   if (!expense) notFound();
   if (!seesAll && expense.enteredBy !== session.userId) redirect("/expenses");
   const canEdit = seesAll || !expense.reviewedAt;
-  const { jobs, people } = await expenseFormOptions(session.userId, seesAll, expense);
+  const { jobs, people, vendors } = await expenseFormOptions(session.userId, seesAll, expense);
   const error = searchParams.error && EXPENSE_ERRORS[searchParams.error];
 
   return (
@@ -62,6 +62,7 @@ export default async function ExpensePage({
               key={expense.updatedAt.toISOString()}
               jobs={jobs}
               people={people}
+              vendors={vendors}
               values={{ ...expense, amount: expense.amount.toNumber() }}
             />
             <div className="form-footer">
@@ -86,6 +87,8 @@ export default async function ExpensePage({
             <dd>{money(expense.amount)}</dd>
             <dt>Date</dt>
             <dd>{formatCalendarDate(expense.spentOn, { dateStyle: "medium" })}</dd>
+            <dt>Vendor</dt>
+            <dd>{expense.vendor?.name ?? "—"}</dd>
             <dt>Job</dt>
             <dd>{expense.job ? <Link href={`/jobs/${expense.job.id}`}>{expense.job.title}</Link> : "Not for a job"}</dd>
             <dt>Description</dt>
