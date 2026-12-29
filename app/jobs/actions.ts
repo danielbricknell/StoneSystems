@@ -96,16 +96,23 @@ export async function updateJob(jobId: string, formData: FormData) {
 
   const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
   await requireOwnProperty(job.customerId, propertyId);
-  await prisma.job.update({
-    where: { id: jobId },
-    data: {
-      propertyId,
-      title,
-      type,
-      priority: str(formData, "priority") as JobPriority | null,
-      description: str(formData, "description"),
-    },
-  });
+  await prisma.$transaction([
+    prisma.job.update({
+      where: { id: jobId },
+      data: {
+        propertyId,
+        title,
+        type,
+        priority: str(formData, "priority") as JobPriority | null,
+        description: str(formData, "description"),
+      },
+    }),
+    // The address on its own invoices goes with it.
+    prisma.invoice.updateMany({
+      where: { propertyId: job.propertyId, jobs: { some: { id: jobId }, every: { id: jobId } } },
+      data: { propertyId },
+    }),
+  ]);
   refreshJob(jobId);
   redirect(`/jobs/${jobId}`);
 }

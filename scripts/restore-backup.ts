@@ -60,6 +60,19 @@ async function main() {
       if (any) throw new Error(`Table ${table} already has data. Restore only into an empty database.`);
     }
 
+    // Backups from before an invoice could be for several jobs name one job on
+    // the invoice itself, and get the customer and property from it.
+    if (!backup.tables["_invoice_jobs"]) {
+      const invoices = backup.tables["invoices"] ?? [];
+      const jobs = new Map((backup.tables["jobs"] ?? []).map((job) => [job.id, job]));
+      for (const invoice of invoices) {
+        const job = jobs.get(invoice.job_id);
+        invoice.customer_id = job?.customer_id;
+        invoice.property_id = job?.property_id;
+      }
+      backup.tables["_invoice_jobs"] = invoices.map((invoice) => ({ A: invoice.id, B: invoice.job_id }));
+    }
+
     // Parents before children, from the foreign keys.
     const fks = await prisma.$queryRaw<{ child: string; parent: string; column: string }[]>`
       SELECT c.conrelid::regclass::text AS child, c.confrelid::regclass::text AS parent, a.attname AS column

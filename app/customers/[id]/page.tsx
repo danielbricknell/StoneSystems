@@ -6,7 +6,7 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { money } from "@/lib/money";
-import { invoiceBalance, invoiceDisplayStatus, invoiceIsOwed, invoicePaid } from "@/lib/invoices";
+import { invoiceBalance, invoiceDisplayStatus, invoiceIsOwed, invoicePaid, invoiceTitle } from "@/lib/invoices";
 import { totalsFor } from "@/lib/totals";
 import { formatDate, formatDateTime } from "@/lib/time";
 import {
@@ -67,11 +67,11 @@ export default async function CustomerDetailPage({
         },
         serviceRequests: { orderBy: { receivedAt: "desc" } },
         quotes: { orderBy: { createdAt: "desc" } },
+        invoices: { orderBy: { createdAt: "desc" }, include: { payments: true, jobs: true } },
         jobs: {
           orderBy: { createdAt: "desc" },
           include: {
             lineItems: true,
-            invoices: { include: { payments: true } },
             appointments: { orderBy: { startTime: "asc" }, include: WITH_TEAM },
           },
         },
@@ -81,11 +81,11 @@ export default async function CustomerDetailPage({
   if (!customer) notFound();
 
   const status = customerStatus(customer.jobs.length);
-  const invoices = customer.jobs.flatMap((job) => job.invoices.map((invoice) => ({ invoice, job })));
-  const paid = invoices.reduce((sum, { invoice }) => sum + invoicePaid(invoice), 0);
+  const { invoices } = customer;
+  const paid = invoices.reduce((sum, invoice) => sum + invoicePaid(invoice), 0);
   const owed = invoices
-    .filter(({ invoice }) => invoiceIsOwed(invoice))
-    .reduce((sum, { invoice }) => sum + invoiceBalance(invoice), 0);
+    .filter((invoice) => invoiceIsOwed(invoice))
+    .reduce((sum, invoice) => sum + invoiceBalance(invoice), 0);
 
   const work: WorkRow[] = [
     ...customer.serviceRequests.map((r) => ({
@@ -124,10 +124,10 @@ export default async function CustomerDetailPage({
       };
     }),
     ...(canViewFinancials
-      ? invoices.map(({ invoice, job }) => ({
+      ? invoices.map((invoice) => ({
           key: invoice.id,
           kind: "invoices",
-          title: `Invoice #${invoice.number}: ${invoice.subject ?? job.title}`,
+          title: `Invoice #${invoice.number}: ${invoiceTitle(invoice)}`,
           href: `/invoices/${invoice.id}`,
           date: invoice.createdAt,
           status: invoiceStatusLabel(invoiceDisplayStatus(invoice)),

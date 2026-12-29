@@ -84,7 +84,7 @@ async function loadInvoice(invoiceId: string) {
     where: { id: invoiceId },
     include: {
       lineItems: { orderBy: { createdAt: "asc" }, include: { inventoryItem: true } },
-      job: { include: { customer: true } },
+      customer: true,
     },
   });
 }
@@ -125,7 +125,7 @@ async function invoiceBody(invoice: LoadedInvoice, realmId: string) {
   }
   const taxCode = totals.tax > 0 ? await taxCodeId() : null;
   return {
-    CustomerRef: { value: invoice.job.customer.qboId! },
+    CustomerRef: { value: invoice.customer.qboId! },
     DocNumber: String(invoice.number),
     ...(invoice.issueDate ? { TxnDate: invoice.issueDate } : {}),
     ...(invoice.dueDate ? { DueDate: invoice.dueDate } : {}),
@@ -156,7 +156,7 @@ export async function pushInvoice(invoiceId: string): Promise<PushResult> {
   const invoice = await loadInvoice(invoiceId);
   if (invoice.status === "draft" || invoice.status === "void") return "off";
   if (await isCopiedInvoice(invoiceId)) return "off"; // TESTING
-  const { customer } = invoice.job;
+  const { customer } = invoice;
   if (!customerLinked(customer, connection.realmId)) {
     await prisma.customer.update({ where: { id: customer.id }, data: { qboSyncStatus: "pending" } });
     await prisma.invoice.update({ where: { id: invoiceId }, data: { qboSyncError: null } });
@@ -227,7 +227,7 @@ export async function voidInvoiceInQuickBooks(invoiceId: string): Promise<void> 
 /** Sent invoices of this customer that aren't in the connected QuickBooks company yet. */
 async function waitingInvoiceIds(customerId: string, realmId: string) {
   const invoices = await prisma.invoice.findMany({
-    where: { status: { in: ["sent", "paid"] }, job: { customerId } },
+    where: { status: { in: ["sent", "paid"] }, customerId },
     select: { id: true, qboInvoiceId: true, qboRealmId: true },
     orderBy: { number: "asc" },
   });
@@ -272,19 +272,17 @@ export async function customersToReview() {
   const connection = await getConnection();
   if (!connection) return [];
   const pending = await prisma.customer.findMany({
-    where: { jobs: { some: { invoices: { some: { status: { in: ["sent", "paid"] } } } } } },
+    where: { invoices: { some: { status: { in: ["sent", "paid"] } } } },
     include: {
       contacts: { where: { isPrimary: true }, take: 1 },
-      jobs: {
-        include: { invoices: { where: { status: { in: ["sent", "paid"] } }, orderBy: { number: "asc" } } },
-      },
+      invoices: { where: { status: { in: ["sent", "paid"] } }, orderBy: { number: "asc" } },
     },
     orderBy: { name: "asc" },
   });
-  const copied = await copiedIds("invoice", pending.flatMap((c) => c.jobs.flatMap((j) => j.invoices.map((i) => i.id)))); // TESTING
+  const copied = await copiedIds("invoice", pending.flatMap((c) => c.invoices.map((i) => i.id))); // TESTING
   return pending
     .filter((c) => !customerLinked(c, connection.realmId))
-    .map((c) => ({ ...c, invoices: c.jobs.flatMap((j) => j.invoices).filter((i) => !copied.has(i.id)) }))
+    .map((c) => ({ ...c, invoices: c.invoices.filter((i) => !copied.has(i.id)) }))
     .filter((c) => c.invoices.length > 0);
 }
 

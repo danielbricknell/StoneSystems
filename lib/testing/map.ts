@@ -59,6 +59,7 @@ type JobRef = { id: string; jobNumber: number };
 export type JobberInvoice = Pick<JobberPricing, "discount" | "taxDetails"> & {
   id: string; invoiceNumber: string; subject: string | null; message: string | null; invoiceStatus: string; issuedDate: string | null; dueDate: string | null;
   createdAt: string; jobberWebUri: string; client: Ref; taxRate: NonNullable<JobberPricing["property"]>["taxRate"];
+  properties: { nodes: { id: string }[] };
   jobs: { nodes: JobRef[] }; archivedJobs: { nodes: JobRef[] }; lineItems: { nodes: JobberLine[] }; paymentRecords: { nodes: JobberPayment[] };
   amounts: { subtotal: number; discountAmount: number; taxAmount: number; total: number; invoiceBalance: number };
 };

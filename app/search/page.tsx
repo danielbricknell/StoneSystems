@@ -4,7 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { isFieldTechRole } from "@/lib/roles";
 import { formatEnum } from "@/lib/format";
-import { invoiceDisplayStatus } from "@/lib/invoices";
+import { invoiceDisplayStatus, invoiceTitle } from "@/lib/invoices";
 import { invoiceStatusLabel, quoteStatusLabel } from "@/lib/work-status";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 
@@ -109,10 +109,10 @@ export default async function SearchPage({
               OR: [
                 ...byNumber,
                 { subject: { contains: query, ...insensitive } },
-                { job: { customer: { name: { contains: query, ...insensitive } } } },
+                { customer: { name: { contains: query, ...insensitive } } },
               ],
             },
-            include: { payments: true, job: { include: { customer: true } } },
+            include: { payments: true, customer: true, jobs: true },
             take: RESULT_LIMIT,
             orderBy: { createdAt: "desc" },
           })
@@ -324,10 +324,10 @@ export default async function SearchPage({
             {invoices.map((invoice) => (
               <div key={invoice.id}>
                 <Link href={`/invoices/${invoice.id}`}>
-                  #{invoice.number} {invoice.subject ?? invoice.job.title}
+                  #{invoice.number} {invoiceTitle(invoice)}
                 </Link>
                 <p className="meta">
-                  {invoice.job.customer.name} — {invoiceStatusLabel(invoiceDisplayStatus(invoice))}
+                  {invoice.customer.name} — {invoiceStatusLabel(invoiceDisplayStatus(invoice))}
                 </p>
               </div>
             ))}

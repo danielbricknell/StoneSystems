@@ -288,14 +288,15 @@ const visits: Stage<JobberVisit> = {
 };
 
 const MAX_PAYMENTS = 50;
+const MAX_JOBS = 10;
 
 const invoices: Stage<JobberInvoice> = {
   label: "invoices",
-  page: 8,
+  page: 7,
   query: list(
     "invoices",
     `invoiceNumber subject message invoiceStatus issuedDate dueDate createdAt jobberWebUri client { id }
-     jobs(first: 2) { nodes { id jobNumber } } archivedJobs(first: 2) { nodes { id jobNumber } }
+     properties(first: 2) { nodes { id } } jobs(first: ${MAX_JOBS}) { nodes { id jobNumber } } archivedJobs(first: ${MAX_JOBS}) { nodes { id jobNumber } }
      amounts { subtotal discountAmount taxAmount total invoiceBalance } ${PRICED} taxDetails { totalTaxAmount totalTaxRate { name tax } } taxRate { tax components { tax } }
      paymentRecords(first: ${MAX_PAYMENTS}) { nodes { id amount entryDate adjustmentType } }
      ${LINES.replace("unitCost ", "").replace("OPTIONAL", "")}`,
@@ -309,11 +310,17 @@ const invoices: Stage<JobberInvoice> = {
     if (full) return full;
     if (invoice.paymentRecords.nodes.length >= MAX_PAYMENTS) return { problem: `It has ${MAX_PAYMENTS} payments or more, too many to copy.` };
     if (number === null) return { problem: `Our invoice numbers are whole numbers; this one is "${invoice.invoiceNumber}".` };
-    const [job, ...others] = invoiceJobs(invoice);
-    if (!job) return { problem: "It isn't for a job. Our invoices always belong to one." };
-    if (others.length) return { problem: `It's for several jobs (${[job, ...others].map((j) => `#${j.jobNumber}`).join(" and ")}). Our invoices belong to one.` };
-    const jobId = await ours(tx, "job", job);
-    if (!jobId) return { problem: "Its job couldn't be found." };
+    if (Math.max(invoice.jobs.nodes.length, invoice.archivedJobs.nodes.length) >= MAX_JOBS) return { problem: `It's for ${MAX_JOBS} jobs or more, too many to copy.` };
+    const customerId = await ours(tx, "customer", invoice.client);
+    if (!customerId) return { problem: "Its customer couldn't be found." };
+    const jobs: { id: string }[] = [];
+    for (const job of invoiceJobs(invoice)) {
+      const jobId = await ours(tx, "job", job);
+      if (!jobId) return { problem: `Its job #${job.jobNumber} couldn't be found.` };
+      jobs.push({ id: jobId });
+    }
+    const [property, another] = invoice.properties.nodes;
+    const propertyId = another ? null : await ours(tx, "property", property);
 
     const id = localId ?? randomUUID();
     // Two copied ones would keep taking the number from each other.
@@ -328,16 +335,21 @@ const invoices: Stage<JobberInvoice> = {
       const { unitCost: _cost, ...rest } = mapLine(line); // invoices don't keep a cost
       return rest;
     });
-    const pricing = mapPricing(invoice);
+    // The customer was billed Jobber's tax, so that's what stays on it.
+    const pricing = { ...mapPricing(invoice), taxAmount: invoice.amounts.taxAmount };
     const total = totalsFor(lines, pricing).total;
-    const data = { number, jobId, ...facts, ...pricing, total, status };
-    await tx.invoice.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(invoice.createdAt) }, update: data });
+    const data = { number, customerId, propertyId, ...facts, ...pricing, total, status };
+    await tx.invoice.upsert({
+      where: { id },
+      create: { id, ...data, jobs: { connect: jobs }, createdAt: new Date(invoice.createdAt) },
+      update: { ...data, jobs: { set: jobs } },
+    });
     await saveLines(tx.invoiceLineItem, { invoiceId: id }, lines, invoice.createdAt);
 
     // Those we copied before; one recorded here by someone stays.
     await tx.payment.deleteMany({ where: { invoiceId: id, recordedBy: null, qboPaymentId: null } });
     await tx.payment.createMany({ data: mapPayments(invoice.paymentRecords.nodes).map(({ amount, paidOn }) => ({ invoiceId: id, amount, paidOn, method: COPIED_METHOD })) });
-    // Paid once it covers what the customer was billed: a cent of tax we work out differently doesn't leave it owed.
+    // Paid once it covers what the customer was billed, should our total be off.
     // Without a payment only when there was nothing to pay.
     const payments = await tx.payment.findMany({ where: { invoiceId: id }, select: { amount: true } });
     const paid = Math.round(payments.reduce((sum, p) => sum + p.amount.toNumber() * 100, 0));

@@ -90,3 +90,17 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - Left for later: a payment schedule made here on a copied job hides invoices Jobber adds afterwards; a copied draft without an issue
     date loses its due date when marked as sent (Jobber has no drafts now); time approved only here needs approving again after a
     change to it in Jobber; two invoices that swap numbers in Jobber.
+- **2026-12-29** PR 2 live and copied: 381 of 407 invoices, 351 payments, 1 expense and the hours. Not copied: 25 invoices without a job and one
+  for two jobs. 72 invoices had a tax that differs from our rule. One invoice is paid in Jobber but still shows an amount owed there (told Connor).
+- **2026-12-29** Connor decided: an invoice can be for no job or several, as in Jobber, and copied invoices keep Jobber's exact tax. Built in
+  `claude/invoices-without-jobs`. Invoices made here still use our tax rule; so do copied quotes and jobs.
+  - An invoice has its own customer and property now, and a list of jobs. `invoices.tax_amount` is the tax as billed; changing a line, the
+    discount or the tax on the invoice clears it and works the tax out again.
+  - Jobs invoiced together must have the same customer, and one tax rate and discount must give the same total as the jobs apart;
+    otherwise they're refused. A job billed in parts keeps its own invoice.
+  - A review found, and it's fixed: older backups couldn't be restored after this change (tried with an old-style backup: 42 of 42 invoices right);
+    jobs with different discounts could be taxed wrongly together; an invoice didn't follow when its job's property was corrected.
+  - Jobs that are closed but never billed aren't offered under New Invoice (hundreds are copied); Create Invoice on the job itself still works.
+  - `invoices.job_id` is no longer used but still in the database, so the old version can show invoices during the deploy. **Remove it in a later migration.**
+  - Between the database change and the new version going live (a few minutes), the old version can't create invoices. Don't roll back to
+    it in Vercel afterwards: it can't open invoices made by the new one.

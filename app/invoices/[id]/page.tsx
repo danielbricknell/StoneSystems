@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { catalogOptions } from "@/lib/bundles";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
-import { invoiceBalance, invoiceDisplayStatus, invoicePaid, termsLabel } from "@/lib/invoices";
+import { invoiceBalance, invoiceDisplayStatus, invoicePaid, invoiceTitle, termsLabel } from "@/lib/invoices";
 import { money } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, formatCalendarDate, formatDateTime } from "@/lib/time";
@@ -40,7 +40,7 @@ const ERRORS: Record<string, string> = {
   future: "Payment not saved. The date can't be in the future.",
   toomuch: "Payment not saved. It's more than what's still owed.",
   payments: "This invoice has payments on it. Delete those first.",
-  other: "This job already has another invoice. Void that one first.",
+  other: "A job on this invoice already has another one. Void that one first.",
   slot: "This invoice's payment was invoiced again or removed from the job's payment schedule, so it stays void.",
   overbilled: "The rest of the job has been billed since, so this invoice would bill too much. It stays void.",
   inqbo: "This invoice is still in QuickBooks. Retry voiding it there first.",
@@ -65,12 +65,9 @@ export default async function InvoicePage({
         include: {
           lineItems: { orderBy: { createdAt: "asc" } },
           payments: { orderBy: [{ paidOn: "desc" }, { createdAt: "desc" }], include: { recorder: true } },
-          job: {
-            include: {
-              property: true,
-              customer: { include: { contacts: { where: { isPrimary: true }, take: 1 } } },
-            },
-          },
+          jobs: { orderBy: { number: "asc" } },
+          property: true,
+          customer: { include: { contacts: { where: { isPrimary: true }, take: 1 } } },
         },
       })
       .catch(() => null),
@@ -83,8 +80,7 @@ export default async function InvoicePage({
   ]);
   if (!invoice) notFound();
 
-  const { job } = invoice;
-  const { customer, property } = job;
+  const { customer, property, jobs } = invoice;
   const status = invoiceDisplayStatus(invoice);
   const paid = invoicePaid(invoice);
   const balance = invoiceBalance(invoice);
@@ -127,7 +123,7 @@ export default async function InvoicePage({
                 action={voidInvoice.bind(null, invoice.id)}
                 label="Void"
                 confirmLabel="Void"
-                question="Void this invoice? The job can then be invoiced again."
+                question={invoice.jobs.length ? "Void this invoice? What it was for can then be invoiced again." : "Void this invoice?"}
                 className="row-menu-item danger"
               />
             )}
@@ -157,7 +153,7 @@ export default async function InvoicePage({
       </div>
       <h1 className="record-title">
         <span className="record-number">Invoice #{invoice.number}</span>
-        {invoice.subject ?? job.title}
+        {invoiceTitle(invoice)}
       </h1>
       <CopiedFromJobber kind="invoice" id={invoice.id} />
 
@@ -189,8 +185,8 @@ export default async function InvoicePage({
         </div>
         <div>
           <p className="detail-label">Service address</p>
-          {property.label && <p>{property.label}</p>}
-          <p>{property.address ?? (property.label ? "" : "—")}</p>
+          {property?.label && <p>{property.label}</p>}
+          <p>{property?.address ?? (property?.label ? "" : "—")}</p>
         </div>
         <div>
           <p className="detail-label">Invoice details</p>
@@ -209,12 +205,20 @@ export default async function InvoicePage({
                 </dd>
               </>
             )}
-            <dt>Job</dt>
-            <dd>
-              <Link href={`/jobs/${job.id}`}>
-                #{job.number} {job.title}
-              </Link>
-            </dd>
+            {jobs.length > 0 && (
+              <>
+                <dt>{jobs.length === 1 ? "Job" : "Jobs"}</dt>
+                <dd>
+                  {jobs.map((job) => (
+                    <div key={job.id}>
+                      <Link href={`/jobs/${job.id}`}>
+                        #{job.number} {job.title}
+                      </Link>
+                    </div>
+                  ))}
+                </dd>
+              </>
+            )}
           </dl>
         </div>
       </div>
@@ -246,6 +250,11 @@ export default async function InvoicePage({
         )}
         {canEdit && (
           <div className="no-print">
+            {invoice.taxAmount !== null && (
+              <p className="meta">
+                The tax is what was billed in Jobber. Changing a line, the discount or the tax works it out again.
+              </p>
+            )}
             <LineItemForm
               key={invoice.lineItems.length}
               action={addInvoiceLineItem.bind(null, invoice.id)}

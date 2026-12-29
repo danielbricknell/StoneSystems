@@ -16,7 +16,7 @@ import {
   type SearchParams,
 } from "@/lib/list-params";
 import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
-import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
+import { invoiceBalance, invoiceDisplayStatus, invoiceTitle } from "@/lib/invoices";
 import { invoiceStatusLabel } from "@/lib/work-status";
 import { formatCalendarDate, startOfBusinessDay } from "@/lib/time";
 import { countCustomersToReview } from "@/lib/qbo-invoices";
@@ -30,7 +30,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
   const [stored, toReview] = await Promise.all([
     prisma.invoice.findMany({
       orderBy: { createdAt: "desc" },
-      include: { payments: true, job: { include: { customer: true, property: true } } },
+      include: { payments: true, customer: true, property: true, jobs: { orderBy: { number: "asc" } } },
     }),
     countCustomersToReview(),
   ]);
@@ -54,17 +54,17 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
       matchesSearch(q, [
         `#${invoice.number}`,
         invoice.subject,
-        invoice.job.title,
-        invoice.job.customer.name,
-        invoice.job.property.label,
-        invoice.job.property.address,
+        ...invoice.jobs.map((job) => job.title),
+        invoice.customer.name,
+        invoice.property?.label,
+        invoice.property?.address,
       ]),
   );
   const sorted = sortRows(
     filtered,
     (invoice) =>
       sort.key === "customer"
-        ? invoice.job.customer.name
+        ? invoice.customer.name
         : sort.key === "number"
           ? invoice.number
           : sort.key === "due"
@@ -175,11 +175,11 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
                 <tr key={invoice.id}>
                   <td className="cell-text">
                     <Link href={`/invoices/${invoice.id}`} className="row-link">
-                      {invoice.job.customer.name}
+                      {invoice.customer.name}
                     </Link>
                   </td>
                   <td className="nowrap">#{invoice.number}</td>
-                  <td className="cell-text">{invoice.subject ?? invoice.job.title}</td>
+                  <td className="cell-text">{invoiceTitle(invoice)}</td>
                   <td className="nowrap">
                     {invoice.dueDate ? formatCalendarDate(invoice.dueDate, { dateStyle: "medium" }) : "—"}
                   </td>

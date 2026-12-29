@@ -15,6 +15,8 @@ export type Pricing = {
   discountValue: Num;
   taxName: string | null;
   taxRate: Num; // percent, e.g. 7.25
+  /** What the tax is, instead of working it out: on an invoice copied from elsewhere. */
+  taxAmount?: Num;
 };
 
 export type Totals = { subtotal: number; discount: number; tax: number; total: number };
@@ -44,7 +46,8 @@ export function totalsFor(lines: { lineTotal: Num; taxable: boolean }[], pricing
   const discount = Math.min(Math.max(wanted, 0), Math.max(subtotal, 0));
 
   const taxedPart = subtotal > 0 ? taxable - (discount * taxable) / subtotal : taxable;
-  const tax = Math.round((taxedPart * toNumber(pricing.taxRate)) / 100);
+  const fixed = pricing.taxAmount ?? null;
+  const tax = fixed !== null ? cents(fixed) : Math.round((taxedPart * toNumber(pricing.taxRate)) / 100);
   return {
     subtotal: subtotal / 100,
     discount: discount / 100,
@@ -61,13 +64,15 @@ export function formatRate(rate: Num): string {
 /** The lines under a line item table; just the total when nothing's added or taken off. */
 export function totalsFooter(totals: Totals, pricing: Pricing): { label: string; value: string; strong?: boolean }[] {
   const rows: { label: string; value: string; strong?: boolean }[] = [];
-  if (totals.discount || pricing.taxName) rows.push({ label: "Subtotal", value: money(totals.subtotal) });
+  if (totals.discount || pricing.taxName || totals.tax) rows.push({ label: "Subtotal", value: money(totals.subtotal) });
   if (totals.discount) {
     const percent = pricing.discountType === "percent" ? ` (${formatRate(pricing.discountValue)})` : "";
     rows.push({ label: `Discount${percent}`, value: money(-totals.discount) });
   }
   if (pricing.taxName) {
     rows.push({ label: `${pricing.taxName} (${formatRate(pricing.taxRate)})`, value: money(totals.tax) });
+  } else if (totals.tax) {
+    rows.push({ label: "Tax", value: money(totals.tax) });
   }
   return [...rows, { label: "Total", value: money(totals.total), strong: true }];
 }

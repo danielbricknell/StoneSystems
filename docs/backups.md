@@ -65,5 +65,5 @@ The restore script only writes into an **empty** database, and it does everythin
 5. **Check the restored data**, for example by pointing a local preview at it. Then either switch the app over to it (set the Vercel `DATABASE_URL` / `DATABASE_URL_UNPOOLED` env vars to the new database and redeploy), or copy just the lost records across.
 
 Notes:
-- If the code has had migrations since the backup was made, that's fine: run the current migrations in step 2, and columns added since then get their defaults.
+- If the code has had migrations since the backup was made, that's fine: run the current migrations in step 2, and columns added since then get their defaults. The script fills in what older backups don't have: a visit's team, and an invoice's customer, property and jobs.
 - Links that can't be restored in table order (a job's parent job, or users and depots pointing at each other) are filled in after every row exists.

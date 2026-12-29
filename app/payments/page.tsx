@@ -27,7 +27,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
   const [payments, unpaid] = await Promise.all([
     prisma.payment.findMany({
       orderBy: [{ paidOn: "desc" }, { createdAt: "desc" }],
-      include: { invoice: { include: { job: { include: { customer: true } } } } },
+      include: { invoice: { include: { customer: true } } },
     }),
     prisma.invoice.findMany({ where: { status: { in: ["sent", "overdue"] } }, include: { payments: true } }),
   ]);
@@ -44,7 +44,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
       (!method || payment.method === method) &&
       within(payment, date) &&
       matchesSearch(q, [
-        payment.invoice.job.customer.name,
+        payment.invoice.customer.name,
         `#${payment.invoice.number}`,
         payment.invoice.subject,
         payment.reference,
@@ -55,7 +55,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
     filtered,
     (payment) =>
       sort.key === "customer"
-        ? payment.invoice.job.customer.name
+        ? payment.invoice.customer.name
         : sort.key === "method"
           ? payment.method
           : sort.key === "amount"
@@ -142,7 +142,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
                 <tr key={payment.id}>
                   <td className="cell-text">
                     <Link href={`/invoices/${payment.invoiceId}#payments`} className="row-link">
-                      {payment.invoice.job.customer.name}
+                      {payment.invoice.customer.name}
                     </Link>
                   </td>
                   <td className="cell-text">
