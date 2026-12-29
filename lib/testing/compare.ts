@@ -93,6 +93,8 @@ export function compareInvoice(invoice: InvoiceLike, theirs: TheirInvoice, today
   if (theirs.invoiceStatus === "bad_debt") return [{ field: "Status", theirs: "Bad debt", ours: invoiceStatusLabel(invoiceDisplayStatus(invoice, today)), gap: GAPS.badDebt }];
   const balance = invoiceBalance(invoice);
   if (invoice.status !== "void" && theirs.invoiceStatus !== "voided") {
+    // Marked as paid without a payment: Jobber leaves the amount open, here it counts as paid in full.
+    if (theirs.invoiceStatus === "paid" && invoice.status === "paid" && invoice.payments.length === 0) return [];
     // A different total moves the balance too, so compare what's been paid.
     const theirPaid = cents(theirs.amounts.total) - cents(theirs.amounts.invoiceBalance);
     if (theirPaid !== cents(invoice.total) - cents(balance)) {

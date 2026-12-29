@@ -202,7 +202,7 @@ export const invoiceJobs = (invoice: Pick<JobberInvoice, "jobs" | "archivedJobs"
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayOf = (at: string | null) => (at ? businessDateString(new Date(at)) : null);
 
-/** Paid and past due aren't taken over: they follow from the payments and the due date. */
+/** Past due isn't taken over: it follows from the due date. Paid is set once the payments are saved. */
 export function invoiceFacts(invoice: Pick<JobberInvoice, "invoiceStatus" | "issuedDate" | "dueDate" | "subject" | "message">) {
   const issueDate = dayOf(invoice.issuedDate);
   const dueDate = dayOf(invoice.dueDate);

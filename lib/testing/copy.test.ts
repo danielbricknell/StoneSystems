@@ -58,6 +58,7 @@ Object.assign(jobber, {
     // For two jobs, with a tax that isn't quite what the rate makes of it (2.18).
     invoice("I4", "34", { jobs: { nodes: [J2] }, taxDetails: { totalTaxAmount: 2.1, totalTaxRate: { name: "NC", tax: 7.25 } }, amounts: { subtotal: 30, discountAmount: 0, taxAmount: 2.1, total: 32.1, invoiceBalance: 32.1 } }),
     invoice("I5", "35", { archivedJobs: { nodes: [] }, properties: { nodes: [] } }), // for no job at all
+    invoice("I6", "36", { invoiceStatus: "paid" }), // marked as paid, without a payment
   ],
   timeSheetEntries: [time("T1"), time("T2", { job: null, timeSheetCategory: "DRIVING", approved: false, approvedBy: null }), time("T3", { ticking: true, endAt: null, finalDuration: 0 })],
   expenses: [{ id: "E1", title: "Cable", description: null, date: "2026-12-02T05:00:00Z", total: 12.5, createdAt: at, enteredBy: { id: "U2" }, reimbursableTo: null, linkedJob: J1 }],
@@ -207,7 +208,10 @@ it("invoices arrive with their payments; what we can't hold is listed", async ()
   assert.deepEqual([open!.jobs[0]!.number, open!.status, Number(open!.total), open!.issueDate, open!.dueDate, open!.termsDays], [7, "sent", 30, "2026-12-01", "2026-12-16", 15]);
   assert.deepEqual(open!.lineItems.map((l) => l.description), ["Item 1", "Item 2"]);
   assert.deepEqual([paid!.status, paid!.payments.map((p) => Number(p.amount)).sort(), paid!.payments[0]!.recordedBy], ["paid", [10, 20], null]);
-  assert.equal(await prisma.invoice.count(), 4);
+  assert.equal(await prisma.invoice.count(), 5);
+  const marked = await prisma.invoice.findUniqueOrThrow({ where: { number: 36 }, include: { payments: true } });
+  assert.deepEqual([marked.status, marked.payments.length], ["paid", 0]);
+  assert.equal(await prisma.testingFinding.count({ where: { externalId: "I6" } }), 0);
   const listed = await prisma.testingFinding.findMany({ where: { kind: "invoice", field: "Can't be copied", status: "new" }, orderBy: { externalId: "asc" } });
   assert.deepEqual(listed.map((f) => f.externalId), ["I3"]);
   assert.match(listed[0]!.ours!, /number 32/);
@@ -294,7 +298,7 @@ it("an invoice we can't hold any more still counts as copied, and comes back wit
   jobber.invoices![0] = was;
   await copyAll();
   assert.equal((await prisma.testingLink.findFirstOrThrow({ where: { kind: "invoice", externalId: "I1" } })).localId, id);
-  assert.equal(await prisma.invoice.count({ where: { number: { lt: 90_000 } } }), 4);
+  assert.equal(await prisma.invoice.count({ where: { number: { lt: 90_000 } } }), 5);
 });
 
 it("falling due in Jobber doesn't undo what was changed here; voiding it there does", async () => {
