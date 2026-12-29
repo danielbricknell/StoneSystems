@@ -3,24 +3,28 @@
 import { useState } from "react";
 
 // A visit's start and end, with Jobber's "Anytime" for one that has no set
-// time (then only the dates are asked for). Sends startTime, endTime and
-// anytime; values are Eastern, "YYYY-MM-DDTHH:MM".
+// time (then only the dates are asked for) and "Schedule later" for one that
+// gets its date later. Sends startTime, endTime and anytime, or just later;
+// values are Eastern, "YYYY-MM-DDTHH:MM".
 export function VisitTimeFields({
   start: savedStart = "",
   end: savedEnd = "",
   anytime: savedAnytime = false,
+  later: savedLater = false,
   usual,
   required = true,
 }: {
   start?: string;
   end?: string;
   anytime?: boolean;
+  later?: boolean;
   usual: { start: string; end: string }; // times given to a date that has none
   required?: boolean;
 }) {
   const [start, setStart] = useState(savedStart);
   const [end, setEnd] = useState(savedEnd);
   const [anytime, setAnytime] = useState(savedAnytime);
+  const [later, setLater] = useState(savedLater);
 
   const type = anytime ? "date" : "datetime-local";
   const shown = (value: string) => (anytime ? value.slice(0, 10) : value);
@@ -33,8 +37,24 @@ export function VisitTimeFields({
     if (!on && start && !end) setEnd(`${start.slice(0, 10)}T${usual.end}`);
   }
 
+  const laterField = (
+    <label className="field-inline">
+      <input type="checkbox" name="later" checked={later} onChange={(event) => setLater(event.target.checked)} /> Schedule
+      later
+    </label>
+  );
+  if (later) {
+    return (
+      <>
+        {laterField}
+        <p className="meta">The visit is added without a date. It waits under Unscheduled on the Schedule.</p>
+      </>
+    );
+  }
+
   return (
     <>
+      {laterField}
       <div className="form-grid">
         <div className="field">
           <label htmlFor="startTime">{anytime ? "Start date" : "Start"}</label>

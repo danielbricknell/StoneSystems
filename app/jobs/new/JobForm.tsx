@@ -134,7 +134,7 @@ export function JobForm({
               onChange={(event) => setInstructions(event.target.value)}
             />
           </div>
-          <p className="meta">Leave this empty to schedule the job later.</p>
+          <p className="meta">Leave this empty to add the job without a visit.</p>
         </div>
       )}
 

@@ -5,7 +5,7 @@ import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, toBusinessDateTimeInput } from "@/lib/time";
-import { usualHours } from "@/lib/visits";
+import { hasDate, usualHours } from "@/lib/visits";
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -59,8 +59,9 @@ export default async function EditVisitPage({
       <form action={updateAppointment.bind(null, visit.id, visit.jobId)}>
         <div className="card stack">
           <VisitTimeFields
-            start={input(visit.startTime, usual.start)}
-            end={input(visit.endTime, usual.end)}
+            start={hasDate(visit) ? input(visit.startTime, usual.start) : ""}
+            end={hasDate(visit) ? input(visit.endTime, usual.end) : ""}
+            later={!hasDate(visit)}
             anytime={visit.allDay}
             usual={usual}
           />

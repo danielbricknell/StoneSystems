@@ -12,7 +12,7 @@ import { syncJobBilling } from "@/lib/job-billing";
 import { syncJobSchedule } from "@/lib/job-schedule";
 import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
 import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
-import { readVisitTimes } from "@/lib/visits";
+import { NO_DATE, readVisitTimes } from "@/lib/visits";
 
 function refreshJob(jobId: string) {
   revalidatePath(`/jobs/${jobId}`);
@@ -32,6 +32,7 @@ function userIdsFrom(formData: FormData): string[] {
 }
 
 function visitTimesFrom(formData: FormData) {
+  if (formData.get("later") !== null) return NO_DATE;
   return readVisitTimes(str(formData, "startTime"), str(formData, "endTime"), formData.get("anytime") !== null);
 }
 
@@ -52,10 +53,11 @@ export async function createJob(formData: FormData) {
   }
   await requireOwnProperty(customerId, propertyId);
 
-  // Given dates, the job gets its first visit; with nobody picked it's
-  // unassigned, as in Jobber.
+  // Given dates, or "Schedule later", the job gets its first visit; with nobody
+  // picked it's unassigned, as in Jobber.
   const instructions = str(formData, "instructions");
   const wantsVisit =
+    formData.get("later") !== null ||
     !!str(formData, "startTime") || !!str(formData, "endTime") || !!instructions || userIdsFrom(formData).length > 0;
   const times = wantsVisit ? visitTimesFrom(formData) : null;
   if (times === "missing") throw new Error("The visit needs a start and an end");

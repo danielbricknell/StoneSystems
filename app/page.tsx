@@ -18,7 +18,7 @@ import { totalsFor } from "@/lib/totals";
 import { waitingForApproval } from "@/lib/time-approval";
 import { clockInGeneral } from "@/app/time/actions";
 import { jobListStatus, visitIsOpen } from "@/lib/work-status";
-import { WITH_TEAM, teamNames, visitHours } from "@/lib/visits";
+import { WITH_TEAM, hasDate, teamNames, visitHours } from "@/lib/visits";
 
 // Home, laid out like Jobber's: a greeting, the Workflow cards (requests,
 // quotes, jobs, invoices that need attention) and today's visits.
@@ -55,7 +55,7 @@ export default async function HomePage() {
   const dayStart = startOfBusinessDay(today);
   const dayEnd = startOfBusinessDay(addCalendarDays(today, 1));
 
-  const [visits, oldTimers, myTimers, waiting] = await Promise.all([
+  const [found, oldTimers, myTimers, waiting] = await Promise.all([
     prisma.appointment.findMany({
       where: {
         startTime: { lt: dayEnd },
@@ -78,6 +78,8 @@ export default async function HomePage() {
     prisma.timeEntry.count({ where: { userId: session.userId, clockOut: null } }),
     canApproveTime ? waitingForApproval() : null,
   ]);
+
+  const visits = found.filter(hasDate);
 
   const timers = await prisma.timeEntry.findMany({
     where: { clockOut: null, jobId: { in: visits.map((v) => v.jobId) } },

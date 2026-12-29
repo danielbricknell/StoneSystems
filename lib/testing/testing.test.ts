@@ -53,11 +53,12 @@ test("all-day visits keep their Eastern day, also when the clocks change", () =>
     ["2026-11-01T04:00:00Z", "2026-11-02T04:59:59Z", "2026-11-01T04:00:00.000Z", "2026-11-02T04:59:59.000Z"],
   ] as const) {
     const times = mapVisitTimes({ allDay: true, startAt, endAt });
-    assert.ok(!("problem" in times));
+    assert.ok(times.startTime && times.endTime);
     assert.equal(times.startTime.toISOString(), start);
     assert.equal(times.endTime.toISOString(), end);
   }
-  assert.ok("problem" in mapVisitTimes({ allDay: false, startAt: null, endAt: null }));
+  // Jobber says "all day" for a visit without a date.
+  assert.deepEqual(mapVisitTimes({ allDay: true, startAt: null, endAt: null }), { startTime: null, endTime: null, allDay: false });
 });
 
 test("the real differences found by hand are recognised", () => {
@@ -82,6 +83,12 @@ test("statuses", () => {
   assert.deepEqual(compareJobStatus(job(visit("2026-12-30")), "late", now), [{ field: "Status", theirs: "Late", ours: "Upcoming" }]);
   assert.equal(compareJobStatus(job(visit("2026-12-30")), "on_hold", now)[0]!.theirs, "on hold");
   assert.deepEqual(compareJobStatus({ ...job(), status: "closed" }, "archived", now), []);
+  const undated = { startTime: null, endTime: null, status: "scheduled" };
+  assert.deepEqual(compareJobStatus({ ...job(), appointments: [undated] }, "unscheduled", now), []);
+  assert.deepEqual(compareVisitStatus(undated, "UNSCHEDULED", now), []);
+  assert.deepEqual(compareVisitStatus({ ...undated, status: "done" }, "COMPLETED", now), []);
+  const past = new Date("2026-12-08T14:00:00Z");
+  assert.deepEqual(compareJobStatus({ ...job(), scheduledStart: past, scheduledEnd: past }, "active", now), []);
   assert.deepEqual(compareVisitStatus(visit("2026-12-28", "done"), "COMPLETED", now), []);
   assert.deepEqual(compareVisitStatus(visit("2026-12-29"), "ACTIVE", now), []);
   assert.equal(compareVisitStatus(visit("2026-12-28"), "COMPLETED", now)[0]!.ours, "Late");

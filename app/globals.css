@@ -2979,6 +2979,10 @@ div.workflow-card:hover {
   padding: 1rem;
 }
 
+.unscheduled-panel.drop-target {
+  outline: 2px solid var(--brand-blue);
+}
+
 .unscheduled-panel ul {
   display: grid;
   gap: 0.5rem;
@@ -2998,6 +3002,13 @@ div.workflow-card:hover {
   border-radius: 6px;
   color: var(--text-dark);
   font-size: var(--text-sm);
+}
+
+.unscheduled-job .meta {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .unscheduled-job[draggable="true"] {

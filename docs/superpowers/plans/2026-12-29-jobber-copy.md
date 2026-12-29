@@ -64,3 +64,14 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
 - **Choices made:** nothing is deleted when a record is deleted in Jobber, it's listed; job lines are updated in place
   because invoices point at them; settings are on the Testing page itself so it all goes in one PR. The daily copy runs in
   35-second parts that call each other, started by the QuickBooks keep-alive; opening the page also starts or continues it.
+- **2026-12-29** The four gaps are built, in two stacked branches on `claude/testing-page`. After copying again nothing is
+  left to act on: 102 explained tax differences, 0 records that can't be copied.
+  - `claude/optional-quote-lines`: "Mark as optional" on a quote line, and "Include in the total" (Jobber's
+    `recommended`, which also means chosen). Only included lines count and go to the job. Prices and costs of one keep 4
+    decimals, also in the catalog. Copied or converted lines keep their order.
+  - `claude/unscheduled-visits`: "Schedule later" on a visit; it waits under Unscheduled on the Schedule and can be
+    dragged on and back off. A job past its dates that never had a visit is "Active", as in Jobber, not "Late".
+  - **Our choice, not checked in Jobber:** an unscheduled visit dropped in someone's row keeps its team and adds that
+    person. A finished visit can't be dragged back off.
+  - Undated visits aren't in My Visits, which goes by date.
+- When what the copy saves changes, raise `RULES` in `lib/testing/copy.ts` so everything is saved again.

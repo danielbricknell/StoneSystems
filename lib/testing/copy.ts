@@ -266,7 +266,6 @@ const visits: Stage<JobberVisit> = {
     const jobId = await ours(tx, "job", visit.job);
     if (!jobId) return { problem: "Its job couldn't be found." };
     const times = mapVisitTimes(visit);
-    if ("problem" in times) return { problem: times.problem! };
     const id = localId ?? randomUUID();
     const data = { jobId, ...times, instructions: visit.instructions, status: visit.isComplete ? ("done" as const) : ("scheduled" as const) };
     await tx.appointment.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(visit.createdAt) }, update: data });

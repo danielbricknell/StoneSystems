@@ -10,7 +10,8 @@ import {
   calendarDaysBetween,
   isDateString,
 } from "@/lib/time";
-import { WITH_TEAM, shiftVisit, teamNames, visitStart } from "@/lib/visits";
+import { NO_DATE, WITH_TEAM, hasDate, shiftVisit, teamNames, visitStart } from "@/lib/visits";
+import { visitIsOpen } from "@/lib/work-status";
 
 // Where something was dropped on the schedule: a person (or nobody, the
 // "Unassigned" row), a day and, in Day view, a time (minutes after midnight,
@@ -28,6 +29,13 @@ function validTarget(target: DropTarget): boolean {
     isDateString(target.day) &&
     (minutes === undefined || (Number.isInteger(minutes) && minutes >= 0 && minutes < 24 * 60))
   );
+}
+
+/** A new visit's times: the drop's day and time, else the usual hours from Settings. */
+async function timesAt(target: DropTarget) {
+  const settings = await getSetting("schedule.view");
+  const startTime = businessTimeToDate(target.day, target.minutes === undefined ? settings.visitStart : clock(target.minutes));
+  return { startTime, endTime: new Date(startTime.getTime() + settings.visitMinutes * 60_000), allDay: false };
 }
 
 function refresh(jobId: string) {
@@ -52,6 +60,7 @@ export async function moveVisit(
   const moved = await prisma.$transaction(async (tx) => {
     const visit = await tx.appointment.findUnique({ where: { id: visitId }, include: WITH_TEAM });
     if (!visit) return "That visit no longer exists.";
+    if (!hasDate(visit)) return "That visit no longer has a date. Drag it on from Unscheduled.";
     const onIt = (userId: string) => visit.team.some((member) => member.userId === userId);
     if (from.userId ? !onIt(from.userId) : visit.team.length > 0) {
       return "Someone else just changed who's on that visit. Try again.";
@@ -89,20 +98,17 @@ export async function moveVisit(
 export async function bookJob(jobId: string, target: DropTarget): Promise<DropResult> {
   await requirePermission("edit_jobs");
   if (!validTarget(target)) return { ok: false, message: "That isn't a valid date." };
-  const settings = await getSetting("schedule.view");
-  const [job, person] = await Promise.all([
+  const [times, job, person] = await Promise.all([
+    timesAt(target),
     prisma.job.findUnique({ where: { id: jobId } }),
     target.userId ? prisma.user.findFirst({ where: { id: target.userId, active: true } }) : null,
   ]);
   if (!job) return { ok: false, message: "That job no longer exists." };
   if (target.userId && !person) return { ok: false, message: "That team member is no longer active." };
 
-  const time = target.minutes === undefined ? settings.visitStart : clock(target.minutes);
-  const startTime = businessTimeToDate(target.day, time);
-  const endTime = new Date(startTime.getTime() + settings.visitMinutes * 60_000);
   const visit = await prisma.$transaction(async (tx) => {
     const created = await tx.appointment.create({
-      data: { jobId, startTime, endTime, team: { create: person ? [{ userId: person.id }] : [] } },
+      data: { jobId, ...times, team: { create: person ? [{ userId: person.id }] : [] } },
       include: WITH_TEAM,
     });
     await syncJobSchedule(tx, jobId);
@@ -110,4 +116,47 @@ export async function bookJob(jobId: string, target: DropTarget): Promise<DropRe
   });
   refresh(jobId);
   return { ok: true, message: `Scheduled "${job.title}": ${teamNames(visit.team)}, ${visitStart(visit)}.` };
+}
+
+// Gives a date to a visit dragged in from the unscheduled list. Whoever is on
+// it stays; dropped in someone's row, that person joins them.
+export async function scheduleVisit(visitId: string, target: DropTarget): Promise<DropResult> {
+  await requirePermission("edit_jobs");
+  if (!validTarget(target)) return { ok: false, message: "That isn't a valid date." };
+  const times = await timesAt(target);
+
+  const saved = await prisma.$transaction(async (tx) => {
+    const visit = await tx.appointment.findUnique({ where: { id: visitId }, include: WITH_TEAM });
+    if (!visit) return "That visit no longer exists.";
+    if (hasDate(visit)) return "Someone else just scheduled that visit.";
+    const { userId } = target;
+    if (userId && !visit.team.some((member) => member.userId === userId)) {
+      const person = await tx.user.findFirst({ where: { id: userId, active: true } });
+      if (!person) return "That team member is no longer active.";
+      await tx.appointmentMember.create({ data: { appointmentId: visitId, userId } });
+    }
+    const updated = await tx.appointment.update({ where: { id: visitId }, data: times, include: WITH_TEAM });
+    await syncJobSchedule(tx, visit.jobId);
+    return updated;
+  });
+  if (typeof saved === "string") return { ok: false, message: saved };
+  refresh(saved.jobId);
+  return { ok: true, message: `Scheduled: ${teamNames(saved.team)}, ${visitStart(saved)}.` };
+}
+
+// Dragged back to the unscheduled list: the visit loses its date and time, and
+// keeps its team and instructions.
+export async function unscheduleVisit(visitId: string): Promise<DropResult> {
+  await requirePermission("edit_jobs");
+  const saved = await prisma.$transaction(async (tx) => {
+    const visit = await tx.appointment.findUnique({ where: { id: visitId }, include: { job: true } });
+    if (!visit) return "That visit no longer exists.";
+    if (!visitIsOpen(visit)) return "That visit is finished, so it keeps its date.";
+    await tx.appointment.update({ where: { id: visitId }, data: NO_DATE });
+    await syncJobSchedule(tx, visit.jobId);
+    return visit;
+  });
+  if (typeof saved === "string") return { ok: false, message: saved };
+  refresh(saved.jobId);
+  return { ok: true, message: `"${saved.job.title}" is unscheduled again.` };
 }

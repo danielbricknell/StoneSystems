@@ -7,7 +7,7 @@ import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { ListFilters } from "@/components/ListFilters";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { visitIsLate } from "@/lib/work-status";
-import { WITH_TEAM, teamNames, visitHours } from "@/lib/visits";
+import { WITH_TEAM, hasDate, teamNames, visitHours } from "@/lib/visits";
 import {
   addCalendarDays,
   addCalendarMonths,
@@ -88,7 +88,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
   });
   const people = team.filter((u) => (!depotId || u.depotId === depotId) && (!personId || u.id === personId));
 
-  const [visits, unscheduledJobs] = await Promise.all([
+  const [found, unscheduledJobs, unscheduledVisits] = await Promise.all([
     prisma.appointment.findMany({
       where: {
         // Visits nobody is on yet show too, unless looking at one person.
@@ -107,7 +107,14 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
       orderBy: { createdAt: "asc" },
       include: { customer: true },
     }),
+    // Visits that still have to be given a date.
+    prisma.appointment.findMany({
+      where: { startTime: null, status: { notIn: ["done", "no_show"] }, job: { status: { in: ["new", "scheduled", "in_progress"] } } },
+      orderBy: { createdAt: "asc" },
+      include: { ...WITH_TEAM, job: { include: { customer: true } } },
+    }),
   ]);
+  const visits = found.filter(hasDate);
 
   // Grouped by depot, which is how the crews are set up.
   const groups: BoardGroup[] = [];
@@ -199,7 +206,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
             aria-pressed={showUnscheduled}
             role="button"
           >
-            Unscheduled ({unscheduledJobs.length})
+            Unscheduled ({unscheduledJobs.length + unscheduledVisits.length})
           </Link>
           <nav className="segmented" aria-label="Calendar view">
             {VIEWS.map((v) => (
@@ -259,12 +266,24 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
           })}
           unscheduled={
             showUnscheduled
-              ? unscheduledJobs.map((job) => ({
-                  id: job.id,
-                  title: job.title,
-                  customer: job.customer.name,
-                  note: job.scheduledStart ? `Planned for ${formatDate(job.scheduledStart)}, no one assigned` : "",
-                }))
+              ? [
+                  ...unscheduledVisits.map((visit) => ({
+                    kind: "undated" as const,
+                    id: visit.id,
+                    href: canEdit ? `/jobs/${visit.jobId}/visits/${visit.id}` : `/jobs/${visit.jobId}`,
+                    title: visit.job.title,
+                    customer: visit.job.customer.name,
+                    note: [teamNames(visit.team), visit.instructions].filter(Boolean).join(" · "),
+                  })),
+                  ...unscheduledJobs.map((job) => ({
+                    kind: "job" as const,
+                    id: job.id,
+                    href: `/jobs/${job.id}`,
+                    title: job.title,
+                    customer: job.customer.name,
+                    note: job.scheduledStart ? `Planned for ${formatDate(job.scheduledStart)}, no visit yet` : "No visit yet",
+                  })),
+                ]
               : null
           }
         />

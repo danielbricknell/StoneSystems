@@ -7,7 +7,7 @@ import { JobStatus, Prisma } from "@prisma/client";
 // changed here.
 export async function syncJobSchedule(tx: Prisma.TransactionClient, jobId: string) {
   const span = await tx.appointment.aggregate({
-    where: { jobId },
+    where: { jobId, startTime: { not: null } }, // one without a date isn't scheduled yet
     _min: { startTime: true },
     _max: { endTime: true },
     _count: true,

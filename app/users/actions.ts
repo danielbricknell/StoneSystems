@@ -97,7 +97,11 @@ export async function setUserActive(userId: string, active: boolean) {
   if (!active) {
     const [visits, clockedIn] = await Promise.all([
       prisma.appointment.count({
-        where: { team: { some: { userId } }, endTime: { gte: new Date() }, status: { notIn: ["done", "no_show"] } },
+        where: {
+          team: { some: { userId } },
+          OR: [{ endTime: { gte: new Date() } }, { endTime: null }], // also those without a date yet
+          status: { notIn: ["done", "no_show"] },
+        },
       }),
       prisma.timeEntry.count({ where: { userId, clockOut: null } }),
     ]);

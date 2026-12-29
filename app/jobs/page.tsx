@@ -17,6 +17,7 @@ import {
   type SearchParams,
 } from "@/lib/list-params";
 import { totalsFor } from "@/lib/totals";
+import { hasDate } from "@/lib/visits";
 import { JOB_LIST_STATUSES, JOB_STATUS_TONES, jobListDate, jobListStatus, jobStatusLabel } from "@/lib/work-status";
 import { addCalendarDays, businessDateString, formatDate, startOfBusinessDay } from "@/lib/time";
 
@@ -81,7 +82,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
   const todayStart = startOfBusinessDay(today);
   const monthAgo = startOfBusinessDay(addCalendarDays(today, -30));
   const monthAhead = startOfBusinessDay(addCalendarDays(today, 31));
-  const visits = jobs.flatMap((job) => job.appointments);
+  const visits = jobs.flatMap((job) => job.appointments).filter(hasDate);
   const recent = visits.filter((v) => v.startTime >= monthAgo && v.startTime < todayStart).length;
   const upcoming = visits.filter((v) => v.startTime >= todayStart && v.startTime < monthAhead).length;
 
@@ -123,7 +124,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
             name: "status",
             label: "Status",
             value: status,
-            options: [{ value: "", label: "All" }, { value: "active", label: "Active" }, ...JOB_LIST_STATUSES],
+            options: [{ value: "", label: "All" }, { value: "active", label: "Active" }, ...JOB_LIST_STATUSES.filter((s) => s.value !== "ongoing")],
           },
           {
             name: "type",
