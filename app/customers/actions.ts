@@ -35,7 +35,7 @@ export async function createCustomer(formData: FormData) {
   });
 
   revalidatePath("/customers");
-  redirect(formData.get("another") ? "/customers/new?saved=1" : `/customers/${customer.id}`);
+  redirect(formData.get("another") ? `/customers/new?saved=${customer.id}` : `/customers/${customer.id}`);
 }
 
 export async function updateCustomer(customerId: string, formData: FormData) {

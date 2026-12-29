@@ -12,7 +12,10 @@ export default function NewCustomerPage({ searchParams }: { searchParams: { save
           Customer saved. Add the next one below.
         </p>
       )}
-      <CustomerForm action={createCustomer} cancelHref="/customers" submitLabel="Save Customer" />
+      {/* Keyed by the customer just saved, so the form starts empty each time. */}
+      <div key={searchParams.saved}>
+        <CustomerForm action={createCustomer} cancelHref="/customers" submitLabel="Save Customer" />
+      </div>
     </main>
   );
 }
