@@ -31,6 +31,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
     orderBy: [{ spentOn: "desc" }, { createdAt: "desc" }],
     include: {
       job: { include: { customer: true } },
+      vendor: { select: { name: true } },
       enterer: { select: { fullName: true } },
       reimburseTo: { select: { fullName: true } },
     },
@@ -38,6 +39,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
 
   const status = param(searchParams, "status");
   const person = param(searchParams, "person");
+  const vendor = param(searchParams, "vendor");
   const date = param(searchParams, "date");
   const q = param(searchParams, "q");
   const sort = sortFrom(searchParams, ["item", "date", "job", "person", "amount"], { key: "date", dir: "desc" });
@@ -56,8 +58,9 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
     (expense) =>
       hasStatus(expense, status) &&
       (!person || expense.enteredBy === person) &&
+      (!vendor || expense.vendorId === vendor) &&
       within(expense, date) &&
-      matchesSearch(q, [expense.name, expense.description, expense.job?.title, expense.job?.customer.name]),
+      matchesSearch(q, [expense.name, expense.description, expense.vendor?.name, expense.job?.title, expense.job?.customer.name]),
   );
   const sorted = sortRows(
     filtered,
@@ -76,6 +79,10 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
   const shown = sorted.slice(0, rowsToShow(searchParams));
   const total = (list: typeof expenses) => money(list.reduce((sum, expense) => sum + toNumber(expense.amount), 0));
   const people = [...new Map(expenses.map((expense) => [expense.enteredBy, expense.enterer.fullName]))];
+
+  const vendors = [
+    ...new Map(expenses.flatMap((expense) => (expense.vendorId ? [[expense.vendorId, expense.vendor!.name] as const] : []))),
+  ].sort((a, b) => a[1].localeCompare(b[1], "en-US"));
 
   return (
     <main>
@@ -115,7 +122,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
       />
 
       <ListHeading
-        title={isFiltered(searchParams, ["status", "person", "date", "q"]) ? "Filtered expenses" : "All expenses"}
+        title={isFiltered(searchParams, ["status", "person", "vendor", "date", "q"]) ? "Filtered expenses" : "All expenses"}
         count={filtered.length}
       />
       <ListFilters
@@ -136,6 +143,16 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
             ],
           },
           { name: "date", label: "Date", value: date, options: DATE_FILTERS },
+          ...(vendors.length > 0
+            ? [
+                {
+                  name: "vendor",
+                  label: "Vendor",
+                  value: vendor,
+                  options: [{ value: "", label: "All" }, ...vendors.map(([value, label]) => ({ value, label }))],
+                },
+              ]
+            : []),
           ...(seesAll
             ? [
                 {
@@ -182,6 +199,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Sea
                     <Link href={`/expenses/${expense.id}`} className="row-link">
                       {expense.name}
                     </Link>
+                    {expense.vendor && <div className="row-sub">{expense.vendor.name}</div>}
                     {expense.reimburseTo && <div className="row-sub">Reimburse to {expense.reimburseTo.fullName}</div>}
                   </td>
                   <td className="nowrap">{formatCalendarDate(expense.spentOn, { dateStyle: "medium" })}</td>

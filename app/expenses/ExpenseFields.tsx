@@ -7,6 +7,7 @@ type Values = {
   spentOn: string;
   amount: number | null;
   jobId: string | null;
+  vendorId: string | null;
   reimburseToId: string | null;
   receiptUrl: string | null;
 };
@@ -14,10 +15,12 @@ type Values = {
 export function ExpenseFields({
   jobs,
   people,
+  vendors,
   values,
 }: {
   jobs: { id: string; number: number; title: string; customer: { name: string } }[];
   people: { id: string; fullName: string }[];
+  vendors: { id: string; name: string }[];
   values: Values;
 }) {
   return (
@@ -59,6 +62,17 @@ export function ExpenseFields({
         </div>
       </div>
       <div className="form-grid">
+        <div className="field">
+          <label htmlFor="vendorId">Vendor</label>
+          <select id="vendorId" name="vendorId" defaultValue={values.vendorId ?? ""}>
+            <option value="">None, or not listed</option>
+            {vendors.map((vendor) => (
+              <option key={vendor.id} value={vendor.id}>
+                {vendor.name}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="field">
           <label htmlFor="jobId">Job</label>
           <select id="jobId" name="jobId" defaultValue={values.jobId ?? ""}>

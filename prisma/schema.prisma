@@ -196,6 +196,7 @@ model User {
   enteredExpenses     Expense[]           @relation("ExpenseEnteredBy")
   reimbursedExpenses  Expense[]           @relation("ExpenseReimburseTo")
   reviewedExpenses    Expense[]           @relation("ExpenseReviewedBy")
+  vendorPricesSet     VendorPrice[]
 
   @@map("users")
 }
@@ -654,9 +655,90 @@ model InventoryItem {
   // A bundle (QuickBooks "Group" item) lists the items it's made of.
   bundleComponents BundleComponent[] @relation("BundleComponents")
   inBundles        BundleComponent[] @relation("BundleComponentItem")
+  vendors          PartVendor[]
 
   @@unique([qboRealmId, qboItemId])
   @@map("inventory_items")
+}
+
+// Someone the business buys from. One in use (parts or expenses) is made
+// inactive, never deleted.
+model Vendor {
+  id            String  @id @default(uuid()) @db.Uuid
+  name          String
+  phone         String?
+  email         String?
+  website       String?
+  address       String?
+  accountNumber String? @map("account_number")
+  notes         String?
+  active        Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  contacts VendorContact[]
+  parts    PartVendor[]
+  expenses Expense[]
+
+  @@map("vendors")
+}
+
+model VendorContact {
+  id       String  @id @default(uuid()) @db.Uuid
+  vendorId String  @map("vendor_id") @db.Uuid
+  name     String
+  role     String?
+  phone    String?
+  email    String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("vendor_contacts")
+}
+
+// A vendor that sells a part. Change these through lib/part-vendors.ts. At
+// most one per part is the default (also a partial unique index in the
+// migration). Taking a vendor off a part sets active to false, so its prices
+// are kept.
+model PartVendor {
+  id              String  @id @default(uuid()) @db.Uuid
+  inventoryItemId String  @map("inventory_item_id") @db.Uuid
+  vendorId        String  @map("vendor_id") @db.Uuid
+  isDefault       Boolean @default(false) @map("is_default")
+  active          Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  vendor        Vendor        @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  prices        VendorPrice[]
+
+  @@unique([inventoryItemId, vendorId])
+  @@index([vendorId])
+  @@map("part_vendors")
+}
+
+// Every price a vendor has had for a part; the newest is the current one. A
+// null price means it was cleared. Never copied to the part's unit cost,
+// which belongs to QuickBooks.
+model VendorPrice {
+  id           String   @id @default(uuid()) @db.Uuid
+  partVendorId String   @map("part_vendor_id") @db.Uuid
+  price        Decimal? @db.Decimal(12, 2)
+  setAt        DateTime @default(now()) @map("set_at")
+  setById      String   @map("set_by") @db.Uuid
+
+  partVendor PartVendor @relation(fields: [partVendorId], references: [id], onDelete: Cascade)
+  setBy      User       @relation(fields: [setById], references: [id])
+
+  @@index([partVendorId, setAt])
+  @@map("vendor_prices")
 }
 
 // One line of a bundle: which item, and how many of it, go into one bundle.
@@ -782,6 +864,7 @@ model Payment {
 model Expense {
   id            String    @id @default(uuid()) @db.Uuid
   jobId         String?   @map("job_id") @db.Uuid
+  vendorId      String?   @map("vendor_id") @db.Uuid
   name          String
   description   String?
   spentOn       String    @map("spent_on") // Eastern "YYYY-MM-DD"
@@ -795,12 +878,14 @@ model Expense {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  job         Job?  @relation(fields: [jobId], references: [id], onDelete: Restrict)
-  enterer     User  @relation("ExpenseEnteredBy", fields: [enteredBy], references: [id])
-  reimburseTo User? @relation("ExpenseReimburseTo", fields: [reimburseToId], references: [id])
-  reviewer    User? @relation("ExpenseReviewedBy", fields: [reviewedBy], references: [id])
+  job         Job?    @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  vendor      Vendor? @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  enterer     User    @relation("ExpenseEnteredBy", fields: [enteredBy], references: [id])
+  reimburseTo User?   @relation("ExpenseReimburseTo", fields: [reimburseToId], references: [id])
+  reviewer    User?   @relation("ExpenseReviewedBy", fields: [reviewedBy], references: [id])
 
   @@index([jobId])
+  @@index([vendorId])
   @@map("expenses")
 }
 

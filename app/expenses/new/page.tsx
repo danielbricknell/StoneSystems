@@ -9,7 +9,7 @@ import { EXPENSE_ERRORS } from "../receipt-limits";
 
 export default async function NewExpensePage({ searchParams }: { searchParams: { job?: string; error?: string } }) {
   const session = await requireSession();
-  const { jobs, people } = await expenseFormOptions(
+  const { jobs, people, vendors } = await expenseFormOptions(
     session.userId,
     await hasPermission(session.userId, "view_financials"),
   );
@@ -31,12 +31,14 @@ export default async function NewExpensePage({ searchParams }: { searchParams: {
         <ExpenseFields
           jobs={jobs}
           people={people}
+          vendors={vendors}
           values={{
             name: "",
             description: null,
             spentOn: businessDateString(),
             amount: null,
             jobId: fromJob,
+            vendorId: null,
             reimburseToId: null,
             receiptUrl: null,
           }}
