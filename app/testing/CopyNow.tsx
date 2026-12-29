@@ -6,6 +6,7 @@ import type { CopyProgress } from "@/lib/testing/copy";
 
 const NAMES: Record<string, string> = {
   user: "team members", customer: "customers", property: "properties", request: "requests", quote: "quotes", job: "jobs", visit: "visits",
+  invoice: "invoices", time: "hours", expense: "expenses",
 };
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

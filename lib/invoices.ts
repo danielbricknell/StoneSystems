@@ -2,7 +2,7 @@
 // Worked out from its payments and due date, never stored.
 
 import { businessDateString } from "./time";
-import { toNumber } from "./totals";
+import { toNumber, totalsFor, type Pricing } from "./totals";
 
 type Num = number | { toNumber(): number } | null;
 export type InvoiceLike = {
@@ -42,4 +42,37 @@ export function invoiceIsOwed(invoice: InvoiceLike): boolean {
 /** "Net 30", "Due on receipt" or "—". */
 export function termsLabel(days: number | null): string {
   return days === null ? "—" : days === 0 ? "Due on receipt" : `Net ${days}`;
+}
+
+/** What it's called: its own subject, else its job's title. */
+export const invoiceTitle = (invoice: { subject: string | null; jobs: { title: string }[] }): string =>
+  invoice.subject ?? invoice.jobs[0]?.title ?? "Invoice";
+
+type BilledLine = { lineTotal: number | { toNumber(): number }; taxable: boolean };
+
+/**
+ * The lines, discount and tax of one invoice for several jobs, or null when
+ * the jobs are taxed at different rates: an invoice has one.
+ */
+export function combineJobs<L extends BilledLine>(jobs: (Pricing & { lineItems: L[] })[]) {
+  const pricing = ({ discountType, discountValue, taxName, taxRate }: Pricing) => ({
+    discountType,
+    discountValue: discountType ? toNumber(discountValue) : null,
+    taxName,
+    taxRate: taxName ? toNumber(taxRate) : null,
+  });
+  if (jobs.length === 1) return { lines: jobs[0]!.lineItems, pricing: pricing(jobs[0]!) };
+  const rateOf = (job: Pricing) => toNumber(job.taxRate);
+  const taxed = jobs.filter((job) => rateOf(job) > 0 && job.lineItems.some((line) => line.taxable));
+  if (new Set(taxed.map(rateOf)).size > 1) return null;
+  // A job without tax stays without it next to one that has it.
+  const lines = jobs.flatMap((job) => job.lineItems.map((line) => ({ ...line, taxable: line.taxable && rateOf(job) > 0 })));
+
+  const [first] = jobs;
+  const samePercent = jobs.every((job) => job.discountType === "percent" && toNumber(job.discountValue) === toNumber(first!.discountValue));
+  const amount = round(jobs.reduce((sum, job) => sum + totalsFor(job.lineItems, job).discount, 0));
+  const discount = samePercent
+    ? { discountType: "percent" as const, discountValue: first!.discountValue }
+    : { discountType: amount > 0 ? ("amount" as const) : null, discountValue: amount > 0 ? amount : null };
+  return { lines, pricing: pricing({ ...discount, taxName: taxed[0]?.taxName ?? null, taxRate: taxed[0]?.taxRate }) };
 }

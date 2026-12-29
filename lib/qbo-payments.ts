@@ -76,12 +76,12 @@ export async function pushPayment(paymentId: string): Promise<PaymentPushResult>
   if (!connection) return "off";
   const payment = await prisma.payment.findUniqueOrThrow({
     where: { id: paymentId },
-    include: { invoice: { include: { job: { include: { customer: true } } } } },
+    include: { invoice: { include: { customer: true } } },
   });
   if (payment.qboPaymentId && payment.qboRealmId === connection.realmId) return "pushed";
   const { invoice } = payment;
   if (await isCopiedInvoice(invoice.id)) return "off"; // TESTING
-  if (!invoice.qboInvoiceId || invoice.qboRealmId !== connection.realmId || !invoice.job.customer.qboId) {
+  if (!invoice.qboInvoiceId || invoice.qboRealmId !== connection.realmId || !invoice.customer.qboId) {
     return "waiting"; // goes with the invoice
   }
   try {
@@ -90,7 +90,7 @@ export async function pushPayment(paymentId: string): Promise<PaymentPushResult>
     const created = await qboFetch<{ Payment: QboPayment }>("/payment", {
       method: "POST",
       body: {
-        CustomerRef: { value: invoice.job.customer.qboId },
+        CustomerRef: { value: invoice.customer.qboId },
         TotalAmt: amount,
         TxnDate: payment.paidOn,
         ...(payment.reference ? { PaymentRefNum: payment.reference.slice(0, 21) } : {}),

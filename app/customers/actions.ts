@@ -51,11 +51,11 @@ export async function deleteCustomer(customerId: string) {
   await prisma.$transaction(async (tx) => {
     const customer = await tx.customer.findUniqueOrThrow({
       where: { id: customerId },
-      include: { _count: { select: { jobs: true, quotes: true, serviceRequests: true } } },
+      include: { _count: { select: { jobs: true, quotes: true, serviceRequests: true, invoices: true } } },
     });
-    const { jobs, quotes, serviceRequests } = customer._count;
-    if (jobs + quotes + serviceRequests > 0) {
-      throw new Error("This customer has requests, quotes or jobs, so they can't be deleted.");
+    const { jobs, quotes, serviceRequests, invoices } = customer._count;
+    if (jobs + quotes + serviceRequests + invoices > 0) {
+      throw new Error("This customer has requests, quotes, jobs or invoices, so they can't be deleted.");
     }
     await tx.contactProperty.deleteMany({ where: { contact: { customerId } } });
     await tx.contact.deleteMany({ where: { customerId } });
@@ -96,10 +96,10 @@ export async function deleteProperty(customerId: string, propertyId: string) {
   await prisma.$transaction(async (tx) => {
     const property = await tx.property.findFirstOrThrow({
       where: { id: propertyId, customerId },
-      include: { _count: { select: { jobs: true, quotes: true, serviceRequests: true } } },
+      include: { _count: { select: { jobs: true, quotes: true, serviceRequests: true, invoices: true } } },
     });
-    if (property._count.jobs + property._count.quotes + property._count.serviceRequests > 0) {
-      throw new Error("This property has jobs, quotes or requests, so it can't be deleted.");
+    if (property._count.jobs + property._count.quotes + property._count.serviceRequests + property._count.invoices > 0) {
+      throw new Error("This property has jobs, quotes, requests or invoices, so it can't be deleted.");
     }
     await tx.contactProperty.deleteMany({ where: { propertyId } });
     await tx.property.delete({ where: { id: propertyId } });
