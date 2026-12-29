@@ -37,7 +37,7 @@ type Stage<T extends { id: string } = { id: string }> = {
 
 // Raise it when what's saved for a record changes, so the next copy saves
 // everything again and not only what changed in Jobber.
-const RULES = 3;
+const RULES = 4;
 // Jobber's API doesn't say how a payment was made.
 const COPIED_METHOD = "Other";
 const MAX_LINES = 100;
@@ -382,10 +382,11 @@ const invoices: Stage<JobberInvoice> = {
     await tx.payment.deleteMany({ where: { invoiceId: id, recordedBy: null, qboPaymentId: null } });
     await tx.payment.createMany({ data: mapPayments(invoice.paymentRecords.nodes).map(({ amount, paidOn }) => ({ invoiceId: id, amount, paidOn, method: COPIED_METHOD })) });
     // Paid once it covers what the customer was billed, should our total be off.
-    // Without a payment only when there was nothing to pay.
+    // Jobber can also mark an invoice as paid without a payment; that counts here too.
     const payments = await tx.payment.findMany({ where: { invoiceId: id }, select: { amount: true } });
     const paid = Math.round(payments.reduce((sum, p) => sum + p.amount.toNumber() * 100, 0));
-    if (status === "sent" && (payments.length > 0 || invoice.invoiceStatus === "paid") && paid >= Math.round(Math.min(total, invoice.amounts.total) * 100)) {
+    const covered = payments.length > 0 && paid >= Math.round(Math.min(total, invoice.amounts.total) * 100);
+    if (status === "sent" && (covered || invoice.invoiceStatus === "paid")) {
       await tx.invoice.update({ where: { id }, data: { status: "paid" } });
     }
     return { localId: id };

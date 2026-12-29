@@ -175,6 +175,10 @@ test("an invoice's balance and status", () => {
   assert.deepEqual(compareInvoice(ours({ dueDate: "2027-01-05" }), theirs("sent_not_due"), today), []);
   assert.deepEqual(compareInvoice(ours({ status: "void" }), theirs("voided", 0), today), []);
   assert.deepEqual(compareInvoice(ours({ status: "paid", payments: [{ amount: 100 }] }), theirs("paid", 0), today), []);
+  // Marked as paid in Jobber without a payment: Jobber still shows the amount.
+  assert.deepEqual(compareInvoice(ours({ status: "paid" }), theirs("paid", 100), today), []);
+  assert.deepEqual(compareInvoice(ours(), theirs("paid", 100), today), [{ field: "Status", theirs: "Paid", ours: "Past due" }]);
+  assert.deepEqual(compareInvoice(ours({ status: "paid", payments: [{ amount: 100 }] }), theirs("paid", 100), today)[0]!.field, "Balance");
   assert.deepEqual(compareInvoice(ours(), theirs("paid", 0), today)[0], { field: "Balance", theirs: "$0.00", ours: "$100.00" });
   assert.deepEqual(compareInvoice(ours(), theirs("awaiting_payment"), today), [{ field: "Status", theirs: "Awaiting payment", ours: "Past due" }]);
   assert.ok(compareInvoice(ours(), theirs("bad_debt"), today)[0]!.gap);

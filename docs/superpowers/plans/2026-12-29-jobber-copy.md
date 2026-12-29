@@ -122,3 +122,5 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - New (2): invoice #2328 (paid in Jobber, still shows an amount owed there) and quote #1280 (tax a cent apart, September 2025).
   - Explained (3): #2042, #2048 and #2061, which don't add up in Jobber itself. The visit that was Late there and Today here is gone.
   - 24 tax rates came over. None is the default, which fits: 181 of 187 quotes and jobs at a property without a rate have no tax in Jobber.
+- **2026-12-29** Connor: fix #2328 here, not in Jobber. Jobber can mark an invoice as paid without a payment, and then still shows the amount. The
+  copy ignored that mark. It now follows it: the invoice is Paid here, nothing owed, with no payment made up. `RULES` is 4. Built in `claude/follow-marked-as-paid`.

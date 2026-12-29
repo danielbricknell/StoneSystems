@@ -282,7 +282,7 @@ export default async function InvoicePage({
         {invoice.payments.length === 0 ? (
           <p className="empty">
             {invoice.status === "paid"
-              ? "Marked as paid before payments were recorded here."
+              ? "Marked as paid, without a payment recorded."
               : "No payments yet."}
           </p>
         ) : (
