@@ -250,9 +250,10 @@ export default async function InvoicePage({
         )}
         {canEdit && (
           <div className="no-print">
-            {invoice.taxAmount !== null && (
+            {(invoice.taxAmount !== null || invoice.billedTotal !== null) && (
               <p className="meta">
-                The tax on this invoice is set. Changing a line, the discount or the tax works it out again.
+                The tax and total on this invoice are as they were billed. Changing a line, the discount or the tax works
+                them out again.
               </p>
             )}
             <LineItemForm

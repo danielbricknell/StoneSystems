@@ -37,7 +37,7 @@ type Stage<T extends { id: string } = { id: string }> = {
 
 // Raise it when what's saved for a record changes, so the next copy saves
 // everything again and not only what changed in Jobber.
-const RULES = 4;
+const RULES = 5;
 // Jobber's API doesn't say how a payment was made.
 const COPIED_METHOD = "Other";
 const MAX_LINES = 100;
@@ -222,6 +222,11 @@ const requests: Stage<JobberRequest> = {
   },
 };
 
+/** Jobber's tax, when ours would come out different: a copied record has the same figures as in Jobber. */
+const exactTax = (lines: Parameters<typeof totalsFor>[0], pricing: Parameters<typeof totalsFor>[1], tax: number) => ({
+  taxAmount: totalsFor(lines, pricing).tax === tax ? null : tax,
+});
+
 const quotes: Stage<JobberQuote> = {
   label: "quotes",
   page: 10,
@@ -231,6 +236,7 @@ const quotes: Stage<JobberQuote> = {
      amounts { subtotal discountAmount taxAmount total depositAmount } ${PRICED} ${TAX} ${LINES.replace("OPTIONAL", "optional recommended")}`,
   ),
   answers: ["amounts"],
+  answerAs: (quote) => ({ tax: quote.amounts.taxAmount }),
   async save(tx, quote, localId, { adminId }) {
     const number = wholeNumber(quote.quoteNumber);
     const full = tooManyLines(quote);
@@ -241,7 +247,8 @@ const quotes: Stage<JobberQuote> = {
     const id = localId ?? randomUUID();
     await freeNumber(tx, "quotes", number, id);
     const lines = quote.lineItems.nodes.map(mapQuoteLine);
-    const pricing = mapPricing(quote, await taxParts(tx, quote.taxDetails, quote.property?.taxRate));
+    const worked = mapPricing(quote, await taxParts(tx, quote.taxDetails, quote.property?.taxRate));
+    const pricing = { ...worked, ...exactTax(countedLines(lines), worked, quote.amounts.taxAmount) };
     const data = {
       number, customerId, propertyId: await ours(tx, "property", quote.property), title: quote.title || null, status: quoteStatus(quote.quoteStatus),
       notes: quote.message, ...pricing, total: totalsFor(countedLines(lines), pricing).total, sentAt: quote.sentAt ? new Date(quote.sentAt) : null,
@@ -278,10 +285,11 @@ const jobs: Stage<JobberJob> = {
     const quote = quoteId ? await tx.quote.findUnique({ where: { id: quoteId }, select: { discountType: true, discountValue: true } }) : null;
     const lines = job.lineItems.nodes.map(mapLine);
     const tax = mapPricing({ discount: null, taxDetails: job.taxDetails }, await taxParts(tx, job.taxDetails, job.property?.taxRate));
+    const pricing = { ...tax, ...jobDiscount(lines, job, quote) };
     const data = {
       number: job.jobNumber, customerId, propertyId, type: "small_job" as const, status: jobStatus(job), title: job.title?.trim() || `Job #${job.jobNumber}`,
       description: job.instructions, scheduledStart: job.startAt ? new Date(job.startAt) : null, scheduledEnd: job.endAt ? new Date(job.endAt) : null,
-      actualEnd: job.completedAt ? new Date(job.completedAt) : null, ...tax, ...jobDiscount(lines, job, quote),
+      actualEnd: job.completedAt ? new Date(job.completedAt) : null, ...pricing, ...exactTax(lines, pricing, job.taxDetails?.totalTaxAmount ?? 0),
     };
     await tx.job.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(job.createdAt) }, update: data });
     await saveLines(tx.jobLineItem, { jobId: id }, lines, job.createdAt);
@@ -332,8 +340,10 @@ const invoices: Stage<JobberInvoice> = {
      ${LINES.replace("unitCost ", "").replace("OPTIONAL", "")}`,
   ),
   answers: ["amounts", "invoiceStatus"],
-  // Falling due isn't a change; being sent, paid or voided is.
-  answerAs: (invoice) => ({ status: invoice.invoiceStatus === "paid" ? "paid" : invoiceFacts(invoice).status }),
+  // Falling due isn't a change; being sent, paid or voided is, and so is another tax or total.
+  answerAs: (invoice) => ({
+    status: invoice.invoiceStatus === "paid" ? "paid" : invoiceFacts(invoice).status, tax: invoice.amounts.taxAmount, total: invoice.amounts.total,
+  }),
   async save(tx, invoice, localId) {
     const number = wholeNumber(invoice.invoiceNumber);
     const full = tooManyLines(invoice);
@@ -365,11 +375,12 @@ const invoices: Stage<JobberInvoice> = {
       const { unitCost: _cost, ...rest } = mapLine(line); // invoices don't keep a cost
       return rest;
     });
-    // The customer was billed Jobber's tax, so that's what stays on it.
+    // The customer was billed Jobber's tax and total, so those stay on it, also when its total isn't the sum of the rest.
     const worked = mapPricing(invoice, await taxParts(tx, invoice.taxDetails, invoice.taxRate));
     const taxAmount = invoice.amounts.taxAmount;
-    const pricing = { ...worked, taxAmount, sharedDiscount: sharesDiscount(lines, worked, taxAmount) };
-    const total = totalsFor(lines, pricing).total;
+    const figures = { ...worked, taxAmount, sharedDiscount: sharesDiscount(lines, worked, taxAmount) };
+    const total = invoice.amounts.total;
+    const pricing = { ...figures, billedTotal: totalsFor(lines, figures).total === total ? null : total };
     const data = { number, customerId, propertyId, ...facts, ...pricing, total, status };
     await tx.invoice.upsert({
       where: { id },
@@ -381,11 +392,11 @@ const invoices: Stage<JobberInvoice> = {
     // Those we copied before; one recorded here by someone stays.
     await tx.payment.deleteMany({ where: { invoiceId: id, recordedBy: null, qboPaymentId: null } });
     await tx.payment.createMany({ data: mapPayments(invoice.paymentRecords.nodes).map(({ amount, paidOn }) => ({ invoiceId: id, amount, paidOn, method: COPIED_METHOD })) });
-    // Paid once it covers what the customer was billed, should our total be off.
+    // Paid once it covers what the customer was billed.
     // Jobber can also mark an invoice as paid without a payment; that counts here too.
     const payments = await tx.payment.findMany({ where: { invoiceId: id }, select: { amount: true } });
     const paid = Math.round(payments.reduce((sum, p) => sum + p.amount.toNumber() * 100, 0));
-    const covered = payments.length > 0 && paid >= Math.round(Math.min(total, invoice.amounts.total) * 100);
+    const covered = payments.length > 0 && paid >= Math.round(total * 100);
     if (status === "sent" && (covered || invoice.invoiceStatus === "paid")) {
       await tx.invoice.update({ where: { id }, data: { status: "paid" } });
     }

@@ -14,10 +14,6 @@ type Line = { lineTotal: Num; taxable: boolean };
 /** `cause`: a known reason, so nobody has to look into it. `gap`: known too, but something we still have to build. */
 export type Difference = { field: string; theirs: string; ours: string; cause?: string; gap?: string };
 
-export const CAUSES = {
-  jobberSum: "Jobber's own figures don't add up: its subtotal, less the discount, plus the tax isn't its total. Ours is.",
-};
-
 export const GAPS = {
   decimals: "Jobber keeps more decimals than Stone Systems does (2 for a quantity, 4 for a price).",
   badDebt: "Stone Systems has no \"bad debt\" yet: the invoice stays owed.",
@@ -39,12 +35,7 @@ export function compareTotals(lines: Line[], pricing: Pricing, theirs: TheirTota
   ] as const;
   for (const [field, their, our] of pairs) {
     if (their === undefined || cents(their) === cents(our)) continue;
-    const difference: Difference = { field, theirs: cash(cents(their)), ours: cash(cents(our)) };
-    // Everything that makes up the total is the same, so it's their sum.
-    if (field === "Total" && theirs.subtotal !== undefined && theirs.discount !== undefined && theirs.tax !== undefined) {
-      difference.cause = CAUSES.jobberSum;
-    }
-    return [difference];
+    return [{ field, theirs: cash(cents(their)), ours: cash(cents(our)) }];
   }
   return [];
 }

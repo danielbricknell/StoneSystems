@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
+import { totalsFor } from "../totals";
 
 const url = process.env.TEST_DATABASE_URL;
 if (url) {
@@ -223,6 +224,16 @@ it("an invoice for several jobs or none arrives, with the tax the customer was b
   const two = await get(34);
   assert.deepEqual([two.jobs.map((j) => j.number), two.customer.name, two.property?.address], [[7, 8], "Customer C1", "1 Main St"]);
   assert.deepEqual([Number(two.taxRate), Number(two.taxAmount), Number(two.total)], [7.25, 2.1, 32.1]);
+  // Jobber's own total can be a few cents off the sum of the rest: ours is the same.
+  const original = jobber.invoices!;
+  jobber.invoices = original.map((i) => (i.id === "I5" ? { ...i, amounts: { ...i.amounts, total: 30.04, invoiceBalance: 30.04 } } : i));
+  await copyAll();
+  const odd = await get(35);
+  assert.deepEqual([Number(odd.billedTotal), Number(odd.total), totalsFor(odd.lineItems, odd).total], [30.04, 30.04, 30.04]);
+  assert.equal(await prisma.testingFinding.count({ where: { externalId: "I5" } }), 0);
+  jobber.invoices = original;
+  await copyAll();
+  assert.equal((await get(35)).billedTotal, null);
   const none = await get(35);
   assert.deepEqual([none.jobs, none.customer.name, none.propertyId, Number(none.total)], [[], "Customer C1", null, 30]);
   assert.equal(await prisma.testingFinding.count({ where: { kind: "invoice", externalId: { in: ["I4", "I5"] } } }), 0);
@@ -358,4 +369,20 @@ it("copied invoices and payments never go to QuickBooks; our own still do", asyn
   for (const p of copied.payments) assert.equal(await pushPayment(p.id), "off");
   await pushPendingPayments(copied.id);
   assert.equal(toQuickBooks.filter((r) => r.startsWith("POST")).length, 1);
+});
+
+it("a quote and a job keep Jobber's tax when it's a cent off ours", async () => {
+  const { prisma } = await load();
+  const [quotes, jobs] = [jobber.quotes!, jobber.jobs!];
+  const nc = { name: "NC", tax: 7.25 };
+  jobber.quotes = quotes.map((q) => (q.id === "Q1" ? { ...q, taxDetails: { totalTaxRate: nc }, amounts: { ...q.amounts, taxAmount: 2.17, total: 32.17 } } : q));
+  jobber.jobs = jobs.map((j) => (j.id === "J1" ? { ...j, taxDetails: { totalTaxAmount: 2.17, totalTaxRate: nc }, total: 17.17 } : j)); // its line is 15
+  await copyAll();
+  const quote = await prisma.quote.findUniqueOrThrow({ where: { number: 5 } });
+  const job = await prisma.job.findUniqueOrThrow({ where: { number: 7 }, include: { lineItems: true } });
+  assert.deepEqual([Number(quote.taxAmount), Number(quote.total)], [2.17, 32.17]);
+  assert.deepEqual([totalsFor(job.lineItems, job).tax, totalsFor(job.lineItems, job).total], [2.17, 17.17]);
+  assert.equal(await prisma.testingFinding.count({ where: { externalId: { in: ["Q1", "J1"] }, field: { in: ["Tax", "Total"] }, status: { not: "fixed" } } }), 0);
+  Object.assign(jobber, { quotes, jobs });
+  await copyAll();
 });

@@ -190,31 +190,40 @@ export async function deleteJob(jobId: string) {
   redirect("/jobs");
 }
 
+/** A tax that was copied fits the lines it came with, not changed ones. */
+const clearCopiedTax = (jobId: string) => prisma.job.update({ where: { id: jobId }, data: { taxAmount: null } });
+
 export async function addJobLineItem(jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
   const lines = await newLineItemsData(formData);
-  await prisma.jobLineItem.createMany({ data: lines.map((line) => ({ jobId, ...line })) });
+  await prisma.$transaction([
+    prisma.jobLineItem.createMany({ data: lines.map((line) => ({ jobId, ...line })) }),
+    clearCopiedTax(jobId),
+  ]);
   refreshJob(jobId);
 }
 
 export async function updateJobLineItem(jobId: string, itemId: string, formData: FormData) {
   await requirePermission("edit_jobs");
-  await prisma.jobLineItem.update({
-    where: { id: itemId, jobId },
-    data: { ...lineItemData(formData), ...lineItemCost(formData) },
-  });
+  await prisma.$transaction([
+    prisma.jobLineItem.update({
+      where: { id: itemId, jobId },
+      data: { ...lineItemData(formData), ...lineItemCost(formData) },
+    }),
+    clearCopiedTax(jobId),
+  ]);
   refreshJob(jobId);
 }
 
 export async function updateJobPricing(jobId: string, formData: FormData) {
   await requirePermission("view_financials");
-  await prisma.job.update({ where: { id: jobId }, data: await readPricing(formData) });
+  await prisma.job.update({ where: { id: jobId }, data: { ...(await readPricing(formData)), taxAmount: null } });
   refreshJob(jobId);
 }
 
 export async function deleteJobLineItem(jobId: string, itemId: string) {
   await requirePermission("edit_jobs");
-  await prisma.jobLineItem.delete({ where: { id: itemId, jobId } });
+  await prisma.$transaction([prisma.jobLineItem.delete({ where: { id: itemId, jobId } }), clearCopiedTax(jobId)]);
   refreshJob(jobId);
 }
 

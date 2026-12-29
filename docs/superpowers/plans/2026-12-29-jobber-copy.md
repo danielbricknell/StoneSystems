@@ -124,3 +124,7 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - 24 tax rates came over. None is the default, which fits: 181 of 187 quotes and jobs at a property without a rate have no tax in Jobber.
 - **2026-12-29** Connor: fix #2328 here, not in Jobber. Jobber can mark an invoice as paid without a payment, and then still shows the amount. The
   copy ignored that mark. It now follows it: the invoice is Paid here, nothing owed, with no payment made up. `RULES` is 4. Built in `claude/follow-marked-as-paid`.
+- **2026-12-29** #2328 is Paid on the live site (#68, copied at 4:27 PM).
+- **2026-12-29** Connor: quote #1280 and invoices #2042, #2048 and #2061 must match Jobber exactly. Built in `claude/exact-jobber-totals`: a copied
+  record keeps Jobber's tax or total where ours comes out different (see the spec, under Tax). `RULES` is 5. A record is also saved again when
+  only its tax or total changed in Jobber; before, that was missed. Tried on the real quotes and jobs locally: 283 of 283 and 642 of 642 equal.

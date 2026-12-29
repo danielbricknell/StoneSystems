@@ -316,6 +316,9 @@ model Job {
   taxName         String?       @map("tax_name")
   taxRate         Decimal?      @map("tax_rate") @db.Decimal(7, 4)
   taxParts        Decimal[]     @default([]) @map("tax_parts") @db.Decimal(7, 4) // state, county, ...: each rounded by itself
+  // The tax of a copied record when working it out gives another cent. Changing
+  // its lines, discount or tax clears it.
+  taxAmount       Decimal?      @map("tax_amount") @db.Decimal(12, 2)
   qboInvoiceId    String?       @map("qbo_invoice_id")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -444,6 +447,9 @@ model Quote {
   taxName       String?        @map("tax_name")
   taxRate       Decimal?       @map("tax_rate") @db.Decimal(7, 4)
   taxParts      Decimal[]      @default([]) @map("tax_parts") @db.Decimal(7, 4) // state, county, ...: each rounded by itself
+  // The tax of a copied record when working it out gives another cent. Changing
+  // its lines, discount or tax clears it.
+  taxAmount     Decimal?       @map("tax_amount") @db.Decimal(12, 2)
   // What the customer pays: lines, less discount, plus tax.
   total         Decimal?       @db.Decimal(12, 2)
   createdBy     String         @map("created_by") @db.Uuid
@@ -801,6 +807,8 @@ model Invoice {
   // Set on an invoice copied from elsewhere: the tax that was billed, instead of
   // one worked out from the rate. Changing its lines, discount or tax clears it.
   taxAmount             Decimal?      @map("tax_amount") @db.Decimal(12, 2)
+  // Likewise the total, when the one that was billed isn't the sum of the rest.
+  billedTotal           Decimal?      @map("billed_total") @db.Decimal(12, 2)
   total                 Decimal?      @db.Decimal(12, 2)
   syncedAt              DateTime?     @map("synced_at")
   // The payment of the job's schedule this bills (kept when voided).

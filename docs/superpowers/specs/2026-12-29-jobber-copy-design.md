@@ -53,8 +53,10 @@ Connor, 2026-12-29: new invoices mustn't come to a different total than in Jobbe
   "4.75 + 2 + 0.5".
 - **Which rate.** A new record starts with its property's tax rate, otherwise the default.
 - **Checked against what Jobber has:** 407 of 408 invoices, 281 of 283 quotes and all 642 jobs come to the same tax.
-  The others are a cent apart.
-- Three part payments from autumn 2025 (#2042, #2048, #2061) don't add up in Jobber itself. They're Explained.
+- **A copied record has Jobber's figures, to the cent.** Where our rules give another cent (quote #1280), or Jobber's own
+  total isn't the sum of the rest (invoices #2042, #2048, #2061), Jobber's tax or total is kept on the record
+  (`quotes.tax_amount`, `jobs.tax_amount`, `invoices.tax_amount`, `invoices.billed_total`). Changing a line, the discount or
+  the tax clears it and works it out again. A difference is never left as Explained because of rounding.
 
 Source: https://help.getjobber.com/en/articles/discounts/ (updated 9 Dec 2026).
 

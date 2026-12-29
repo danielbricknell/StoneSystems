@@ -418,8 +418,10 @@ async function changeInvoice(invoiceId: string, change: (tx: Tx) => Promise<unkn
   const jobIds = await prisma.$transaction(async (tx) => {
     const invoice = await lockEditable(tx, invoiceId);
     await change(tx);
-    // A tax that was copied fits the lines it was billed on, not the changed ones.
-    if (invoice.taxAmount !== null) await tx.invoice.update({ where: { id: invoiceId }, data: { taxAmount: null } });
+    // A tax or total that was copied fits the lines it was billed on, not the changed ones.
+    if (invoice.taxAmount !== null || invoice.billedTotal !== null) {
+      await tx.invoice.update({ where: { id: invoiceId }, data: { taxAmount: null, billedTotal: null } });
+    }
     await updateTotal(tx, invoiceId);
     return invoice.jobIds;
   });

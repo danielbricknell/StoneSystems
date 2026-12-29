@@ -26,8 +26,10 @@ export type Pricing = {
   taxParts?: Num[];
   /** Share the discount over all lines (a whole invoice); otherwise the untaxed ones go first. */
   sharedDiscount?: boolean;
-  /** What the tax is, instead of working it out: on an invoice copied from elsewhere. */
+  /** What the tax is, instead of working it out: on a record copied from elsewhere. */
   taxAmount?: Num;
+  /** Likewise the total, when the one that was billed isn't the sum of the rest. */
+  billedTotal?: Num;
 };
 
 export type Totals = { subtotal: number; discount: number; tax: number; total: number };
@@ -78,11 +80,12 @@ export function totalsFor(lines: { lineTotal: Num; taxable: boolean }[], pricing
   const { subtotal, discount, taxed } = netOfDiscount(lines, pricing);
   const fixed = pricing.taxAmount ?? null;
   const tax = fixed !== null ? cents(fixed) : partsOf(pricing).reduce((sum, part) => sum + whole((taxed * part) / 100), 0);
+  const billed = pricing.billedTotal ?? null;
   return {
     subtotal: subtotal / 100,
     discount: discount / 100,
     tax: tax / 100,
-    total: (subtotal - discount + tax) / 100,
+    total: billed !== null ? toNumber(billed) : (subtotal - discount + tax) / 100,
   };
 }
 
