@@ -12,16 +12,18 @@ import { countedLines, totalsFor } from "../totals";
 import { getSetting } from "../settings";
 import { jobberConnection, jobberRead } from "./jobber";
 import {
-  addressText, jobDiscount, jobStatus, mapLine, mapPricing, mapQuoteLine, mapVisitTimes, quoteStatus, requestStatus, wholeNumber,
-  type JobberClient, type JobberJob, type JobberProperty, type JobberQuote, type JobberRequest, type JobberUser, type JobberVisit,
+  addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes,
+  quoteStatus, requestStatus, wholeNumber,
+  type JobberClient, type JobberExpense, type JobberInvoice, type JobberJob, type JobberProperty, type JobberQuote, type JobberRequest, type JobberTime,
+  type JobberUser, type JobberVisit,
 } from "./map";
 import { compareEverything, reportProblem, settleError } from "./check";
 
 type Tx = Prisma.TransactionClient;
 type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
 type Context = { runId: string; adminId: string };
-/** Our id for the record, or why it can't be held here. */
-type Saved = { localId: string } | { problem: string };
+/** Our id for the record, why it can't be held here, or that it isn't finished in Jobber yet. */
+type Saved = { localId: string } | { problem: string } | { wait: true };
 type Stage<T extends { id: string } = { id: string }> = {
   label: string;
   query: string;
@@ -34,6 +36,8 @@ type Stage<T extends { id: string } = { id: string }> = {
 // Raise it when what's saved for a record changes, so the next copy saves
 // everything again and not only what changed in Jobber.
 const RULES = 2;
+// Jobber's API doesn't say how a payment was made.
+const COPIED_METHOD = "Other";
 const MAX_LINES = 100;
 const LINES = `lineItems(first: ${MAX_LINES}) { nodes { name description quantity unitPrice unitCost taxable OPTIONAL } }`;
 const PRICED = "discount { rate type } ";
@@ -54,8 +58,8 @@ async function ours(tx: Tx, kind: string, external: { id: string } | null | unde
 // Records made while testing step aside when Jobber uses their number.
 const MOVED_BY = 90_000;
 
-async function freeNumber(tx: Tx, table: "quotes" | "jobs", number: number, keep: string) {
-  const model = table === "quotes" ? tx.quote : tx.job;
+async function freeNumber(tx: Tx, table: "quotes" | "jobs" | "invoices", number: number, keep: string) {
+  const model = table === "quotes" ? tx.quote : table === "jobs" ? tx.job : tx.invoice;
   const holder = await (model as typeof tx.job).findUnique({ where: { number }, select: { id: true } });
   if (!holder || holder.id === keep) return;
   let moved = MOVED_BY + number;
@@ -63,9 +67,9 @@ async function freeNumber(tx: Tx, table: "quotes" | "jobs", number: number, keep
   await (model as typeof tx.job).update({ where: { id: holder.id }, data: { number: moved } });
 }
 
-/** New quotes and jobs carry on from Jobber's highest number. */
+/** New quotes, jobs and invoices carry on from Jobber's highest number. */
 async function carryOnNumbers() {
-  for (const table of ["quotes", "jobs"] as const) {
+  for (const table of ["quotes", "jobs", "invoices"] as const) {
     await prisma.$executeRawUnsafe(
       `SELECT setval('"${table}_number_seq"', GREATEST((SELECT COALESCE(max("number"), 1) FROM "${table}" WHERE "number" < ${MOVED_BY}), 1))`,
     );
@@ -80,7 +84,7 @@ type LineTable = {
 };
 
 /** Lines are changed in place, by position: invoices point at job lines. */
-async function saveLines(table: unknown, parent: Record<string, string>, lines: ReturnType<typeof mapLine>[], createdAt: string) {
+async function saveLines(table: unknown, parent: Record<string, string>, lines: object[], createdAt: string) {
   const model = table as LineTable;
   const existing = await model.findMany({ where: parent, orderBy: { createdAt: "asc" }, select: { id: true } });
   for (const [i, line] of lines.slice(0, existing.length).entries()) await model.update({ where: { id: existing[i]!.id }, data: line });
@@ -280,10 +284,111 @@ const visits: Stage<JobberVisit> = {
   },
 };
 
-const STAGES = { user: users, customer: customers, property: properties, request: requests, quote: quotes, job: jobs, visit: visits } as const;
+const MAX_PAYMENTS = 50;
+
+const invoices: Stage<JobberInvoice> = {
+  label: "invoices",
+  page: 8,
+  query: list(
+    "invoices",
+    `invoiceNumber subject message invoiceStatus issuedDate dueDate createdAt jobberWebUri client { id }
+     jobs(first: 2) { nodes { id jobNumber } } archivedJobs(first: 2) { nodes { id jobNumber } }
+     amounts { subtotal discountAmount taxAmount total invoiceBalance } ${PRICED} taxDetails { totalTaxAmount totalTaxRate { name tax } } taxRate { tax components { tax } }
+     paymentRecords(first: ${MAX_PAYMENTS}) { nodes { id amount entryDate adjustmentType } }
+     ${LINES.replace("unitCost ", "").replace("OPTIONAL", "")}`,
+  ),
+  answers: ["amounts"],
+  async save(tx, invoice, localId) {
+    const number = wholeNumber(invoice.invoiceNumber);
+    const full = tooManyLines(invoice);
+    if (full) return full;
+    if (invoice.paymentRecords.nodes.length >= MAX_PAYMENTS) return { problem: `It has ${MAX_PAYMENTS} payments or more, too many to copy.` };
+    if (number === null) return { problem: `Our invoice numbers are whole numbers; this one is "${invoice.invoiceNumber}".` };
+    const [job, ...others] = invoiceJobs(invoice);
+    if (!job) return { problem: "It isn't for a job. Our invoices always belong to one." };
+    if (others.length) return { problem: `It's for several jobs (${[job, ...others].map((j) => `#${j.jobNumber}`).join(" and ")}). Our invoices belong to one.` };
+    const jobId = await ours(tx, "job", job);
+    if (!jobId) return { problem: "Its job couldn't be found." };
+
+    const id = localId ?? randomUUID();
+    // Two copied ones would keep taking the number from each other.
+    const holder = await tx.invoice.findUnique({ where: { number }, select: { id: true } });
+    if (holder && holder.id !== id && (await tx.testingLink.count({ where: { kind: "invoice", localId: holder.id } }))) {
+      return { problem: `Jobber has another invoice with number ${number}. Ours have a number each.` };
+    }
+    await freeNumber(tx, "invoices", number, id);
+
+    const { status, ...facts } = invoiceFacts(invoice);
+    const lines = invoice.lineItems.nodes.map((line) => {
+      const { unitCost: _cost, ...rest } = mapLine(line); // invoices don't keep a cost
+      return rest;
+    });
+    const pricing = mapPricing(invoice);
+    const total = totalsFor(lines, pricing).total;
+    const data = { number, jobId, ...facts, ...pricing, total, status };
+    await tx.invoice.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(invoice.createdAt) }, update: data });
+    await saveLines(tx.invoiceLineItem, { invoiceId: id }, lines, invoice.createdAt);
+
+    // Those we copied before; one recorded here by someone stays.
+    await tx.payment.deleteMany({ where: { invoiceId: id, recordedBy: null, qboPaymentId: null } });
+    await tx.payment.createMany({ data: mapPayments(invoice.paymentRecords.nodes).map(({ amount, paidOn }) => ({ invoiceId: id, amount, paidOn, method: COPIED_METHOD })) });
+    // Paid once it covers what the customer was billed: a cent of tax we work out differently doesn't leave it owed.
+    // Without a payment only when there was nothing to pay.
+    const payments = await tx.payment.findMany({ where: { invoiceId: id }, select: { amount: true } });
+    const paid = Math.round(payments.reduce((sum, p) => sum + p.amount.toNumber() * 100, 0));
+    if (status === "sent" && (payments.length > 0 || invoice.invoiceStatus === "paid") && paid >= Math.round(Math.min(total, invoice.amounts.total) * 100)) {
+      await tx.invoice.update({ where: { id }, data: { status: "paid" } });
+    }
+    return { localId: id };
+  },
+};
+
+const time: Stage<JobberTime> = {
+  label: "hours",
+  page: 100,
+  query: list(
+    "timeSheetEntries",
+    "startAt endAt finalDuration ticking label timeSheetCategory note labourRate approved createdAt user { id name { full } } approvedBy { id } job { id jobNumber }",
+  ),
+  async save(tx, entry, localId) {
+    if (entry.ticking) return { wait: true };
+    const userId = await ours(tx, "user", entry.user);
+    if (!userId) return { problem: "Its team member couldn't be found." };
+    const jobId = await ours(tx, "job", entry.job);
+    if (entry.job && !jobId) return { problem: "Its job couldn't be found." };
+    const id = localId ?? randomUUID();
+    const data = { userId, ...mapTime(entry, jobId), approvedBy: entry.approved ? await ours(tx, "user", entry.approvedBy) : null };
+    await tx.timeEntry.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(entry.createdAt) }, update: data });
+    return { localId: id };
+  },
+};
+
+const expenses: Stage<JobberExpense> = {
+  label: "expenses",
+  page: 100,
+  query: list("expenses", "title description date total createdAt enteredBy { id } reimbursableTo { id } linkedJob { id jobNumber }"),
+  async save(tx, expense, localId, { adminId }) {
+    const jobId = await ours(tx, "job", expense.linkedJob);
+    if (expense.linkedJob && !jobId) return { problem: "Its job couldn't be found." };
+    const id = localId ?? randomUUID();
+    const data = {
+      ...mapExpense(expense), jobId, enteredBy: (await ours(tx, "user", expense.enteredBy)) ?? adminId, reimburseToId: await ours(tx, "user", expense.reimbursableTo),
+    };
+    await tx.expense.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(expense.createdAt) }, update: data });
+    return { localId: id };
+  },
+};
+
+const STAGES = {
+  user: users, customer: customers, property: properties, request: requests, quote: quotes, job: jobs, visit: visits,
+  invoice: invoices, time, expense: expenses,
+} as const;
 type Kind = keyof typeof STAGES;
 const ORDER = Object.keys(STAGES) as Kind[];
-const ROOTS: Record<Kind, string> = { user: "users", customer: "clients", property: "properties", request: "requests", quote: "quotes", job: "jobs", visit: "visits" };
+const ROOTS: Record<Kind, string> = {
+  user: "users", customer: "clients", property: "properties", request: "requests", quote: "quotes", job: "jobs", visit: "visits",
+  invoice: "invoices", time: "timeSheetEntries", expense: "expenses",
+};
 const CHECK = "check"; // everything read: compare next
 const COMPARING = "comparing";
 
@@ -334,6 +439,9 @@ const LOCAL: Record<Kind, (tx: Tx, ids: string[]) => Promise<{ id: string }[]>> 
   quote: (tx, ids) => tx.quote.findMany({ where: { id: { in: ids } }, select: { id: true } }),
   job: (tx, ids) => tx.job.findMany({ where: { id: { in: ids } }, select: { id: true } }),
   visit: (tx, ids) => tx.appointment.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  invoice: (tx, ids) => tx.invoice.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  time: (tx, ids) => tx.timeEntry.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  expense: (tx, ids) => tx.expense.findMany({ where: { id: { in: ids } }, select: { id: true } }),
 };
 
 async function savePage(kind: Kind, records: { id: string }[], context: Context, tx: Tx) {
@@ -348,13 +456,14 @@ async function savePage(kind: Kind, records: { id: string }[], context: Context,
     const link = links.get(record.id);
     const localId = link?.localId && here.has(link.localId) ? link.localId : null;
     const data = record as unknown as Prisma.InputJsonValue;
-    if (link && localId && without(link.data as object, stage.answers) === without(record, stage.answers)) {
+    if (link && localId && !link.problem && without(link.data as object, stage.answers) === without(record, stage.answers)) {
       if (sorted(link.data) === sorted(record)) unchanged.push(link.id);
       else await tx.testingLink.update({ where: { id: link.id }, data: { data, seenRunId: context.runId, removedAt: null } });
       continue;
     }
+    // One that can't be held any more keeps pointing at what we copied before.
     const saved = await stage.save(tx, record, localId, context);
-    const fields = { data, seenRunId: context.runId, removedAt: null, localId: "localId" in saved ? saved.localId : null, problem: "problem" in saved ? saved.problem : null };
+    const fields = { data, seenRunId: context.runId, removedAt: null, localId: "localId" in saved ? saved.localId : localId, problem: "problem" in saved ? saved.problem : null };
     await tx.testingLink.upsert({
       where: { kind_externalId: { kind, externalId: record.id } },
       create: { kind, externalId: record.id, ...fields },

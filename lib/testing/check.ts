@@ -5,13 +5,16 @@ import type { TestingFinding, TestingLink } from "@prisma/client";
 import { prisma } from "../prisma";
 import { money } from "../money";
 import { getItemSyncSummary, getSetting } from "../settings";
-import { formatDate } from "../time";
+import { formatDate, formatDateTime } from "../time";
+import { invoiceBalance, invoiceDisplayStatus } from "../invoices";
+import { formatHoursMinutes, workedMinutes } from "../hours";
 import { countedLines, totalsFor } from "../totals";
 import { visitStart } from "../visits";
+import { invoiceStatusLabel } from "../work-status";
 import { getPaymentSyncSummary } from "../qbo-payments";
-import { compareJobStatus, compareTotals, compareVisitStatus, GAPS, partsOfRate, type Difference } from "./compare";
+import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus, GAPS, partsOfRate, type Difference } from "./compare";
 import { nextFinding } from "./findings";
-import { mapVisitTimes, roundedLines, type JobberJob, type JobberPricing, type JobberQuote, type JobberVisit } from "./map";
+import { mapVisitTimes, roundedLines, type JobberInvoice, type JobberJob, type JobberPricing, type JobberQuote, type JobberTime, type JobberVisit } from "./map";
 
 export const APP_AUTHOR = "Stone Systems";
 export const CANT_COPY = "Can't be copied";
@@ -36,9 +39,12 @@ function taxPartsFrom(records: Taxed[]) {
 }
 
 const theirQuote = ({ amounts: a }: JobberQuote) => ({ subtotal: a.subtotal, discount: a.discountAmount, tax: a.taxAmount, total: a.total });
+const theirInvoice = ({ amounts: a }: JobberInvoice) => ({ subtotal: a.subtotal, discount: a.discountAmount, tax: a.taxAmount, total: a.total });
+/** An invoice has its own tax rate, where a quote and a job have their property's. */
+const invoiceTax = (invoice: JobberInvoice): Taxed => ({ taxDetails: invoice.taxDetails, property: { id: "", taxRate: invoice.taxRate } });
 const theirJob = (job: JobberJob) => ({ tax: job.taxDetails?.totalTaxAmount ?? 0, total: job.total });
 
-const NAMES: Record<string, string> = { user: "Team member", customer: "Customer", property: "Property", request: "Request" };
+const NAMES: Record<string, string> = { user: "Team member", customer: "Customer", property: "Property", request: "Request", expense: "Expense" };
 
 /** "Quote #1505" */
 export function labelFor(kind: string, data: unknown): string {
@@ -46,12 +52,14 @@ export function labelFor(kind: string, data: unknown): string {
   if (kind === "quote") return `Quote #${d.quoteNumber}`;
   if (kind === "job") return `Job #${d.jobNumber}`;
   if (kind === "visit") return `Visit, job #${d.job.jobNumber}${d.startAt ? `, ${formatDate(new Date(d.startAt))}` : ""}`;
+  if (kind === "invoice") return `Invoice #${d.invoiceNumber}`;
+  if (kind === "time") return `Hours: ${d.user?.name.full ?? "nobody"}, ${formatDate(new Date(d.startAt))}${d.job ? `, job #${d.job.jobNumber}` : ""}`;
   const name = kind === "user" ? d.name.full : (d.name ?? d.title ?? d.contactName ?? d.address?.street1);
   return `${NAMES[kind] ?? kind}${name ? `: ${name}` : ""}`;
 }
 
-const decimals = (lines: JobberQuote["lineItems"]["nodes"]): Difference[] => {
-  const rounded = roundedLines(lines);
+const decimals = (lines: JobberQuote["lineItems"]["nodes"], ofQuantity?: number): Difference[] => {
+  const rounded = roundedLines(lines, ofQuantity);
   return rounded.length ? [{ field: "Decimals", theirs: rounded.join("; ").slice(0, 300), ours: "Rounded", gap: GAPS.decimals }] : [];
 };
 
@@ -67,8 +75,11 @@ async function differences(kinds: string[]): Promise<Row[]> {
       if (link.localId) add(link, [{ field: DELETED, theirs: "Deleted", ours: "Still here" }]);
     } else if (link.problem) add(link, [{ field: CANT_COPY, theirs: "In Jobber", ours: link.problem }]);
   }
-  const live = links.filter((l) => l.localId && !l.removedAt && kinds.includes(l.kind));
-  const taxParts = taxPartsFrom(live.filter((l) => l.kind === "quote" || l.kind === "job").map((l) => l.data as unknown as Taxed));
+  const live = links.filter((l) => l.localId && !l.removedAt && !l.problem && kinds.includes(l.kind));
+  const taxParts = taxPartsFrom([
+    ...live.filter((l) => l.kind === "quote" || l.kind === "job").map((l) => l.data as unknown as Taxed),
+    ...live.filter((l) => l.kind === "invoice").map((l) => invoiceTax(l.data as unknown as JobberInvoice)),
+  ]);
   const of = (kind: string) => new Map(live.filter((l) => l.kind === kind).map((l) => [l.localId!, l]));
 
   if (kinds.includes("quote")) {
@@ -97,6 +108,26 @@ async function differences(kinds: string[]): Promise<Row[]> {
     for (const visit of await prisma.appointment.findMany({ where: { id: { in: [...byId.keys()] } } })) {
       const link = byId.get(visit.id)!;
       add(link, compareVisitStatus(visit, (link.data as unknown as JobberVisit).visitStatus));
+    }
+  }
+  if (kinds.includes("invoice")) {
+    const byId = of("invoice");
+    for (const invoice of await prisma.invoice.findMany({ where: { id: { in: [...byId.keys()] } }, include: { lineItems: true, payments: true } })) {
+      const link = byId.get(invoice.id)!;
+      const theirs = link.data as unknown as JobberInvoice;
+      add(link, [
+        ...compareTotals(invoice.lineItems, invoice, theirInvoice(theirs), taxParts(invoiceTax(theirs))),
+        ...compareInvoice(invoice, theirs),
+        ...decimals(theirs.lineItems.nodes, 4),
+      ]);
+    }
+  }
+  if (kinds.includes("time")) {
+    const byId = of("time");
+    for (const entry of await prisma.timeEntry.findMany({ where: { id: { in: [...byId.keys()] } } })) {
+      const link = byId.get(entry.id)!;
+      const theirs = link.data as unknown as JobberTime;
+      if (!theirs.ticking) add(link, compareHours(entry, theirs.finalDuration));
     }
   }
   return [...rows, ...(await quickBooksErrors())];
@@ -178,7 +209,7 @@ export type SideBySide = { ourHref: string | null; jobberHref: string | null; ro
 
 const HREFS: Record<string, (id: string) => string> = {
   user: () => "/users", customer: (id) => `/customers/${id}`, request: (id) => `/service-requests/${id}`,
-  quote: (id) => `/quotes/${id}`, job: (id) => `/jobs/${id}`,
+  quote: (id) => `/quotes/${id}`, job: (id) => `/jobs/${id}`, invoice: (id) => `/invoices/${id}`, time: (id) => `/time/${id}`, expense: (id) => `/expenses/${id}`,
 };
 
 export async function sideBySide(kind: string, externalId: string): Promise<SideBySide> {
@@ -207,6 +238,29 @@ export async function sideBySide(kind: string, externalId: string): Promise<Side
     const job = await prisma.job.findUnique({ where: { id: link.localId }, include: { lineItems: true } });
     if (job) result.rows = amounts(theirJob(data as unknown as JobberJob), totalsFor(job.lineItems, job));
   }
+  if (kind === "invoice" && link.localId) {
+    const invoice = await prisma.invoice.findUnique({ where: { id: link.localId }, include: { lineItems: true, payments: true } });
+    const theirs = data as unknown as JobberInvoice;
+    if (invoice) {
+      result.rows = [
+        ...amounts(theirInvoice(theirs), totalsFor(invoice.lineItems, invoice)),
+        { what: "Balance", theirs: money(theirs.amounts.invoiceBalance), ours: money(invoiceBalance(invoice)) },
+        { what: "Status", theirs: theirs.invoiceStatus.replaceAll("_", " "), ours: invoiceStatusLabel(invoiceDisplayStatus(invoice)) },
+      ];
+    }
+  }
+  if (kind === "time" && link.localId) {
+    const entry = await prisma.timeEntry.findUnique({ where: { id: link.localId } });
+    const theirs = data as unknown as JobberTime;
+    const at = (value: Date | string | null) => (value ? formatDateTime(new Date(value)) : "Not given");
+    if (entry) {
+      result.rows = [
+        { what: "Start", theirs: at(theirs.startAt), ours: at(entry.clockIn) },
+        { what: "End", theirs: at(theirs.endAt), ours: at(entry.clockOut) },
+        { what: "Hours", theirs: formatHoursMinutes(Math.round(theirs.finalDuration / 60)), ours: formatHoursMinutes(workedMinutes(entry)) },
+      ];
+    }
+  }
   if (kind === "visit") {
     const visit = link.localId ? await prisma.appointment.findUnique({ where: { id: link.localId } }) : null;
     const theirs = data as unknown as JobberVisit;
@@ -222,7 +276,7 @@ export async function sideBySide(kind: string, externalId: string): Promise<Side
 }
 
 /** For "Copied from Jobber" on a record's own page. */
-export async function copiedFrom(kind: "customer" | "quote" | "job" | "request", localId: string): Promise<{ href: string | null } | null> {
+export async function copiedFrom(kind: "customer" | "quote" | "job" | "request" | "invoice", localId: string): Promise<{ href: string | null } | null> {
   const link = await prisma.testingLink.findFirst({ where: { kind, localId }, select: { data: true } });
   return link && { href: ((link.data as { jobberWebUri?: string }).jobberWebUri) ?? null };
 }

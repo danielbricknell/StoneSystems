@@ -5,13 +5,14 @@
 import { NO_DATE } from "../visits";
 import { startOfBusinessDay, businessDateString, addCalendarDays } from "../time";
 import { lineAmount, totalsFor } from "../totals";
+import { GENERAL } from "../time-work";
 
 export type JobberLine = {
   name: string;
   description: string;
   quantity: number;
   unitPrice: number;
-  unitCost: number | null;
+  unitCost?: number | null; // not on an invoice
   taxable: boolean;
   // Quotes only. Jobber: "is it recommended or has it been selected by the client?"
   optional?: boolean;
@@ -52,6 +53,23 @@ export type JobberVisit = {
   createdAt: string; job: { id: string; jobNumber: number }; assignedUsers: { nodes: { id: string }[] } | null;
 };
 
+export type JobberPayment = { id: string; amount: number; entryDate: string; adjustmentType: string };
+type People = { id: string; name: { full: string } } | null;
+type JobRef = { id: string; jobNumber: number };
+export type JobberInvoice = Pick<JobberPricing, "discount" | "taxDetails"> & {
+  id: string; invoiceNumber: string; subject: string | null; message: string | null; invoiceStatus: string; issuedDate: string | null; dueDate: string | null;
+  createdAt: string; jobberWebUri: string; client: Ref; taxRate: NonNullable<JobberPricing["property"]>["taxRate"];
+  jobs: { nodes: JobRef[] }; archivedJobs: { nodes: JobRef[] }; lineItems: { nodes: JobberLine[] }; paymentRecords: { nodes: JobberPayment[] };
+  amounts: { subtotal: number; discountAmount: number; taxAmount: number; total: number; invoiceBalance: number };
+};
+export type JobberTime = {
+  id: string; startAt: string; endAt: string | null; finalDuration: number; ticking: boolean; label: string | null; timeSheetCategory: string | null;
+  note: string | null; labourRate: number | null; approved: boolean; createdAt: string; user: People; approvedBy: Ref; job: JobRef | null;
+};
+export type JobberExpense = {
+  id: string; title: string; description: string | null; date: string; total: number | null; createdAt: string; enteredBy: Ref; reimbursableTo: Ref; linkedJob: JobRef | null;
+};
+
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export function addressText(address: Address): string | null {
@@ -70,7 +88,7 @@ export function mapLine(line: JobberLine) {
     unitPrice: line.unitPrice,
     lineTotal: lineAmount(line.quantity, line.unitPrice), // as the app does it
     taxable: line.taxable,
-    unitCost: line.unitCost,
+    unitCost: line.unitCost ?? null,
   };
 }
 
@@ -81,10 +99,10 @@ export const mapQuoteLine = (line: JobberLine) => ({
   selected: !line.optional || Boolean(line.recommended),
 });
 
-/** What we'd have to round: we keep 2 decimals of a quantity and 4 of a price. */
-export function roundedLines(lines: JobberLine[]): string[] {
+/** What we'd have to round: we keep 4 decimals of a price and 2 of a quantity (4 on an invoice). */
+export function roundedLines(lines: JobberLine[], quantityDecimals = 2): string[] {
   const more = (n: number, decimals: number) => Math.abs(n - Number(n.toFixed(decimals))) > 1e-7;
-  return lines.filter((l) => more(l.quantity, 2) || more(l.unitPrice, 4)).map((l) => `${l.name}: ${l.quantity} x ${l.unitPrice}`);
+  return lines.filter((l) => more(l.quantity, quantityDecimals) || more(l.unitPrice, 4)).map((l) => `${l.name}: ${l.quantity} x ${l.unitPrice}`);
 }
 
 export function mapPricing(p: Pick<JobberPricing, "discount" | "taxDetails">) {
@@ -148,3 +166,62 @@ export function mapVisitTimes(visit: Pick<JobberVisit, "allDay" | "startAt" | "e
   const end = visit.endAt ? new Date(visit.endAt) : start;
   return { startTime: start, endTime: end < start ? start : end, allDay: false };
 }
+
+// ---- Invoices, hours and expenses -------------------------------------------------
+
+/** The jobs an invoice is for; finished ones are kept apart in Jobber. */
+export const invoiceJobs = (invoice: Pick<JobberInvoice, "jobs" | "archivedJobs">): JobRef[] => [
+  ...new Map([...invoice.jobs.nodes, ...invoice.archivedJobs.nodes].map((job) => [job.id, job])).values(),
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dayOf = (at: string | null) => (at ? businessDateString(new Date(at)) : null);
+
+/** Paid and past due aren't taken over: they follow from the payments and the due date. */
+export function invoiceFacts(invoice: Pick<JobberInvoice, "invoiceStatus" | "issuedDate" | "dueDate" | "subject" | "message">) {
+  const issueDate = dayOf(invoice.issuedDate);
+  const dueDate = dayOf(invoice.dueDate);
+  const days = issueDate && dueDate ? Math.round((Date.parse(dueDate) - Date.parse(issueDate)) / DAY_MS) : null;
+  return {
+    status: invoice.invoiceStatus === "draft" ? ("draft" as const) : invoice.invoiceStatus === "voided" ? ("void" as const) : ("sent" as const),
+    issueDate,
+    dueDate,
+    termsDays: days !== null && days >= 0 ? days : null,
+    subject: invoice.subject?.trim() || null,
+    message: invoice.message?.trim() || null,
+  };
+}
+
+/** Money received, and given back. Jobber keeps other adjustments in the same list. */
+export function mapPayments(records: JobberPayment[]) {
+  return records.flatMap((record) => {
+    const { adjustmentType: type, entryDate } = record;
+    const amount = type === "REFUND" ? -Math.abs(record.amount) : type === "PAYMENT" || type === "DEPOSIT" ? record.amount : 0;
+    return amount === 0 ? [] : [{ amount: cents(amount), paidOn: businessDateString(new Date(entryDate)), type }];
+  });
+}
+
+const CATEGORY_NAMES: Record<string, string> = { BREAK: "Break", DRIVING: "Driving", OFFICE: "Office", SUPPLIES: "Supplies", GENERAL };
+
+export function mapTime(
+  entry: Pick<JobberTime, "startAt" | "endAt" | "finalDuration" | "label" | "timeSheetCategory" | "note" | "labourRate" | "approved">,
+  jobId: string | null,
+) {
+  const clockIn = new Date(entry.startAt);
+  return {
+    jobId,
+    category: jobId ? null : CATEGORY_NAMES[entry.timeSheetCategory ?? ""] ?? (entry.label?.trim() || GENERAL),
+    clockIn,
+    clockOut: entry.endAt ? new Date(entry.endAt) : new Date(clockIn.getTime() + entry.finalDuration * 1000),
+    laborRate: entry.labourRate,
+    notes: entry.note?.trim() || null,
+    approvalStatus: entry.approved ? ("approved" as const) : ("pending" as const),
+  };
+}
+
+export const mapExpense = (expense: Pick<JobberExpense, "title" | "description" | "date" | "total">) => ({
+  name: expense.title.trim() || "(no name)",
+  description: expense.description?.trim() || null,
+  spentOn: businessDateString(new Date(expense.date)),
+  amount: cents(expense.total ?? 0),
+});

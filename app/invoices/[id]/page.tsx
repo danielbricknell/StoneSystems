@@ -19,6 +19,8 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { PricingForm } from "@/components/PricingForm";
 import { PrintButton } from "@/components/PrintButton";
 import { PrintHeader } from "@/components/PrintHeader";
+import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
+import { isCopiedInvoice } from "@/lib/testing/copied"; // TESTING
 import {
   addInvoiceLineItem,
   deleteInvoice,
@@ -42,7 +44,7 @@ const ERRORS: Record<string, string> = {
   slot: "This invoice's payment was invoiced again or removed from the job's payment schedule, so it stays void.",
   overbilled: "The rest of the job has been billed since, so this invoice would bill too much. It stays void.",
   inqbo: "This invoice is still in QuickBooks. Retry voiding it there first.",
-  fromqbo: "This payment came from QuickBooks. Delete it in QuickBooks; it will disappear here.",
+  fromqbo: "This payment came from QuickBooks or Jobber. Delete it there; it will disappear here.",
   qbopayment: "QuickBooks didn't delete the payment, so it was kept here. Try again in a moment.",
 };
 
@@ -90,8 +92,9 @@ export default async function InvoicePage({
   const canPay = canEdit && balance > 0;
   const email = customer.email ?? customer.contacts[0]?.email;
   const error = searchParams.error && ERRORS[searchParams.error];
-  const qbo = quickBooksState(invoice, customer, connection?.realmId ?? null, qboSettings.enabled);
-  const paymentError = invoice.payments.find((p) => p.qboSyncError)?.qboSyncError;
+  const copied = await isCopiedInvoice(invoice.id); // TESTING: it's in QuickBooks through Jobber
+  const qbo = copied ? { label: null } : quickBooksState(invoice, customer, connection?.realmId ?? null, qboSettings.enabled);
+  const paymentError = !copied && invoice.payments.find((p) => p.qboSyncError)?.qboSyncError;
   if (!qbo.problem && paymentError) qbo.problem = `A payment didn't reach QuickBooks: ${paymentError}`;
 
   return (
@@ -156,6 +159,7 @@ export default async function InvoicePage({
         <span className="record-number">Invoice #{invoice.number}</span>
         {invoice.subject ?? job.title}
       </h1>
+      <CopiedFromJobber kind="invoice" id={invoice.id} />
 
       {error && (
         <p className="notice notice-danger" role="alert">
@@ -288,33 +292,36 @@ export default async function InvoicePage({
                 </tr>
               </thead>
               <tbody>
-                {invoice.payments.map((payment) => (
-                  <tr key={payment.id}>
-                    <td className="nowrap">{day(payment.paidOn)}</td>
-                    <td>{payment.method}</td>
-                    <td className="cell-text">
-                      {payment.reference ?? "—"}
-                      {payment.notes && <div className="row-sub">{payment.notes}</div>}
-                    </td>
-                    <td>{payment.recorder?.fullName ?? "QuickBooks"}</td>
-                    <td className="num">{money(payment.amount)}</td>
-                    <td className="row-actions">
-                      {payment.recordedBy ? (
-                        <ConfirmButton
-                          action={deletePayment.bind(null, invoice.id, payment.id)}
-                          label="Delete"
-                          question={
-                            payment.qboPaymentId
-                              ? `Delete this ${money(payment.amount)} payment here and in QuickBooks?`
-                              : `Delete this ${money(payment.amount)} payment?`
-                          }
-                        />
-                      ) : (
-                        <span className="meta">Change in QuickBooks</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {invoice.payments.map((payment) => {
+                  const from = copied && !payment.qboPaymentId ? "Jobber" : "QuickBooks"; // TESTING
+                  return (
+                    <tr key={payment.id}>
+                      <td className="nowrap">{day(payment.paidOn)}</td>
+                      <td>{payment.method}</td>
+                      <td className="cell-text">
+                        {payment.reference ?? "—"}
+                        {payment.notes && <div className="row-sub">{payment.notes}</div>}
+                      </td>
+                      <td>{payment.recorder?.fullName ?? from}</td>
+                      <td className="num">{money(payment.amount)}</td>
+                      <td className="row-actions">
+                        {payment.recordedBy ? (
+                          <ConfirmButton
+                            action={deletePayment.bind(null, invoice.id, payment.id)}
+                            label="Delete"
+                            question={
+                              payment.qboPaymentId
+                                ? `Delete this ${money(payment.amount)} payment here and in QuickBooks?`
+                                : `Delete this ${money(payment.amount)} payment?`
+                            }
+                          />
+                        ) : (
+                          <span className="meta">Change in {from}</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

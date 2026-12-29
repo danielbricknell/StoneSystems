@@ -155,17 +155,21 @@ export const TESTING_KINDS = [
   { value: "quote", label: "Quotes" },
   { value: "job", label: "Jobs" },
   { value: "visit", label: "Visits" },
+  { value: "invoice", label: "Invoices" },
+  { value: "time", label: "Hours" },
 ] as const;
-export type TestingSettings = { daily: boolean; kinds: string[] };
+// `known`: what there was to choose from when it was saved. Anything newer is on.
+export type TestingSettings = { daily: boolean; kinds: string[]; known: string[] };
+const ALL_KINDS: string[] = TESTING_KINDS.map((k) => k.value);
 
 const DEFINITIONS = {
   "testing.jobber": {
-    default: { daily: true, kinds: TESTING_KINDS.map((k) => k.value) } as TestingSettings,
+    default: { daily: true, kinds: ALL_KINDS, known: ALL_KINDS } as TestingSettings,
     parse: (raw: unknown) => {
       if (!raw || typeof raw !== "object") return null;
-      const { daily, kinds } = raw as Record<string, unknown>;
-      if (!Array.isArray(kinds)) return null;
-      return { daily: daily !== false, kinds: TESTING_KINDS.map((k) => k.value as string).filter((k) => kinds.includes(k)) };
+      const { daily, kinds, known = ["quote", "job", "visit"] } = raw as Record<string, unknown>;
+      if (!Array.isArray(kinds) || !Array.isArray(known)) return null;
+      return { daily: daily !== false, kinds: ALL_KINDS.filter((k) => kinds.includes(k) || !known.includes(k)), known: ALL_KINDS };
     },
   } as Definition<TestingSettings>,
   // Company details (Settings → Company Settings), used on customer-facing

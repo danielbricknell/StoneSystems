@@ -1,9 +1,11 @@
 // Compares what our app works out with what Jobber says. Pure; it uses the
 // same functions as the app's own pages.
 
+import { formatHoursMinutes, workedMinutes } from "../hours";
+import { invoiceBalance, invoiceDisplayStatus, type InvoiceLike } from "../invoices";
 import { money } from "../money";
 import { totalsFor, toNumber, type Pricing } from "../totals";
-import { jobListStatus, jobStatusLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "../work-status";
+import { invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "../work-status";
 import { businessDateString } from "../time";
 
 type Num = number | { toNumber(): number } | null;
@@ -21,6 +23,7 @@ export const CAUSES = {
 
 export const GAPS = {
   decimals: "Jobber keeps more decimals than Stone Systems does (2 for a quantity, 4 for a price).",
+  badDebt: "Stone Systems has no \"bad debt\" yet: the invoice stays owed.",
 };
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
@@ -87,15 +90,13 @@ export function compareTotals(lines: Line[], pricing: Pricing, theirs: TheirTota
 
 type Visit = { startTime: Date | null; endTime: Date | null; status: string };
 
-const JOB_STATUSES = ["late", "today", "upcoming", "action_required", "unscheduled"];
+const JOB_STATUSES = ["late", "today", "upcoming", "action_required", "unscheduled", "requires_invoicing", "archived"];
 
-/** Open jobs only: a finished one depends on its invoices, which come later. */
 export function compareJobStatus(
   job: { status: string; scheduledStart: Date | null; scheduledEnd: Date | null; appointments: Visit[] },
   theirs: string,
   now = new Date(),
 ): Difference[] {
-  if (job.status === "completed" || job.status === "closed" || job.status === "invoiced") return [];
   const ours = jobListStatus(job, now);
   if (ours === (theirs === "active" ? "ongoing" : theirs)) return [];
   const label = JOB_STATUSES.includes(theirs) ? jobStatusLabel(theirs as typeof ours) : theirs.replaceAll("_", " ");
@@ -117,4 +118,34 @@ export function compareVisitStatus(visit: Visit, theirs: string, now = new Date(
           : "Upcoming";
   const their = VISIT_LABELS[theirs] ?? theirs;
   return ours === their ? [] : [{ field: "Status", theirs: their, ours }];
+}
+
+// ---- Invoices and hours -------------------------------------------------------------
+
+export type TheirInvoice = { invoiceStatus: string; amounts: { invoiceBalance: number; total: number } };
+
+/** Jobber has two names for sent and not due yet. */
+const INVOICE_STATUSES: Record<string, string> = { draft: "draft", awaiting_payment: "sent", sent_not_due: "sent", past_due: "overdue", paid: "paid", voided: "void" };
+
+/** What was paid and the status. The amounts themselves are compareTotals' business. */
+export function compareInvoice(invoice: InvoiceLike, theirs: TheirInvoice, today = businessDateString()): Difference[] {
+  if (theirs.invoiceStatus === "bad_debt") return [{ field: "Status", theirs: "Bad debt", ours: invoiceStatusLabel(invoiceDisplayStatus(invoice, today)), gap: GAPS.badDebt }];
+  const balance = invoiceBalance(invoice);
+  if (invoice.status !== "void" && theirs.invoiceStatus !== "voided") {
+    // A different total moves the balance too, so compare what's been paid.
+    const theirPaid = cents(theirs.amounts.total) - cents(theirs.amounts.invoiceBalance);
+    if (theirPaid !== cents(invoice.total) - cents(balance)) {
+      return [{ field: "Balance", theirs: cash(cents(theirs.amounts.invoiceBalance)), ours: cash(cents(balance)) }];
+    }
+  }
+  const ours = invoiceDisplayStatus(invoice, today);
+  const their = INVOICE_STATUSES[theirs.invoiceStatus] ?? theirs.invoiceStatus;
+  return ours === their ? [] : [{ field: "Status", theirs: invoiceStatusLabel(their), ours: invoiceStatusLabel(ours) }];
+}
+
+/** `seconds`: how long Jobber says it was. */
+export function compareHours(entry: { clockIn: Date; clockOut: Date | null; breakMinutes: number | null }, seconds: number): Difference[] {
+  const theirs = Math.round(seconds / 60);
+  const ours = workedMinutes(entry);
+  return theirs === ours ? [] : [{ field: "Hours", theirs: formatHoursMinutes(theirs), ours: formatHoursMinutes(ours) }];
 }

@@ -1,7 +1,7 @@
 import { copiedFrom } from "@/lib/testing/check";
 
 // TESTING: under a record's title. Removed with the Testing page.
-export async function CopiedFromJobber({ kind, id }: { kind: "customer" | "request" | "quote" | "job"; id: string }) {
+export async function CopiedFromJobber({ kind, id }: { kind: "customer" | "request" | "quote" | "job" | "invoice"; id: string }) {
   const found = await copiedFrom(kind, id);
   if (!found) return null;
   return (

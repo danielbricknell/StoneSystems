@@ -9,6 +9,7 @@ if (url) {
   process.env.DATABASE_URL = url;
   process.env.SESSION_SECRET ??= "only-for-this-test-only-for-this-test";
   Object.assign(process.env, { JOBBER_CLIENT_ID: "id", JOBBER_CLIENT_SECRET: "secret", JOBBER_REDIRECT_URI: "http://localhost/cb" });
+  Object.assign(process.env, { QBO_CLIENT_ID: "id", QBO_CLIENT_SECRET: "secret", QBO_REDIRECT_URI: "http://localhost/qbo", QBO_ENVIRONMENT: "sandbox" });
 }
 const it = (name: string, fn: () => Promise<void>) => test(name, { skip: !url }, fn);
 
@@ -36,6 +37,31 @@ const jobber: Record<string, any[]> = { // eslint-disable-line @typescript-eslin
   visits: [visit("V1", ["U1", "U2"]), visit("V2", []), { ...visit("V3", ["U2"]), allDay: true, startAt: null, endAt: null, isComplete: false, visitStatus: "UNSCHEDULED", instructions: "Bring a ladder" }],
 };
 
+const J1 = { id: "J1", jobNumber: 7 };
+const invoice = (id: string, invoiceNumber: string, over = {}) => ({
+  id, invoiceNumber, subject: "Cameras", message: null, invoiceStatus: "past_due", issuedDate: at, dueDate: "2026-12-16T05:00:00Z", createdAt: at, jobberWebUri: "https://example.com/i",
+  client: { id: "C1" }, taxRate: null, jobs: { nodes: [] }, archivedJobs: { nodes: [J1] }, discount: null, taxDetails: null, lineItems: lines(10, 20), paymentRecords: { nodes: [] },
+  amounts: { subtotal: 30, discountAmount: 0, taxAmount: 0, total: 30, invoiceBalance: 30 }, ...over,
+});
+const payment = (id: string, amount: number) => ({ id, amount, entryDate: at, adjustmentType: "PAYMENT" });
+const time = (id: string, over = {}) => ({
+  id, startAt: at, endAt: "2026-12-01T16:30:00Z", finalDuration: 5400, ticking: false, label: null, timeSheetCategory: null, note: null, labourRate: 20, approved: true, createdAt: at,
+  user: { id: "U2", name: { full: "new@example.com" } }, approvedBy: { id: "U1" }, job: J1, ...over,
+});
+Object.assign(jobber, {
+  invoices: [
+    invoice("I1", "31"),
+    invoice("I2", "32", { invoiceStatus: "paid", amounts: { subtotal: 30, discountAmount: 0, taxAmount: 0, total: 30, invoiceBalance: 0 }, paymentRecords: { nodes: [payment("M1", 10), payment("M2", 20)] } }),
+    invoice("I3", "32"), // Jobber lets two have the same number
+    invoice("I4", "34", { jobs: { nodes: [{ id: "J2", jobNumber: 8 }] } }),
+    invoice("I5", "35", { archivedJobs: { nodes: [] } }),
+  ],
+  timeSheetEntries: [time("T1"), time("T2", { job: null, timeSheetCategory: "DRIVING", approved: false, approvedBy: null }), time("T3", { ticking: true, endAt: null, finalDuration: 0 })],
+  expenses: [{ id: "E1", title: "Cable", description: null, date: "2026-12-02T05:00:00Z", total: 12.5, createdAt: at, enteredBy: { id: "U2" }, reimbursableTo: null, linkedJob: J1 }],
+});
+
+/** What was sent to QuickBooks: "POST /invoice". */
+const toQuickBooks: string[] = [];
 let failOn: string | null = null;
 let tokenRequests = 0;
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -52,7 +78,7 @@ async function copyAll() {
 }
 async function totals() {
   const { prisma } = await load();
-  return Promise.all([prisma.user.count(), prisma.customer.count(), prisma.property.count(), prisma.serviceRequest.count(), prisma.quoteLineItem.count(), prisma.job.count(), prisma.jobLineItem.count(), prisma.appointment.count(), prisma.appointmentMember.count(), prisma.testingLink.count()]);
+  return Promise.all([prisma.user.count(), prisma.customer.count(), prisma.property.count(), prisma.serviceRequest.count(), prisma.quoteLineItem.count(), prisma.job.count(), prisma.jobLineItem.count(), prisma.appointment.count(), prisma.appointmentMember.count(), prisma.testingLink.count(), prisma.invoice.count(), prisma.invoiceLineItem.count(), prisma.payment.count(), prisma.timeEntry.count(), prisma.expense.count()]);
 }
 
 before(async () => {
@@ -64,6 +90,13 @@ before(async () => {
       tokenRequests++;
       await new Promise((r) => setTimeout(r, 50));
       return json({ access_token: "fresh", refresh_token: `next-${tokenRequests}`, expires_in: 3600 });
+    }
+    const qbo = /quickbooks\.api\.intuit\.com\/v3\/company\/\w+(\/\w+)/.exec(String(target));
+    if (qbo) {
+      const method = init.method ?? "GET";
+      toQuickBooks.push(`${method} ${qbo[1]}`);
+      if (qbo[1] === "/query") return json({ QueryResponse: { Item: [{ Id: "1", Name: "Services", Type: "Service" }] } });
+      return json({ Customer: { Id: "9", DisplayName: "Customer C1" }, Invoice: { Id: "50", SyncToken: "0" }, Payment: { Id: "60" } });
     }
     const { query, variables } = JSON.parse(String(init.body));
     const root = /\{ (\w+)\(first/.exec(query)![1]!;
@@ -106,7 +139,7 @@ it("a copy that stops keeps its place, and marks nothing as gone or fixed", asyn
   assert.equal(done.state, "complete");
   assert.equal(done.counts.customer, 3, "carried on instead of starting again");
   assert.equal(await prisma.testingRun.count(), 1);
-  assert.equal(await prisma.testingFinding.count({ where: { status: { not: "fixed" } } }), 0);
+  assert.equal(await prisma.testingFinding.count({ where: { status: { not: "fixed" }, kind: { not: "invoice" } } }), 0);
 });
 
 it("everything arrives, linked together", async () => {
@@ -163,4 +196,91 @@ it("two copies at once don't double anything", async () => {
   const states = (await Promise.all([continueCopy(a.runId, soon()), continueCopy(b.runId, soon())])).map((p) => p.state);
   assert.ok(states.includes("complete"), states.join());
   assert.deepEqual(await totals(), before);
+});
+
+it("invoices arrive with their payments; what we can't hold is listed", async () => {
+  const { prisma } = await load();
+  const [open, paid] = await Promise.all([31, 32].map((number) => prisma.invoice.findUniqueOrThrow({ where: { number }, include: { job: true, payments: true, lineItems: { orderBy: { createdAt: "asc" } } } })));
+  assert.deepEqual([open!.job.number, open!.status, Number(open!.total), open!.issueDate, open!.dueDate, open!.termsDays], [7, "sent", 30, "2026-12-01", "2026-12-16", 15]);
+  assert.deepEqual(open!.lineItems.map((l) => l.description), ["Item 1", "Item 2"]);
+  assert.deepEqual([paid!.status, paid!.payments.map((p) => Number(p.amount)).sort(), paid!.payments[0]!.recordedBy], ["paid", [10, 20], null]);
+  assert.equal(await prisma.invoice.count(), 2);
+  const listed = await prisma.testingFinding.findMany({ where: { kind: "invoice", field: "Can't be copied", status: "new" }, orderBy: { externalId: "asc" } });
+  assert.deepEqual(listed.map((f) => f.externalId), ["I3", "I4", "I5"]);
+  assert.match(listed[0]!.ours!, /number 32/);
+  assert.match(listed[1]!.ours!, /#7 and #8|#8 and #7/);
+});
+
+it("hours and expenses arrive; a timer that's running waits", async () => {
+  const { prisma } = await load();
+  const entries = await prisma.timeEntry.findMany({ include: { job: true, user: true, approver: true }, orderBy: { approvalStatus: "asc" } });
+  assert.equal(entries.length, 2);
+  const onJob = entries.find((e) => e.job)!;
+  const driving = entries.find((e) => !e.job)!;
+  assert.deepEqual([onJob.job!.number, onJob.user.email, onJob.approvalStatus, onJob.approver?.fullName, Number(onJob.laborRate)], [7, "new@example.com", "approved", "Owner", 20]);
+  assert.deepEqual([driving.category, driving.approvalStatus], ["Driving", "pending"]);
+  const expense = await prisma.expense.findFirstOrThrow({ include: { job: true, enterer: true } });
+  assert.deepEqual([expense.name, Number(expense.amount), expense.spentOn, expense.job?.number, expense.enterer.email], ["Cable", 12.5, "2026-12-02", 7, "new@example.com"]);
+  assert.equal(await prisma.testingFinding.count({ where: { kind: { in: ["time", "expense"] } } }), 0);
+
+  jobber.timeSheetEntries![2] = time("T3");
+  await copyAll();
+  assert.equal(await prisma.timeEntry.count(), 3, "it's copied once it's stopped");
+});
+
+it("a changed payment is changed here, and one recorded here stays", async () => {
+  const { prisma } = await load();
+  const { id } = await prisma.invoice.findUniqueOrThrow({ where: { number: 31 } });
+  const owner = await prisma.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+  await prisma.payment.create({ data: { invoiceId: id, amount: 1, method: "Check", paidOn: "2026-12-05", recordedBy: owner.id } });
+  jobber.invoices![0] = invoice("I1", "31", { paymentRecords: { nodes: [payment("M3", 4)] } });
+  await copyAll();
+  jobber.invoices![0] = invoice("I1", "31", { paymentRecords: { nodes: [payment("M3", 5)] } });
+  await copyAll();
+  const payments = await prisma.payment.findMany({ where: { invoiceId: id } });
+  assert.deepEqual(payments.map((p) => Number(p.amount)).sort(), [1, 5]);
+});
+
+it("an invoice we can't hold any more still counts as copied, and comes back without a double", async () => {
+  const { prisma } = await load();
+  const { isCopiedInvoice } = await import("./copied");
+  const { id } = await prisma.invoice.findUniqueOrThrow({ where: { number: 31 } });
+  const was = jobber.invoices![0]!;
+  jobber.invoices![0] = { ...was, jobs: { nodes: [{ id: "J1", jobNumber: 7 }, { id: "J2", jobNumber: 8 }] } };
+  await copyAll();
+  assert.equal(await prisma.testingFinding.count({ where: { externalId: "I1", field: "Can't be copied", status: "new" } }), 1);
+  assert.equal(await isCopiedInvoice(id), true);
+  jobber.invoices![0] = was;
+  await copyAll();
+  assert.equal((await prisma.testingLink.findFirstOrThrow({ where: { kind: "invoice", externalId: "I1" } })).localId, id);
+  assert.equal(await prisma.invoice.count({ where: { number: { lt: 90_000 } } }), 2);
+});
+
+it("copied invoices and payments never go to QuickBooks; our own still do", async () => {
+  const { prisma, encryptToken } = await load();
+  const { pushInvoice, linkCustomer, customersToReview, countCustomersToReview } = await import("../qbo-invoices");
+  const { pushPayment, pushPendingPayments } = await import("../qbo-payments");
+  const later = new Date(Date.now() + 3_600_000);
+  await prisma.qboConnection.create({ data: { realmId: "77", environment: "sandbox", accessTokenEnc: encryptToken("a"), refreshTokenEnc: encryptToken("r"), accessTokenExpiresAt: later, refreshTokenExpiresAt: later } });
+  const copied = await prisma.invoice.findUniqueOrThrow({ where: { number: 31 }, include: { job: true, payments: true } });
+
+  // Not linked to a QuickBooks customer: it isn't put up for review either.
+  assert.equal(await pushInvoice(copied.id), "off");
+  assert.notEqual((await prisma.customer.findUniqueOrThrow({ where: { id: copied.job.customerId } })).qboSyncStatus, "pending");
+  assert.deepEqual([(await customersToReview()).length, await countCustomersToReview()], [0, 0]);
+
+  const own = await prisma.invoice.create({ data: { number: 900, jobId: copied.jobId, status: "sent", total: 5, lineItems: { create: { description: "Ours", quantity: 1, unitPrice: 5, lineTotal: 5, taxable: false } } } });
+  const [review] = await customersToReview();
+  assert.deepEqual(review?.invoices.map((i) => i.number), [900]);
+  assert.deepEqual(await linkCustomer(copied.job.customerId, { id: "9" }), { pushed: 1, failed: 0 });
+  assert.ok((await prisma.invoice.findUniqueOrThrow({ where: { id: own.id } })).qboInvoiceId);
+  assert.equal(toQuickBooks.filter((r) => r === "POST /invoice").length, 1, "only ours");
+
+  // Linked now, and still nothing: retry, edit and payments all come through here.
+  assert.equal(await pushInvoice(copied.id), "off");
+  await prisma.invoice.update({ where: { id: copied.id }, data: { qboInvoiceId: "51", qboRealmId: "77" } });
+  assert.equal(await pushInvoice(copied.id), "off");
+  for (const p of copied.payments) assert.equal(await pushPayment(p.id), "off");
+  await pushPendingPayments(copied.id);
+  assert.equal(toQuickBooks.filter((r) => r.startsWith("POST")).length, 1);
 });
