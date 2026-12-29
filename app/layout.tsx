@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Montserrat } from "next/font/google";
+import localFont from "next/font/local";
 import Link from "next/link";
 import "./globals.css";
 import { getSession } from "@/lib/auth";
@@ -15,10 +15,29 @@ import { workTitle } from "@/lib/time-work";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { ClearOfflineData, OfflineSync } from "@/components/OfflineSync";
 
-const montserrat = Montserrat({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+// The font files are kept in the app (app/fonts) rather than downloaded from
+// Google by every build: a bad reply from Google failed a production deploy
+// on 2026-12-29.
+const montserrat = localFont({
+  src: "./fonts/montserrat-latin.woff2",
+  weight: "400 800",
   variable: "--font-montserrat",
+});
+
+// Letters such as ł and ş. Browsers only download it when a page has one.
+const montserratExtended = localFont({
+  src: "./fonts/montserrat-latin-ext.woff2",
+  weight: "400 800",
+  variable: "--font-montserrat-extended",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [
+    {
+      prop: "unicode-range",
+      value:
+        "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF",
+    },
+  ],
 });
 
 // The company name comes from Settings → Company Settings.
@@ -62,7 +81,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     : null;
 
   return (
-    <html lang="en" className={montserrat.variable}>
+    <html lang="en" className={`${montserrat.variable} ${montserratExtended.variable}`}>
       <body>
         <ServiceWorkerRegister />
         {session ? (
