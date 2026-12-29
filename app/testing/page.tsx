@@ -33,12 +33,13 @@ const MESSAGES: Record<string, { tone: "success" | "danger"; text: string }> = {
 // Admins only (middleware.ts). Errors and differences found while Stone
 // Systems is tested against Jobber; removed at the switch from Jobber.
 export default async function TestingPage({ searchParams }: { searchParams: SearchParams }) {
-  const [connection, findings, runs, due, settings] = await Promise.all([
+  const [connection, findings, runs, due, settings, notes] = await Promise.all([
     jobberConnection(),
     prisma.testingFinding.findMany(),
     lastRuns(),
     dailyCopyDue(),
     getSetting("testing.jobber"),
+    prisma.testingNote.count(),
   ]);
   const message = MESSAGES[param(searchParams, "error") || (["connected", "disconnected", "updated", "saved"].find((k) => param(searchParams, k)) ?? "")];
 
@@ -123,7 +124,7 @@ export default async function TestingPage({ searchParams }: { searchParams: Sear
       {shown.length === 0 ? (
         <p className="empty">{findings.length === 0 ? "Nothing found yet." : "Nothing here."}</p>
       ) : (
-        <form action={updateFindings}>
+        <form key={notes} action={updateFindings}>
           <input type="hidden" name="back" value={here} />
           <div className="table-scroll">
             <table className="table-clickable">

@@ -94,7 +94,7 @@ export default async function FindingPage({ params, searchParams }: { params: { 
             </p>
           </div>
         ))}
-        <form action={updateFindings} className="stack">
+        <form key={finding.notes.length} action={updateFindings} className="stack">
           <input type="hidden" name="id" value={finding.id} />
           <input type="hidden" name="back" value={`/testing/${finding.id}`} />
           <StatusFields value={finding.status} label="Status" />

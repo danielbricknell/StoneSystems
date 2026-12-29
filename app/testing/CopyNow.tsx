@@ -57,7 +57,7 @@ export function CopyNow({ auto }: { auto: boolean }) {
     };
   }, [auto, copy]);
 
-  const counts = Object.entries(progress?.counts ?? {}).filter(([kind]) => NAMES[kind]);
+  const counts = Object.entries(NAMES).flatMap(([kind, name]) => (progress?.counts[kind] ? [`${progress.counts[kind]!.toLocaleString("en-US")} ${name}`] : []));
   return (
     <>
       <button type="button" className="btn" onClick={() => void copy()} disabled={busy}>
@@ -67,7 +67,7 @@ export function CopyNow({ auto }: { auto: boolean }) {
         <p className={`notice ${error ? "notice-danger" : ""} copy-progress`} role="status">
           {error
             ? `The copy stopped: ${error} Everything up to there is saved. Copy now carries on from there.`
-            : `${progress?.doing ?? "Starting"}… ${counts.map(([kind, n]) => `${n.toLocaleString("en-US")} ${NAMES[kind]}`).join(", ")}`}
+            : `${progress?.doing ?? "Starting"}… ${counts.join(", ")}`}
         </p>
       )}
     </>
