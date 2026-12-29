@@ -30,7 +30,7 @@ export default async function MorePage() {
   const session = await requireSession();
   const isAdmin = isAdminRole(session.roleName);
 
-  const groups = groupsFor(isFieldTechRole(session.roleName))
+  const groups = groupsFor(isFieldTechRole(session.roleName), isAdmin)
     .map((group) => group.filter((item) => !TAB_HREFS.has(item.href)))
     .filter((group) => group.length > 0);
 

@@ -48,6 +48,7 @@ import { WITH_TEAM, teamNames, usualHours, visitEnd, visitStart, visitWhen } fro
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { LiveTimer } from "@/components/LiveTimer";
+import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const ATTACHMENT_CATEGORIES = [
   "before_photo",
@@ -216,6 +217,7 @@ export default async function JobDetailPage({
         <span className="record-number">Job #{job.number}</span>
         {job.title}
       </h1>
+      <CopiedFromJobber kind="job" id={job.id} />
 
       {searchParams.error && ERRORS[searchParams.error] && (
         <p className="notice notice-danger" role="alert">

@@ -3,6 +3,7 @@ import { keepConnectionAlive } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
 import { getItemSyncSummary } from "@/lib/settings";
 import { syncPaymentsFromQuickBooks } from "@/lib/qbo-payments";
+import { continueInBackground, dailyCopyDue } from "@/lib/testing/copy"; // TESTING
 
 // Items (and their stock) are also pulled from QuickBooks, at most this often,
 // so changes made in QuickBooks show up without anyone pressing Sync.
@@ -21,6 +22,8 @@ export async function GET(request: NextRequest) {
   if (secret && request.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  // TESTING: the daily copy of Jobber runs by itself, next to this.
+  if (await dailyCopyDue().catch(() => false)) await continueInBackground(request.nextUrl.origin);
   try {
     const result = await keepConnectionAlive();
     let items = "skipped";

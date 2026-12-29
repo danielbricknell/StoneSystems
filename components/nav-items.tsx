@@ -112,6 +112,7 @@ const PATHS = {
       <path d="M5 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5" />
     </>
   ),
+  testing: <path d="M9 3h6M10 3v6l-5.5 9.5A1.7 1.7 0 006 21h12a1.7 1.7 0 001.5-2.5L14 9V3M7.5 15h9" />, // TESTING
   logout: <path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10" />,
   plus: <path d="M12 5v14M5 12h14" />,
   chevron: <path d="M9 6l6 6-6 6" />,
@@ -122,7 +123,7 @@ export type IconName = keyof typeof PATHS;
 export const icon = (name: IconName, size = 18) => svg(PATHS[name], size);
 
 // Team and Settings live in the gear menu (top right), as in Jobber.
-export function groupsFor(isFieldTech: boolean): NavItem[][] {
+export function groupsFor(isFieldTech: boolean, isAdmin = false): NavItem[][] {
   if (isFieldTech) {
     return [
       [
@@ -157,6 +158,7 @@ export function groupsFor(isFieldTech: boolean): NavItem[][] {
       { href: "/expenses", label: "Expenses", icon: icon("expenses") },
       { href: "/time", label: "Timesheets", icon: icon("time") },
       { href: "/offices", label: "Offices", icon: icon("depots") },
+      ...(isAdmin ? [{ href: "/testing", label: "Testing", icon: icon("testing") }] : []), // TESTING
     ],
   ];
 }

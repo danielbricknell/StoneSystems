@@ -1,0 +1,454 @@
+// Copies Jobber into Stone Systems, one page at a time. Server-only.
+//
+// Each page is saved together with the place it got to, so a copy that stops
+// carries on where it was, and two at once can't save the same page twice.
+// Only a copy that read everything marks records as gone from Jobber.
+
+import { randomUUID } from "crypto";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../prisma";
+import { FIELD_TECH_ROLE } from "../roles";
+import { totalsFor } from "../totals";
+import { getSetting } from "../settings";
+import { jobberConnection, jobberRead } from "./jobber";
+import {
+  addressText, jobDiscount, jobStatus, mapLine, mapPricing, mapVisitTimes, quoteStatus, requestStatus, wholeNumber,
+  type JobberClient, type JobberJob, type JobberProperty, type JobberQuote, type JobberRequest, type JobberUser, type JobberVisit,
+} from "./map";
+import { compareEverything, reportProblem, settleError } from "./check";
+
+type Tx = Prisma.TransactionClient;
+type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+type Context = { runId: string; adminId: string };
+/** Our id for the record, or why it can't be held here. */
+type Saved = { localId: string } | { problem: string };
+type Stage<T extends { id: string } = { id: string }> = {
+  label: string;
+  query: string;
+  page: number; // records a page, kept under Jobber's cost limit
+  /** Jobber's own answers: they may change without the record having changed. */
+  answers?: (keyof T)[];
+  save: (tx: Tx, record: T, localId: string | null, context: Context) => Promise<Saved>;
+};
+
+const MAX_LINES = 100;
+const LINES = `lineItems(first: ${MAX_LINES}) { nodes { name description quantity unitPrice unitCost taxable OPTIONAL } }`;
+const PRICED = "discount { rate type } ";
+const TAX = "taxDetails { totalTaxAmount totalTaxRate { name tax } } property { id taxRate { tax components { tax } } }";
+const ADDRESS = "{ street1 street2 city province postalCode }";
+
+const list = (root: string, fields: string) =>
+  `query Copy($first: Int!, $after: String) { ${root}(first: $first, after: $after) { nodes { id ${fields} } pageInfo { hasNextPage endCursor } } }`;
+
+// ---- Helpers --------------------------------------------------------------------
+
+async function ours(tx: Tx, kind: string, external: { id: string } | null | undefined): Promise<string | null> {
+  if (!external) return null;
+  const link = await tx.testingLink.findUnique({ where: { kind_externalId: { kind, externalId: external.id } }, select: { localId: true } });
+  return link?.localId ?? null;
+}
+
+// Records made while testing step aside when Jobber uses their number.
+const MOVED_BY = 90_000;
+
+async function freeNumber(tx: Tx, table: "quotes" | "jobs", number: number, keep: string) {
+  const model = table === "quotes" ? tx.quote : tx.job;
+  const holder = await (model as typeof tx.job).findUnique({ where: { number }, select: { id: true } });
+  if (!holder || holder.id === keep) return;
+  let moved = MOVED_BY + number;
+  while (await (model as typeof tx.job).findUnique({ where: { number: moved }, select: { id: true } })) moved += MOVED_BY;
+  await (model as typeof tx.job).update({ where: { id: holder.id }, data: { number: moved } });
+}
+
+/** New quotes and jobs carry on from Jobber's highest number. */
+async function carryOnNumbers() {
+  for (const table of ["quotes", "jobs"] as const) {
+    await prisma.$executeRawUnsafe(
+      `SELECT setval('"${table}_number_seq"', GREATEST((SELECT COALESCE(max("number"), 1) FROM "${table}" WHERE "number" < ${MOVED_BY}), 1))`,
+    );
+  }
+}
+
+type LineTable = {
+  findMany(args: { where: object; orderBy: object; select: { id: true } }): Promise<{ id: string }[]>;
+  update(args: { where: { id: string }; data: object }): Promise<unknown>;
+  createMany(args: { data: object[] }): Promise<unknown>;
+  deleteMany(args: { where: object }): Promise<unknown>;
+};
+
+/** Lines are changed in place, by position: invoices point at job lines. */
+async function saveLines(table: unknown, parent: Record<string, string>, lines: ReturnType<typeof mapLine>[], createdAt: string) {
+  const model = table as LineTable;
+  const existing = await model.findMany({ where: parent, orderBy: { createdAt: "asc" }, select: { id: true } });
+  for (const [i, line] of lines.slice(0, existing.length).entries()) await model.update({ where: { id: existing[i]!.id }, data: line });
+  const extra = existing.slice(lines.length).map((l) => l.id);
+  if (extra.length) await model.deleteMany({ where: { id: { in: extra } } });
+  // Listed oldest first, so each is made a moment after the one before.
+  const start = new Date(createdAt).getTime();
+  const added = lines.slice(existing.length).map((line, i) => ({ ...line, ...parent, createdAt: new Date(start + existing.length + i) }));
+  if (added.length) await model.createMany({ data: added });
+}
+
+const tooManyLines = (record: { lineItems: { nodes: unknown[] } }) =>
+  record.lineItems.nodes.length >= MAX_LINES ? { problem: `It has ${MAX_LINES} lines or more, too many to copy.` } : null;
+
+// ---- The records, in the order they depend on each other ---------------------------
+
+const users: Stage<JobberUser> = {
+  label: "team",
+  page: 50,
+  query: list("users", "name { full } email { raw } phone { friendly } status"),
+  async save(tx, user, localId) {
+    const email = user.email.raw.trim() || `no-email-${user.id.replace(/[^A-Za-z0-9]/g, "")}@jobber.invalid`;
+    const active = user.status !== "DEACTIVATED";
+    if (!localId) {
+      const same = await tx.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } });
+      if (same) return { localId: same.id }; // already someone here: left exactly as they are
+      const role = await tx.role.findFirst({ where: { name: FIELD_TECH_ROLE }, select: { id: true } });
+      const depot = await tx.depot.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } });
+      if (!role || !depot) return { problem: "Stone Systems needs an office and the Field Tech role first." };
+      const made = await tx.user.create({
+        // No password: they can't sign in until someone sets them up.
+        data: { fullName: user.name.full, email, phone: user.phone?.friendly ?? null, roleId: role.id, depotId: depot.id, active },
+      });
+      return { localId: made.id };
+    }
+    // Someone we made, and nobody has set up since, follows Jobber.
+    await tx.user.updateMany({ where: { id: localId, passwordHash: null }, data: { fullName: user.name.full, phone: user.phone?.friendly ?? null, active } });
+    return { localId };
+  },
+};
+
+const customers: Stage<JobberClient> = {
+  label: "customers",
+  page: 40,
+  query: list(
+    "clients",
+    `name phone email createdAt jobberWebUri billingAddress ${ADDRESS}
+     contacts(first: 10) { nodes { name role isBillingContact phones(first: 1) { nodes { friendly } } emails(first: 1) { nodes { address } } } }`,
+  ),
+  async save(tx, client, localId) {
+    const id = localId ?? randomUUID();
+    const data = { name: client.name.trim() || "(no name)", billingAddress: addressText(client.billingAddress), phone: client.phone, email: client.email };
+    await tx.customer.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(client.createdAt) }, update: data });
+    // Matched by name; people someone added here stay.
+    const known = new Map((await tx.contact.findMany({ where: { customerId: id } })).map((c) => [c.name, c.id]));
+    const contacts = client.contacts.nodes.filter((c) => c.name?.trim());
+    const main = Math.max(0, contacts.findIndex((c) => c.isBillingContact));
+    for (const [i, c] of contacts.entries()) {
+      const name = c.name!.trim();
+      const details = { role: c.role, phone: c.phones.nodes[0]?.friendly ?? null, email: c.emails.nodes[0]?.address ?? null, isPrimary: i === main };
+      const contactId = known.get(name);
+      if (contactId) await tx.contact.update({ where: { id: contactId }, data: details });
+      else known.set(name, (await tx.contact.create({ data: { customerId: id, name, ...details } })).id);
+    }
+    return { localId: id };
+  },
+};
+
+const properties: Stage<JobberProperty> = {
+  label: "properties",
+  page: 100,
+  query: list("properties", `name jobberWebUri client { id } address ${ADDRESS}`),
+  async save(tx, property, localId) {
+    const customerId = await ours(tx, "customer", property.client);
+    if (!customerId) return { problem: "Its customer couldn't be found." };
+    const id = localId ?? randomUUID();
+    const data = { customerId, label: property.name || null, address: addressText(property.address) };
+    await tx.property.upsert({ where: { id }, create: { id, ...data }, update: data });
+    return { localId: id };
+  },
+};
+
+const requests: Stage<JobberRequest> = {
+  label: "requests",
+  page: 50,
+  query: list("requests", "title requestStatus source createdAt jobberWebUri contactName email phone client { id } property { id }"),
+  answers: ["requestStatus"],
+  async save(tx, request, localId, { adminId }) {
+    const id = localId ?? randomUUID();
+    const propertyId = await ours(tx, "property", request.property);
+    const property = propertyId ? await tx.property.findUnique({ where: { id: propertyId }, select: { address: true } }) : null;
+    const data = {
+      title: request.title, status: requestStatus(request.requestStatus), customerName: request.contactName, customerEmail: request.email, customerPhone: request.phone,
+      matchedCustomerId: await ours(tx, "customer", request.client), propertyId, propertyAddress: property?.address ?? null,
+    };
+    await tx.serviceRequest.upsert({
+      where: { id },
+      create: { id, ...data, source: "office", createdBy: adminId, receivedAt: new Date(request.createdAt), createdAt: new Date(request.createdAt) },
+      update: data,
+    });
+    return { localId: id };
+  },
+};
+
+const quotes: Stage<JobberQuote> = {
+  label: "quotes",
+  page: 10,
+  query: list(
+    "quotes",
+    `quoteNumber title message quoteStatus sentAt createdAt jobberWebUri client { id } request { id } salesperson { id }
+     amounts { subtotal discountAmount taxAmount total depositAmount } ${PRICED} ${TAX} ${LINES.replace("OPTIONAL", "optional")}`,
+  ),
+  answers: ["amounts"],
+  async save(tx, quote, localId, { adminId }) {
+    const number = wholeNumber(quote.quoteNumber);
+    const full = tooManyLines(quote);
+    if (full) return full;
+    if (number === null) return { problem: `Our quote numbers are whole numbers; this one is "${quote.quoteNumber}".` };
+    const customerId = await ours(tx, "customer", quote.client);
+    if (!customerId) return { problem: "Its customer couldn't be found." };
+    const id = localId ?? randomUUID();
+    await freeNumber(tx, "quotes", number, id);
+    const lines = quote.lineItems.nodes.map(mapLine);
+    const pricing = mapPricing(quote);
+    const data = {
+      number, customerId, propertyId: await ours(tx, "property", quote.property), title: quote.title || null, status: quoteStatus(quote.quoteStatus),
+      notes: quote.message, ...pricing, total: totalsFor(lines, pricing).total, sentAt: quote.sentAt ? new Date(quote.sentAt) : null,
+      createdBy: (await ours(tx, "user", quote.salesperson)) ?? adminId,
+    };
+    await tx.quote.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(quote.createdAt) }, update: data });
+    await saveLines(tx.quoteLineItem, { quoteId: id }, lines, quote.createdAt);
+    const requestId = await ours(tx, "request", quote.request);
+    // A request leads to one quote here, and the other way round.
+    if (requestId && !(await tx.serviceRequest.findUnique({ where: { convertedQuoteId: id } }))) {
+      await tx.serviceRequest.updateMany({ where: { id: requestId, convertedQuoteId: null }, data: { convertedQuoteId: id } });
+    }
+    return { localId: id };
+  },
+};
+
+const jobs: Stage<JobberJob> = {
+  label: "jobs",
+  page: 10,
+  query: list(
+    "jobs",
+    `jobNumber title instructions jobStatus jobType billingType startAt endAt completedAt createdAt jobberWebUri total
+     client { id } quote { id } request { id } ${TAX} ${LINES.replace("OPTIONAL", "")}`,
+  ),
+  async save(tx, job, localId) {
+    const full = tooManyLines(job);
+    if (full) return full;
+    const customerId = await ours(tx, "customer", job.client);
+    const propertyId = await ours(tx, "property", job.property);
+    if (!customerId || !propertyId) return { problem: "Its customer or property couldn't be found." };
+    const id = localId ?? randomUUID();
+    await freeNumber(tx, "jobs", job.jobNumber, id);
+    const quoteId = await ours(tx, "quote", job.quote);
+    const quote = quoteId ? await tx.quote.findUnique({ where: { id: quoteId }, select: { discountType: true, discountValue: true } }) : null;
+    const lines = job.lineItems.nodes.map(mapLine);
+    const tax = mapPricing({ discount: null, taxDetails: job.taxDetails });
+    const data = {
+      number: job.jobNumber, customerId, propertyId, type: "small_job" as const, status: jobStatus(job), title: job.title?.trim() || `Job #${job.jobNumber}`,
+      description: job.instructions, scheduledStart: job.startAt ? new Date(job.startAt) : null, scheduledEnd: job.endAt ? new Date(job.endAt) : null,
+      actualEnd: job.completedAt ? new Date(job.completedAt) : null, ...tax, ...jobDiscount(lines, job, quote),
+    };
+    await tx.job.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(job.createdAt) }, update: data });
+    await saveLines(tx.jobLineItem, { jobId: id }, lines, job.createdAt);
+    if (quoteId) await tx.quote.update({ where: { id: quoteId }, data: { jobId: id } });
+    const requestId = await ours(tx, "request", job.request);
+    if (requestId && !(await tx.serviceRequest.findUnique({ where: { convertedJobId: id } }))) {
+      await tx.serviceRequest.updateMany({ where: { id: requestId, convertedJobId: null }, data: { convertedJobId: id } });
+    }
+    return { localId: id };
+  },
+};
+
+const visits: Stage<JobberVisit> = {
+  label: "visits",
+  page: 100,
+  query: list("visits", "allDay startAt endAt isComplete visitStatus instructions createdAt job { id jobNumber } assignedUsers(first: 15) { nodes { id } }"),
+  answers: ["visitStatus"],
+  async save(tx, visit, localId) {
+    const jobId = await ours(tx, "job", visit.job);
+    if (!jobId) return { problem: "Its job couldn't be found." };
+    const times = mapVisitTimes(visit);
+    if ("problem" in times) return { problem: times.problem! };
+    const id = localId ?? randomUUID();
+    const data = { jobId, ...times, instructions: visit.instructions, status: visit.isComplete ? ("done" as const) : ("scheduled" as const) };
+    await tx.appointment.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(visit.createdAt) }, update: data });
+    const team = new Set<string>();
+    for (const member of visit.assignedUsers?.nodes ?? []) {
+      const userId = await ours(tx, "user", member);
+      if (userId) team.add(userId);
+    }
+    await tx.appointmentMember.deleteMany({ where: { appointmentId: id } });
+    await tx.appointmentMember.createMany({ data: [...team].map((userId) => ({ appointmentId: id, userId })) });
+    return { localId: id };
+  },
+};
+
+const STAGES = { user: users, customer: customers, property: properties, request: requests, quote: quotes, job: jobs, visit: visits } as const;
+type Kind = keyof typeof STAGES;
+const ORDER = Object.keys(STAGES) as Kind[];
+const ROOTS: Record<Kind, string> = { user: "users", customer: "clients", property: "properties", request: "requests", quote: "quotes", job: "jobs", visit: "visits" };
+const CHECK = "check"; // everything read: compare next
+const COMPARING = "comparing";
+
+// ---- Running ------------------------------------------------------------------------
+
+export type CopyProgress = { runId: string; state: "more" | "complete" | "failed" | "busy"; doing: string; counts: Record<string, number>; error?: string };
+
+// A run nobody has moved on for this long has stopped.
+const STOPPED_MS = 2 * 60 * 1000;
+// An unfinished run older than this is left; a new one reads everything again.
+const TOO_OLD_MS = 6 * 60 * 60 * 1000;
+
+/** Starts a copy, or takes up one that stopped. "busy": one is running now, and it isn't `carryOn`. */
+export async function startCopy({ carryOn }: { carryOn?: string | null } = {}): Promise<{ runId: string; busy: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(731001)`;
+    const last = await tx.testingRun.findFirst({ orderBy: { startedAt: "desc" } });
+    if (last && last.status !== "complete") {
+      if (last.status === "running" && last.id !== carryOn && Date.now() - last.progressAt.getTime() < STOPPED_MS) return { runId: last.id, busy: true };
+      const old = Date.now() - last.startedAt.getTime() > TOO_OLD_MS;
+      await tx.testingRun.update({
+        where: { id: last.id },
+        data: old ? { status: "failed", error: last.error ?? "It stopped and wasn't continued.", finishedAt: last.finishedAt ?? new Date() }
+          : { status: "running", error: null, finishedAt: null, progressAt: new Date() },
+      });
+      if (!old) return { runId: last.id, busy: false };
+    }
+    const run = await tx.testingRun.create({ data: { status: "running", stage: ORDER[0]! } });
+    return { runId: run.id, busy: false };
+  });
+}
+
+const without = (record: object, keys: readonly PropertyKey[] = []) =>
+  sorted(Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key))));
+
+/** The same text for the same content; the database keeps keys in its own order. */
+function sorted(value: unknown): string {
+  return JSON.stringify(value, (_, v) =>
+    v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
+  );
+}
+
+const LOCAL: Record<Kind, (tx: Tx, ids: string[]) => Promise<{ id: string }[]>> = {
+  user: (tx, ids) => tx.user.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  customer: (tx, ids) => tx.customer.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  property: (tx, ids) => tx.property.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  request: (tx, ids) => tx.serviceRequest.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  quote: (tx, ids) => tx.quote.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  job: (tx, ids) => tx.job.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+  visit: (tx, ids) => tx.appointment.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+};
+
+async function savePage(kind: Kind, records: { id: string }[], context: Context, tx: Tx) {
+  const stage = STAGES[kind] as unknown as Stage;
+  const links = new Map(
+    (await tx.testingLink.findMany({ where: { kind, externalId: { in: records.map((r) => r.id) } } })).map((l) => [l.externalId, l]),
+  );
+  const here = new Set((await LOCAL[kind](tx, [...links.values()].flatMap((l) => l.localId ?? []))).map((r) => r.id));
+  const unchanged: string[] = [];
+  for (const record of records) {
+    const link = links.get(record.id);
+    const localId = link?.localId && here.has(link.localId) ? link.localId : null;
+    const data = record as unknown as Prisma.InputJsonValue;
+    if (link && localId && without(link.data as object, stage.answers) === without(record, stage.answers)) {
+      if (sorted(link.data) === sorted(record)) unchanged.push(link.id);
+      else await tx.testingLink.update({ where: { id: link.id }, data: { data, seenRunId: context.runId, removedAt: null } });
+      continue;
+    }
+    const saved = await stage.save(tx, record, localId, context);
+    const fields = { data, seenRunId: context.runId, removedAt: null, localId: "localId" in saved ? saved.localId : null, problem: "problem" in saved ? saved.problem : null };
+    await tx.testingLink.upsert({
+      where: { kind_externalId: { kind, externalId: record.id } },
+      create: { kind, externalId: record.id, ...fields },
+      update: fields,
+    });
+  }
+  if (unchanged.length) await tx.testingLink.updateMany({ where: { id: { in: unchanged } }, data: { seenRunId: context.runId, removedAt: null } });
+}
+
+/** Moves a copy on until it's done or `until` is reached. */
+export async function continueCopy(runId: string, until: Date): Promise<CopyProgress> {
+  let run = await prisma.testingRun.findUniqueOrThrow({ where: { id: runId } });
+  const progress = (state: CopyProgress["state"], error?: string): CopyProgress => ({
+    runId, state, error, counts: run.counts as Record<string, number>,
+    doing: run.stage in STAGES ? `Copying ${STAGES[run.stage as Kind].label}` : "Comparing",
+  });
+  if (run.status !== "running") return progress(run.status as "complete" | "failed", run.error ?? undefined);
+
+  try {
+    const admin = await prisma.user.findFirstOrThrow({ where: { role: { name: "Admin" }, active: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
+    while (run.stage in STAGES) {
+      if (new Date() >= until) return progress("more");
+      const kind = run.stage as Kind;
+      const answer = await jobberRead<Record<string, Page<{ id: string }>>>(STAGES[kind].query, { first: STAGES[kind].page, after: run.cursor });
+      const { nodes, pageInfo } = answer[ROOTS[kind]]!;
+      const next = pageInfo.hasNextPage ? { stage: kind, cursor: pageInfo.endCursor } : { stage: ORDER[ORDER.indexOf(kind) + 1] ?? CHECK, cursor: null };
+      const counts = { ...(run.counts as Record<string, number>) };
+      counts[kind] = (counts[kind] ?? 0) + nodes.length;
+
+      const { cursor, stage } = run;
+      const moved = await prisma.$transaction(
+        async (tx) => {
+          // Only whoever is still at this place may save the page.
+          const mine = await tx.testingRun.updateMany({
+            where: { id: runId, status: "running", stage, cursor },
+            data: { ...next, counts, progressAt: new Date() },
+          });
+          if (mine.count === 0) return false;
+          await savePage(kind, nodes, { runId, adminId: admin.id }, tx);
+          return true;
+        },
+        { maxWait: 20_000, timeout: 60_000 },
+      );
+      if (!moved) return progress("busy");
+      run = await prisma.testingRun.findUniqueOrThrow({ where: { id: runId } });
+    }
+    if (new Date() >= until) return progress("more");
+
+    const mine = await prisma.testingRun.updateMany({
+      where: { id: runId, status: "running", OR: [{ stage: CHECK }, { stage: COMPARING, progressAt: { lt: new Date(Date.now() - STOPPED_MS) } }] },
+      data: { stage: COMPARING, progressAt: new Date() },
+    });
+    if (mine.count === 0) return progress("busy");
+    await prisma.testingLink.updateMany({ where: { kind: { in: ORDER }, seenRunId: { not: runId }, removedAt: null }, data: { removedAt: new Date() } });
+    await carryOnNumbers();
+    await compareEverything();
+    await settleError("copy");
+    run = await prisma.testingRun.update({ where: { id: runId }, data: { status: "complete", finishedAt: new Date(), progressAt: new Date() } });
+    return progress("complete");
+  } catch (err) {
+    const error = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+    console.error("Copying Jobber failed:", err);
+    run = await prisma.testingRun.update({ where: { id: runId }, data: { status: "failed", error, finishedAt: new Date(), ...(run.stage in STAGES ? {} : { stage: CHECK }) } });
+    await reportProblem("copy", "Copying from Jobber", `Stopped while ${progress("failed").doing.toLowerCase()}: ${error}`);
+    return progress("failed", error);
+  }
+}
+
+export async function lastRuns() {
+  const [last, complete] = await Promise.all([
+    prisma.testingRun.findFirst({ orderBy: { startedAt: "desc" } }),
+    prisma.testingRun.findFirst({ where: { status: "complete" }, orderBy: { startedAt: "desc" } }),
+  ]);
+  return { last, complete };
+}
+
+// ---- Once a day -----------------------------------------------------------------------
+
+const DAILY_GAP_MS = 20 * 60 * 60 * 1000;
+
+/** Whether the daily copy should start, or carry on. */
+export async function dailyCopyDue(): Promise<boolean> {
+  const { daily } = await getSetting("testing.jobber");
+  if (!daily || !(await jobberConnection())) return false;
+  const { last } = await lastRuns();
+  if (!last || last.status === "running") return true;
+  // A failed one isn't tried over and over; it's in the list of errors.
+  return Date.now() - last.startedAt.getTime() > DAILY_GAP_MS;
+}
+
+/** Asks the server to do the next part in a request of its own; one is too short for a whole copy. */
+export async function continueInBackground(origin: string, runId?: string): Promise<void> {
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const secret = process.env.CRON_SECRET;
+  const sent = fetch(`${host ? `https://${host}` : origin}/api/cron/testing-copy${runId ? `?run=${runId}` : ""}`, {
+    headers: secret ? { authorization: `Bearer ${secret}` } : {},
+    cache: "no-store",
+  }).catch((err) => console.error("The daily copy couldn't carry on:", err));
+  await Promise.race([sent, new Promise((resolve) => setTimeout(resolve, 2000))]);
+}

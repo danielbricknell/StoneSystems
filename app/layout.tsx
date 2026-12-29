@@ -68,7 +68,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         {session ? (
           <div className="app-shell">
             <OfflineSync userId={session.userId} />
-            <SidebarNav isFieldTech={isFieldTechRole(session.roleName)} />
+            <SidebarNav isFieldTech={isFieldTechRole(session.roleName)} isAdmin={isAdminRole(session.roleName)} />
             <div className="app-main">
               <header className="topbar">
                 <form action="/search" method="get" className="topbar-search">

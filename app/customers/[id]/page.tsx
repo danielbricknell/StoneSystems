@@ -24,6 +24,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { MoreMenu } from "@/components/MoreMenu";
 import { addContact, addProperty, deleteCustomer } from "../actions";
 import { ContactFields } from "../ContactFields";
+import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const WORK_TABS = [
   { key: "", label: "All" },
@@ -191,6 +192,7 @@ export default async function CustomerDetailPage({
         </div>
       </div>
       <h1 className="record-title">{customer.name}</h1>
+      <CopiedFromJobber kind="customer" id={customer.id} />
 
       <div className="record-layout">
         <div>

@@ -932,3 +932,91 @@ model QboConnection {
 
   @@map("qbo_connections")
 }
+
+// ---------------------------------------------------------------------------
+// TESTING: copying Jobber and tracking errors and differences, until the
+// switch from Jobber. Everything named testing_ goes when the Testing page does.
+// ---------------------------------------------------------------------------
+
+model TestingConnection {
+  system               String   @id // "jobber"
+  accountName          String?  @map("account_name")
+  accessTokenEnc       String   @map("access_token_enc")
+  refreshTokenEnc      String   @map("refresh_token_enc")
+  accessTokenExpiresAt DateTime @map("access_token_expires_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("testing_connections")
+}
+
+// One Jobber record and ours. `data` is Jobber's record as read, its own
+// answers (totals, status) included.
+model TestingLink {
+  id         String    @id @default(uuid()) @db.Uuid
+  kind       String // customer, property, user, request, quote, job, visit, ...
+  externalId String    @map("external_id")
+  localId    String?   @map("local_id") @db.Uuid // null: couldn't be copied
+  data       Json
+  problem    String? // why it couldn't be copied
+  seenRunId  String    @map("seen_run_id") @db.Uuid
+  removedAt  DateTime? @map("removed_at") // gone from Jobber
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([kind, externalId])
+  @@index([kind, localId])
+  @@map("testing_links")
+}
+
+model TestingRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  status     String // running, complete, failed
+  stage      String
+  cursor     String?
+  counts     Json      @default("{}")
+  error      String?
+  startedAt  DateTime  @default(now()) @map("started_at")
+  progressAt DateTime  @default(now()) @map("progress_at")
+  finishedAt DateTime? @map("finished_at")
+
+  @@index([startedAt])
+  @@map("testing_runs")
+}
+
+model TestingFinding {
+  id              String   @id @default(uuid()) @db.Uuid
+  kind            String // quote, job, visit, ..., "error" or "report"
+  externalId      String   @map("external_id")
+  field           String
+  label           String // "Quote #1505"
+  theirs          String?
+  ours            String?
+  status          String   @default("new") // new, looking, explained, waiting, fixed
+  explainedTheirs String?  @map("explained_theirs")
+  explainedOurs   String?  @map("explained_ours")
+  fileUrl         String?  @map("file_url")
+  firstSeen       DateTime @default(now()) @map("first_seen")
+  lastSeen        DateTime @default(now()) @map("last_seen")
+
+  notes TestingNote[]
+
+  @@unique([kind, externalId, field])
+  @@index([status])
+  @@map("testing_findings")
+}
+
+model TestingNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  findingId String   @map("finding_id") @db.Uuid
+  author    String // name at the time; "Stone Systems" for the app's own
+  body      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  finding TestingFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([findingId])
+  @@map("testing_notes")
+}
