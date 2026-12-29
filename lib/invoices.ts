@@ -51,8 +51,9 @@ export const invoiceTitle = (invoice: { subject: string | null; jobs: { title: s
 type BilledLine = { lineTotal: number | { toNumber(): number }; taxable: boolean };
 
 /**
- * The lines, discount and tax of one invoice for several jobs, or null when
- * the jobs are taxed at different rates: an invoice has one.
+ * The lines, discount and tax of one invoice for several jobs, or null when it
+ * can't add up to what the jobs do: an invoice has one tax rate and one
+ * discount, which comes off every line.
  */
 export function combineJobs<L extends BilledLine>(jobs: (Pricing & { lineItems: L[] })[]) {
   const pricing = ({ discountType, discountValue, taxName, taxRate }: Pricing) => ({
@@ -74,5 +75,9 @@ export function combineJobs<L extends BilledLine>(jobs: (Pricing & { lineItems: 
   const discount = samePercent
     ? { discountType: "percent" as const, discountValue: first!.discountValue }
     : { discountType: amount > 0 ? ("amount" as const) : null, discountValue: amount > 0 ? amount : null };
-  return { lines, pricing: pricing({ ...discount, taxName: taxed[0]?.taxName ?? null, taxRate: taxed[0]?.taxRate }) };
+  const combined = pricing({ ...discount, taxName: taxed[0]?.taxName ?? null, taxRate: taxed[0]?.taxRate });
+  const apart = jobs.reduce((sum, job) => sum + totalsFor(job.lineItems, job).total, 0);
+  // Rounding each job by itself can differ by a cent a job.
+  if (Math.round(Math.abs(totalsFor(lines, combined).total - apart) * 100) > jobs.length) return null;
+  return { lines, pricing: combined };
 }

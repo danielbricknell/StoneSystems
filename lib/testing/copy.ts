@@ -288,11 +288,11 @@ const visits: Stage<JobberVisit> = {
 };
 
 const MAX_PAYMENTS = 50;
-const MAX_JOBS = 20;
+const MAX_JOBS = 10;
 
 const invoices: Stage<JobberInvoice> = {
   label: "invoices",
-  page: 8,
+  page: 7,
   query: list(
     "invoices",
     `invoiceNumber subject message invoiceStatus issuedDate dueDate createdAt jobberWebUri client { id }

@@ -123,7 +123,7 @@ export default async function InvoicePage({
                 action={voidInvoice.bind(null, invoice.id)}
                 label="Void"
                 confirmLabel="Void"
-                question="Void this invoice? The job can then be invoiced again."
+                question={invoice.jobs.length ? "Void this invoice? What it was for can then be invoiced again." : "Void this invoice?"}
                 className="row-menu-item danger"
               />
             )}

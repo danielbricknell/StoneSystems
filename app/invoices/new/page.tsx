@@ -6,13 +6,14 @@ import { withInvoices } from "@/lib/job-billing";
 import { scheduleState } from "@/lib/payment-schedule";
 import { totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, jobListStatus, jobStatusLabel } from "@/lib/work-status";
+import { SubmitButton } from "@/components/SubmitButton";
 import { createInvoiceFromForm } from "../actions";
 
 const ERRORS: Record<string, string> = {
   customers: "Those jobs belong to different customers. An invoice is for one customer.",
   schedule: "A job billed in parts needs its own invoice. Tick only that job.",
   invoiced: "One of those jobs already has an invoice.",
-  tax: "Those jobs have different tax rates, and an invoice has one. Invoice them separately.",
+  tax: "The tax and discounts of those jobs don't fit on one invoice. Invoice them separately.",
 };
 
 // As in Jobber: choose the customer, then tick the jobs to invoice, or none
@@ -171,9 +172,7 @@ async function ChooseJobs({ customer }: { customer: Chosen }) {
         <Link href="/invoices/new" className="btn btn-secondary">
           Back
         </Link>
-        <button type="submit" className="btn">
-          Create Invoice
-        </button>
+        <SubmitButton>Create Invoice</SubmitButton>
       </div>
     </form>
   );

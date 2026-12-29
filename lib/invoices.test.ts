@@ -22,6 +22,17 @@ test("jobs taxed at different rates can't share an invoice", () => {
   assert.equal(combineJobs([job([line(100)]), job([line(50)], { taxRate: 6.75 })]), null);
 });
 
+test("discounts that would change the tax can't share an invoice", () => {
+  const half = { discountType: "percent" as const, discountValue: 50 };
+  assert.equal(combineJobs([job([line(1000)], half), job([line(1000, false)])]), null);
+  assert.equal(combineJobs([job([line(1000)]), job([line(1000, false)], half)]), null);
+});
+
+test("a cent of rounding doesn't keep jobs apart", () => {
+  const ten = { discountType: "percent" as const, discountValue: 10 };
+  assert.ok(combineJobs([job([line(10.05)], ten), job([line(10.05)], ten), job([line(0.07)], ten)]));
+});
+
 test("discounts: the same percent stays one, otherwise they're added up", () => {
   const ten = { discountType: "percent" as const, discountValue: 10 };
   assert.equal(combineJobs([job([line(100)], ten), job([line(50)], ten)])!.pricing.discountType, "percent");
