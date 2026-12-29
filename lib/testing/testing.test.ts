@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addressText, invoiceFacts, jobDiscount, jobStatus, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes, partsOfRate, roundedLines, sharesDiscount, wholeNumber } from "./map";
-import { CAUSES, compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus } from "./compare";
+import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus } from "./compare";
 import { nextFinding, type Finding } from "./findings";
 
 const line = (over = {}) => ({ name: "CAM-1", description: "Camera", quantity: 1, unitPrice: 10, unitCost: null, taxable: true, ...over });
@@ -66,10 +66,8 @@ test("the real differences found by hand are recognised", () => {
   const lines = [...taxed(596.5, 298.23)];
   const theirs = { subtotal: 894.73, discount: 87.98, tax: 43.24, total: 850.01 };
   const off = { discountType: "amount" as const, discountValue: 87.98, taxName: "NC", taxRate: 7.25, taxAmount: 43.24 };
-  assert.deepEqual(compareTotals(lines, off, theirs), [{ field: "Total", theirs: "$850.01", ours: "$849.99", cause: CAUSES.jobberSum }]);
-  // A real mistake, or a total we only know by itself, isn't explained away.
-  assert.equal(compareTotals(lines, off, { ...theirs, tax: 43 })[0]!.cause, undefined);
-  assert.equal(compareTotals(lines, off, { total: 850.01 })[0]!.cause, undefined);
+  assert.deepEqual(compareTotals(lines, off, theirs), [{ field: "Total", theirs: "$850.01", ours: "$849.99" }]);
+  assert.deepEqual(compareTotals(lines, { ...off, billedTotal: 850.01 }, theirs), []);
 });
 
 test("which discount rule an invoice was made with", () => {

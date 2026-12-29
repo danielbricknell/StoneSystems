@@ -31,8 +31,9 @@ async function requireOpenQuote(quoteId: string) {
   return quote;
 }
 
+// After its lines, discount or tax changed: a tax that was copied no longer fits.
 async function updateTotal(tx: Prisma.TransactionClient, quoteId: string) {
-  const quote = await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, include: { lineItems: true } });
+  const quote = await tx.quote.update({ where: { id: quoteId }, data: { taxAmount: null }, include: { lineItems: true } });
   await tx.quote.update({ where: { id: quoteId }, data: { total: totalsFor(countedLines(quote.lineItems), quote).total } });
 }
 
@@ -71,7 +72,7 @@ export async function updateQuote(quoteId: string, formData: FormData) {
       where: { id: quoteId },
       data: { title: str(formData, "title"), propertyId, notes: str(formData, "notes"), expiresAt: dateOrNull(formData, "expiresAt"), ...tax },
     });
-    await updateTotal(tx, quoteId);
+    if ("taxRate" in tax) await updateTotal(tx, quoteId);
   });
   refreshQuote(quoteId);
   redirect(`/quotes/${quoteId}`);
@@ -109,7 +110,7 @@ export async function createSimilarQuote(quoteId: string) {
       title: quote.title,
       notes: quote.notes,
       createdBy: session.userId,
-      total: quote.total,
+      total: totalsFor(countedLines(quote.lineItems), pricingOf(quote)).total,
       ...pricingOf(quote),
       lineItems: {
         create: quote.lineItems.map((item) => ({
@@ -214,6 +215,7 @@ export async function convertQuoteToJob(quoteId: string) {
         // Jobber carries the quote's title over to the job.
         title: quote.title ?? `Job for ${quote.customer.name}`,
         ...pricingOf(quote),
+        taxAmount: quote.taxAmount,
       },
     });
 
