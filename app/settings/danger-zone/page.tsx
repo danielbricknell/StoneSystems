@@ -44,7 +44,8 @@ export default async function DangerZonePage({
         <p className="meta">
           Use this when switching QuickBooks companies (for example from the sandbox to the real
           company). Nothing is deleted in QuickBooks itself, and quotes, jobs and invoices keep their
-          line items, descriptions and prices. Disconnecting QuickBooks never deletes inventory; only
+          line items, descriptions and prices. The vendors of these items and their price history are
+          deleted too; the vendors themselves stay. Disconnecting QuickBooks never deletes inventory; only
           this button does.
         </p>
         <form action={deleteAllInventory} className="stack" autoComplete="off">

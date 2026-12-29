@@ -8,7 +8,7 @@ import { BUNDLE_TYPE, findBundle, summarizeBundle } from "@/lib/bundles";
 import { money } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
-
+import { PartVendors } from "@/components/PartVendors";
 
 export default async function InventoryItemPage({
   params,
@@ -52,13 +52,16 @@ export default async function InventoryItemPage({
       {item.qboItemType === BUNDLE_TYPE ? (
         <BundleDetails id={item.id} />
       ) : (
-        <InventoryItemForm
-          item={item}
-          depots={depots}
-          action={updateInventoryItem.bind(null, item.id)}
-          submitLabel="Save Changes"
-          error={searchParams.error}
-        />
+        <>
+          <InventoryItemForm
+            item={item}
+            depots={depots}
+            action={updateInventoryItem.bind(null, item.id)}
+            submitLabel="Save Changes"
+            error={searchParams.error}
+          />
+          <PartVendors itemId={item.id} error={searchParams.vendorError} />
+        </>
       )}
     </main>
   );
