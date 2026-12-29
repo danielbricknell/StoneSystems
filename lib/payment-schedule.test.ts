@@ -175,3 +175,15 @@ test("a discount that comes off the untaxed lines first still adds up over the i
     assert.equal(sum, Math.round(totalsFor(changed.lines, changed.pricing).total * 100));
   }
 });
+
+test("the sales tax is right when a discount bigger than the untaxed lines changes the plan", () => {
+  const lines = [line("a", 1, 1000), line("labor", 1, 500, false)];
+  const off = (discountValue: number) => ({ lines, pricing: pricing({ taxRate: 10, discountType: "amount", discountValue }) });
+  for (const [first, later] of [[300, 800], [800, 300], [0, 1200], [700, 500]] as const) {
+    const made = bill([off(first), off(later)], [50, 50]);
+    const tax = made.reduce((sum, m) => sum + m.totals.tax, 0);
+    assert.equal(made.at(-1)!.billed, made.at(-1)!.jobTotal);
+    assert.ok(Math.abs(tax - made.at(-1)!.jobTax) < 0.055, `${first} to ${later}: ${tax} for ${made.at(-1)!.jobTax}`);
+    assert.ok(!made[1]!.lines.some((l) => /^Tax diff/.test(l.description)));
+  }
+});

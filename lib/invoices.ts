@@ -79,7 +79,8 @@ export function combineJobs<L extends BilledLine>(jobs: (Pricing & { lineItems: 
     : { discountType: amount > 0 ? ("amount" as const) : null, discountValue: amount > 0 ? amount : null };
   const combined = pricing({ ...discount, taxName: taxed[0]?.taxName ?? null, taxRate: taxed[0]?.taxRate, taxParts: taxed[0]?.taxParts });
   const apart = jobs.reduce((sum, job) => sum + totalsFor(job.lineItems, pricing(job)).total, 0);
-  // Rounding each job by itself can differ by a cent a job.
-  if (Math.round(Math.abs(totalsFor(lines, combined).total - apart) * 100) > jobs.length) return null;
+  // Rounding each part of the tax for each job by itself can differ by a cent each time.
+  const roundings = jobs.length * Math.max(combined.taxParts.length, 1);
+  if (Math.round(Math.abs(totalsFor(lines, combined).total - apart) * 100) > roundings) return null;
   return { lines, pricing: combined };
 }

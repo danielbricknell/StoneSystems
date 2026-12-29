@@ -798,7 +798,7 @@ export default async function JobDetailPage({
           {!hasSchedule && !job.invoices.some(isActive) && (
             <form action={createInvoiceForJob} className={listedInvoices.length > 0 ? "divider-top" : undefined}>
               <button type="submit" className="btn">
-                Create Invoice ({money(totals.total)})
+                Create Invoice ({money(totalsFor(job.lineItems, { ...job, sharedDiscount: true }).total)})
               </button>
             </form>
           )}

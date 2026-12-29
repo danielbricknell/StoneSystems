@@ -111,3 +111,10 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - The live site had no tax rates, so new work would have had no tax. The next copy brings Jobber's rates and each property's rate.
   - `RULES` is 3, so the next copy saves everything again.
   - A rate in parts can skip a cent, so the last part payment sometimes can't reach what's left. Then its tax is set to make it fit (`tax_amount`).
+  - A review found, and it's fixed: a big discount given after the first part payment could put the wrong sales tax on the last one; saving the tax rates
+    could remove rates that properties use; Home left out the parts of a rate; "Create Invoice ($…)" on a job showed the job's total, not the invoice's.
+  - **Our choice, not checked in Jobber:** a draft quote, or a job without an invoice, gets the new property's tax when its property changes, unless
+    another tax was chosen on it.
+  - Work made in the app before this change (none on the live site) would get a new price on quotes and jobs with a discount.
+  - Left for later: saving a line on a part invoice whose tax was set can leave a few cents unbilled; the Testing page can briefly list a visit that
+    ends while a copy runs; more than 4 decimals in a part of a rate drops the parts.

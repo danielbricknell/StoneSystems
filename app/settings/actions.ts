@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { disconnect, fetchCompanyName, getConnection } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
 import { syncPaymentsFromQuickBooks } from "@/lib/qbo-payments";
-import { DELETE_INVENTORY_PHRASE, getSetting, setSetting } from "@/lib/settings";
+import { DELETE_INVENTORY_PHRASE, getSetting, lockTaxRates, setSetting } from "@/lib/settings";
 import { NUMBERED, nextNumber, setNextNumber } from "@/lib/record-numbers";
 import { runBackup } from "@/lib/backup";
 
@@ -189,12 +189,18 @@ export async function saveTaxRates(formData: FormData) {
     const rate = Math.round(parts.reduce((sum, part) => sum + part, 0) * 10_000) / 10_000;
     return [{ id, name: names[i], rate: parts.some((part) => part < 0) ? NaN : rate, parts }];
   });
-  try {
-    await setSetting("billing.taxRates", { rates, defaultId }, session.userId);
-  } catch {
-    redirect("/settings/billing?error=tax");
-  }
-  redirect("/settings/billing?saved=tax");
+  const inForm = new Set(formData.getAll("rateId").map(String));
+  const problem = await prisma.$transaction(async (tx) => {
+    await lockTaxRates(tx); // the copy from Jobber adds rates too
+    const before = (await getSetting("billing.taxRates", tx)).rates;
+    // Rates added since this page was opened stay.
+    const all = [...rates, ...before.filter((rate) => !inForm.has(rate.id))];
+    const removed = before.filter((rate) => !all.some((r) => r.id === rate.id)).map((rate) => rate.id);
+    // Without its rate a property would quietly get the default.
+    if (removed.length > 0 && (await tx.property.count({ where: { taxRateId: { in: removed } } })) > 0) return "tax-used";
+    return setSetting("billing.taxRates", { rates: all, defaultId }, session.userId, tx).then(() => null, () => "tax");
+  });
+  redirect(`/settings/billing?${problem ? `error=${problem}` : "saved=tax"}`);
 }
 
 export async function saveInvoiceSettings(formData: FormData) {

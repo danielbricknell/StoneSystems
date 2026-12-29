@@ -111,6 +111,7 @@ export default async function HomePage() {
           discountValue: true,
           taxName: true,
           taxRate: true,
+          taxParts: true,
           lineItems: { select: { lineTotal: true, taxable: true } },
         },
       }),

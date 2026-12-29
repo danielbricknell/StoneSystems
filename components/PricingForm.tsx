@@ -1,5 +1,5 @@
 import type { TaxRate } from "@/lib/settings";
-import { formatRate, toNumber, type Pricing } from "@/lib/totals";
+import { formatRate, sameTax, toNumber, type Pricing } from "@/lib/totals";
 
 // "Discount and Tax" under the line items of a quote, job or invoice.
 export function PricingForm({
@@ -11,7 +11,8 @@ export function PricingForm({
   pricing: Pricing;
   rates: TaxRate[];
 }) {
-  const match = rates.find((r) => r.name === pricing.taxName && r.rate === toNumber(pricing.taxRate));
+  // Also the same parts: they round differently.
+  const match = rates.find((r) => sameTax(r, pricing));
   const discount = toNumber(pricing.discountValue);
   // Keyed by what's saved, so the panel closes again after saving.
   const key = [pricing.discountType, discount, pricing.taxName, toNumber(pricing.taxRate)].join("|");

@@ -86,6 +86,10 @@ export function totalsFor(lines: { lineTotal: Num; taxable: boolean }[], pricing
   };
 }
 
+/** Whether a record is taxed at this rate of Settings, also with the same parts. */
+export const sameTax = (rate: { name: string; rate: number; parts: number[] }, { taxName, taxRate, taxParts = [] }: Pricing): boolean =>
+  rate.name === taxName && rate.rate === toNumber(taxRate) && rate.parts.join() === taxParts.map(toNumber).join();
+
 /** "7.25%" */
 export function formatRate(rate: Num): string {
   return `${Number(toNumber(rate).toFixed(4))}%`;

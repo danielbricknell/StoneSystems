@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { dateOrNull, str } from "@/lib/form-data";
 import { lineItemCost, lineItemData, lineItemOption, newLineItemsData } from "@/lib/line-items";
-import { pricingOf, readPricing, taxFor } from "@/lib/pricing";
+import { pricingOf, readPricing, taxAfterMove, taxFor } from "@/lib/pricing";
 import { countedLines, totalsFor } from "@/lib/totals";
 
 function refreshQuote(quoteId: string) {
@@ -63,14 +63,15 @@ export async function createQuote(formData: FormData) {
 export async function updateQuote(quoteId: string, formData: FormData) {
   await requirePermission("view_financials");
   const quote = await requireOpenQuote(quoteId);
-  await prisma.quote.update({
-    where: { id: quoteId },
-    data: {
-      title: str(formData, "title"),
-      propertyId: await ownProperty(quote.customerId, str(formData, "propertyId")),
-      notes: str(formData, "notes"),
-      expiresAt: dateOrNull(formData, "expiresAt"),
-    },
+  const propertyId = await ownProperty(quote.customerId, str(formData, "propertyId"));
+  // Once it's sent the customer knows the total, so only a draft gets the new property's tax.
+  const tax = quote.status === QuoteStatus.draft ? await taxAfterMove(quote, propertyId) : {};
+  await prisma.$transaction(async (tx) => {
+    await tx.quote.update({
+      where: { id: quoteId },
+      data: { title: str(formData, "title"), propertyId, notes: str(formData, "notes"), expiresAt: dateOrNull(formData, "expiresAt"), ...tax },
+    });
+    await updateTotal(tx, quoteId);
   });
   refreshQuote(quoteId);
   redirect(`/quotes/${quoteId}`);

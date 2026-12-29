@@ -11,6 +11,7 @@ const SAVED: Record<string, string> = {
 
 const ERRORS: Record<string, string> = {
   tax: "Tax rates not saved. Each one needs a name and a rate from 0 to 100.",
+  "tax-used": "Tax rates not saved. A rate that properties use can't be removed. Give those properties another rate first.",
   invoices: "Invoice settings not saved. Days until payment is due has to be a whole number from 0 to 365, and the default payment schedule has to add up to 100%.",
   methods: "Payment methods not saved. Keep at least one.",
   numbers: "Not all numbers were saved. The next number has to be higher than every number already used.",

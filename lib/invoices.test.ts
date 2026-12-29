@@ -46,3 +46,8 @@ test("discounts: the same percent stays one, otherwise they're added up", () => 
   assert.equal(total([job([line(100)], ten), job([line(50)], ten)]).discount, 15);
   assert.equal(total([job([line(100)], ten), job([line(50)], { discountType: "amount", discountValue: 5 })]).discount, 15);
 });
+
+test("jobs that only differ in how parts of the tax are rounded can share an invoice", () => {
+  const parts = { taxParts: [4.75, 2, 0.5] };
+  assert.equal(total([job([line(102.59)], parts), job([line(4472.71)], parts)]).total, 4907.02); // 4,906.99 apart
+});

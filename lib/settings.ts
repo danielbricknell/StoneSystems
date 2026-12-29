@@ -378,6 +378,9 @@ type SettingValue<K extends SettingKey> = (typeof DEFINITIONS)[K] extends Defini
 
 type Db = Pick<typeof prisma, "appSetting">;
 
+/** Held while the list of tax rates is read and saved again, so nobody's change gets lost. */
+export const lockTaxRates = (tx: Pick<typeof prisma, "$executeRaw">) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('billing.taxRates'))`;
+
 export async function getSetting<K extends SettingKey>(key: K, db: Db = prisma): Promise<SettingValue<K>> {
   const definition = DEFINITIONS[key] as Definition<SettingValue<K>>;
   const row = await db.appSetting.findUnique({ where: { key } });

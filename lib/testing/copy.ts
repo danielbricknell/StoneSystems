@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { FIELD_TECH_ROLE } from "../roles";
 import { countedLines, totalsFor } from "../totals";
-import { getSetting, setSetting } from "../settings";
+import { getSetting, lockTaxRates, setSetting } from "../settings";
 import { jobberConnection, jobberRead } from "./jobber";
 import {
   addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes,
@@ -159,6 +159,7 @@ const customers: Stage<JobberClient> = {
 /** Jobber's tax rates come with the properties; they're kept under the same id in Settings. */
 async function saveTaxRate(tx: Tx, rate: JobberTaxRate | null, adminId: string): Promise<string | null> {
   if (!rate) return null;
+  await lockTaxRates(tx);
   const { rates, defaultId } = await getSetting("billing.taxRates", tx);
   const parts = (rate.components ?? []).map((c) => c.tax);
   const now = { id: rate.id, name: rate.name.trim() || "Tax", rate: rate.tax, parts: parts.length > 1 ? parts : [] };
