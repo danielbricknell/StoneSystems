@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WITH_TEAM, teamNames, visitStart } from "@/lib/visits";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
@@ -70,7 +71,7 @@ export default async function CustomerDetailPage({
           include: {
             lineItems: true,
             invoices: { include: { payments: true } },
-            appointments: { orderBy: { startTime: "asc" }, include: { user: true } },
+            appointments: { orderBy: { startTime: "asc" }, include: WITH_TEAM },
           },
         },
       },
@@ -420,13 +421,13 @@ export default async function CustomerDetailPage({
                   <tbody>
                     {schedule.map(({ visit, job }) => (
                       <tr key={visit.id}>
-                        <td className="nowrap">{formatDateTime(visit.startTime)}</td>
+                        <td className="nowrap">{visitStart(visit)}</td>
                         <td className="cell-text">
                           <Link href={`/jobs/${job.id}`} className="row-link">
                             {job.title}
                           </Link>
                         </td>
-                        <td>{visit.user.fullName}</td>
+                        <td className="cell-text">{teamNames(visit.team)}</td>
                         <td>
                           {visitIsLate(visit) ? (
                             <span className="badge badge-danger">Overdue</span>

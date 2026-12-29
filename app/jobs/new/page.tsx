@@ -3,12 +3,14 @@ import { prisma } from "@/lib/prisma";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { createJob } from "../actions";
+import { getSetting } from "@/lib/settings";
+import { usualHours } from "@/lib/visits";
 import { JobForm } from "./JobForm";
 
 export default async function NewJobPage({ searchParams }: { searchParams: { customer?: string } }) {
   await requirePermissionOrRedirect("edit_jobs", "/jobs");
 
-  const [customers, team] = await Promise.all([
+  const [customers, team, settings] = await Promise.all([
     prisma.customer.findMany({
       orderBy: { name: "asc" },
       select: {
@@ -22,6 +24,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: { cus
       orderBy: { fullName: "asc" },
       select: { id: true, fullName: true },
     }),
+    getSetting("schedule.view"),
   ]);
   const initial = customers.find((customer) => customer.id === searchParams.customer)?.id;
 
@@ -39,6 +42,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: { cus
         <JobForm
           customers={customers}
           team={team}
+          usual={usualHours(settings)}
           initialCustomerId={initial}
           action={createJob}
           cancelHref={initial ? `/customers/${initial}` : "/jobs"}

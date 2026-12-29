@@ -48,7 +48,24 @@ function dayHeading(date: Date) {
   return label;
 }
 
+// The day a visit starts: for one with no set time, the date it was given.
+function visitDay(visit: WorkPackVisit, which: "first" | "last" = "first") {
+  if (!visit.anytime) return new Date(which === "first" ? visit.start : visit.end);
+  const [year, month, day] = visit.anytime[which].split("-").map(Number);
+  return new Date(year!, month! - 1, day);
+}
+
+/** Everyone else on the visit. */
+function othersOn(visit: WorkPackVisit, me: string) {
+  const mine = visit.team.indexOf(me);
+  return visit.team.filter((_, i) => i !== mine);
+}
+
 function timeRange(visit: WorkPackVisit) {
+  if (visit.anytime) {
+    const { first, last } = visit.anytime;
+    return first === last ? "Anytime" : `Until ${dayFormat.format(visitDay(visit, "last"))} · Anytime`;
+  }
   return `${timeFormat.format(new Date(visit.start))} – ${timeFormat.format(new Date(visit.end))}`;
 }
 
@@ -242,7 +259,7 @@ export function MyVisits() {
 
   const groups: { key: string; heading: string; visits: WorkPackVisit[] }[] = [];
   for (const v of pack.visits) {
-    const start = new Date(v.start);
+    const start = visitDay(v);
     const key = localDayKey(start);
     let group = groups.find((g) => g.key === key);
     if (!group) {
@@ -272,13 +289,20 @@ export function MyVisits() {
                 <li key={v.id}>
                   <a href={`#${v.id}`} className="visit-card">
                     <span className="visit-card-time">
-                      <span>{timeFormat.format(new Date(v.start))}</span>
-                      <span className="meta">{timeFormat.format(new Date(v.end))}</span>
+                      {v.anytime ? (
+                        <span>Anytime</span>
+                      ) : (
+                        <>
+                          <span>{timeFormat.format(new Date(v.start))}</span>
+                          <span className="meta">{timeFormat.format(new Date(v.end))}</span>
+                        </>
+                      )}
                     </span>
                     <span className="visit-card-main">
                       <strong>{v.job.title}</strong>
                       <span>{v.customer.name}</span>
                       {v.property.address && <span className="meta">{v.property.address}</span>}
+                      {v.team.length > 1 && <span className="meta">With {othersOn(v, pack.userName).join(", ")}</span>}
                       {runningTimer?.jobId === v.job.id && (
                         <span className="visit-card-timer">
                           ⏱ <LiveTimer since={runningTimer.since} />
@@ -432,10 +456,15 @@ function VisitDetail({
       <div className="card visit-summary">
         <p className="visit-client">{customer.name}</p>
         <p>
-          {dayFormat.format(new Date(visit.start))}
+          {dayFormat.format(visitDay(visit))}
           <br />
           {timeRange(visit)}
         </p>
+        {visit.team.length > 1 && (
+          <p>
+            <strong>With:</strong> {othersOn(visit, userName).join(", ")}
+          </p>
+        )}
         <div className="visit-actions">
           {visitStatus === "done" ? (
             <button type="button" className="btn btn-secondary" onClick={() => setVisitStatus("scheduled")} disabled={busy}>
@@ -471,6 +500,9 @@ function VisitDetail({
             </span>
           )}
         </div>
+        {visit.team.length > 1 && visitStatus !== "done" && (
+          <p className="meta">Completing this visit completes it for everyone on it.</p>
+        )}
       </div>
 
       <div className="card visit-timer">
@@ -511,7 +543,13 @@ function VisitDetail({
 
       <div className="card">
         <p className="section-title">Instructions</p>
-        <p className="visit-text">{job.description || "No instructions."}</p>
+        {visit.instructions && <p className="visit-text">{visit.instructions}</p>}
+        {visit.instructions && job.description && (
+          <p className="visit-text">
+            <strong>For the whole job:</strong> {job.description}
+          </p>
+        )}
+        {!visit.instructions && <p className="visit-text">{job.description || "No instructions."}</p>}
         <p className="meta">
           {formatEnum(job.type)}
           {job.priority ? ` · ${formatEnum(job.priority)} priority` : ""} · Job {formatEnum(job.status)}
@@ -549,13 +587,6 @@ function VisitDetail({
               </li>
             ))}
           </ul>
-        </div>
-      )}
-
-      {visit.team.length > 1 && (
-        <div className="card">
-          <p className="section-title">Team</p>
-          <p>{visit.team.join(", ")}</p>
         </div>
       )}
 

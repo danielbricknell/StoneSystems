@@ -7,6 +7,7 @@ import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { ListFilters } from "@/components/ListFilters";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { visitIsLate } from "@/lib/work-status";
+import { WITH_TEAM, teamNames, visitHours } from "@/lib/visits";
 import {
   addCalendarDays,
   addCalendarMonths,
@@ -16,7 +17,6 @@ import {
   formatCalendarDate,
   formatDate,
   formatShortDate,
-  formatTime,
   isDateString,
   startOfBusinessDay,
   startOfCalendarMonth,
@@ -91,12 +91,16 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
   const [visits, unscheduledJobs] = await Promise.all([
     prisma.appointment.findMany({
       where: {
-        userId: { in: people.map((u) => u.id) },
+        // Visits nobody is on yet show too, unless looking at one person.
+        OR: [
+          { team: { some: { userId: { in: people.map((u) => u.id) } } } },
+          ...(personId ? [] : [{ team: { none: {} } }]),
+        ],
         startTime: { lt: startOfBusinessDay(addCalendarDays(first, dayCount)) },
         endTime: { gt: startOfBusinessDay(first) },
       },
       orderBy: { startTime: "asc" },
-      include: { job: { include: { customer: true } } },
+      include: { ...WITH_TEAM, job: { include: { customer: true } } },
     }),
     prisma.job.findMany({
       where: { status: { in: ["new", "scheduled", "in_progress"] }, appointments: { none: {} } },
@@ -125,14 +129,16 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
       return {
         id: visit.id,
         jobId: visit.jobId,
-        userId: visit.userId,
+        userIds: visit.team.map((member) => member.userId),
+        team: teamNames(visit.team),
         days: dayOf.filter((d) => visit.startTime < d.end && visit.endTime > d.start).map((d) => d.day),
         time: sameDay
-          ? `${formatTime(visit.startTime)} – ${formatTime(visit.endTime)}`
-          : `${formatShortDate(visit.startTime)} – ${formatShortDate(visit.endTime)}`,
+          ? visitHours(visit)
+          : `${formatShortDate(visit.startTime)} – ${formatShortDate(visit.endTime)}${visit.allDay ? ", Anytime" : ""}`,
         title: visit.job.title,
         customer: visit.job.customer.name,
         state: visit.status === "done" ? "done" : visitIsLate(visit) ? "late" : "open",
+        anytime: visit.allDay,
         from: visit.startTime <= dayOf[0].start ? 0 : minutesOf(visit.startTime),
         to: visit.endTime >= dayOf[0].end ? 24 * 60 : minutesOf(visit.endTime),
       };
@@ -146,8 +152,13 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
   const hours = { start: settings.dayStartHour, end: settings.dayEndHour };
   if (view === "day") {
     for (const visit of board) {
+      if (visit.anytime) continue;
       hours.start = Math.min(hours.start, Math.floor(visit.from / 60));
       hours.end = Math.max(hours.end, Math.ceil(visit.to / 60));
+    }
+    // No set time: right across the day.
+    for (const visit of board) {
+      if (visit.anytime) Object.assign(visit, { from: hours.start * 60, to: hours.end * 60 });
     }
   }
 
@@ -233,6 +244,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
           canEdit={canEdit}
           hours={hours}
           groups={groups}
+          showUnassigned={!personId}
           visits={board}
           days={days.map((day) => {
             const weekday = formatCalendarDate(day, { weekday: "short" });

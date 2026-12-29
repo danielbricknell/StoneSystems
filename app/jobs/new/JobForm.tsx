@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { TeamPicker } from "@/components/TeamPicker";
+import { VisitTimeFields } from "@/components/VisitTimeFields";
 
 type Property = { id: string; label: string | null; address: string | null };
 type Customer = { id: string; name: string; properties: Property[] };
@@ -20,6 +22,7 @@ type JobValues = {
 export function JobForm({
   customers,
   team = [],
+  usual,
   job,
   initialCustomerId,
   action,
@@ -27,14 +30,15 @@ export function JobForm({
 }: {
   customers: Customer[];
   team?: { id: string; fullName: string }[];
+  usual?: { start: string; end: string }; // a visit's usual hours; new jobs only
   job?: JobValues;
   initialCustomerId?: string;
   action: (formData: FormData) => Promise<void>;
   cancelHref: string;
 }) {
   const [customerId, setCustomerId] = useState(job?.customerId ?? initialCustomerId ?? "");
-  const [start, setStart] = useState("");
   const [people, setPeople] = useState<string[]>([]);
+  const [instructions, setInstructions] = useState("");
   const properties = customers.find((c) => c.id === customerId)?.properties ?? [];
   const hasProperties = properties.length > 0;
 
@@ -110,54 +114,26 @@ export function JobForm({
         </div>
       </div>
 
-      {!job && (
+      {!job && usual && (
         <div className="card stack">
           <p className="section-title">Schedule</p>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="scheduledStart">Start</label>
-              <input
-                id="scheduledStart"
-                name="scheduledStart"
-                type="datetime-local"
-                value={start}
-                onChange={(event) => setStart(event.target.value)}
-                required={people.length > 0}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="scheduledEnd">End</label>
-              <input
-                id="scheduledEnd"
-                name="scheduledEnd"
-                type="datetime-local"
-                min={start || undefined}
-                required={people.length > 0}
-              />
-            </div>
-          </div>
+          <VisitTimeFields usual={usual} required={people.length > 0 || instructions.trim() !== ""} />
           {team.length > 0 && (
-            <div className="field">
-              <span className="field-label">Team</span>
-              <div className="checkbox-list">
-                {team.map((person) => (
-                  <label key={person.id} className="field-inline">
-                    <input
-                      type="checkbox"
-                      name="userIds"
-                      value={person.id}
-                      onChange={(event) =>
-                        setPeople((prev) =>
-                          event.target.checked ? [...prev, person.id] : prev.filter((id) => id !== person.id),
-                        )
-                      }
-                    />{" "}
-                    {person.fullName}
-                  </label>
-                ))}
-              </div>
-            </div>
+            <TeamPicker
+              team={team}
+              onChange={(id, on) => setPeople((prev) => (on ? [...prev, id] : prev.filter((other) => other !== id)))}
+            />
           )}
+          <div className="field">
+            <label htmlFor="instructions">Visit instructions</label>
+            <textarea
+              id="instructions"
+              name="instructions"
+              rows={2}
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
+            />
+          </div>
           <p className="meta">Leave this empty to schedule the job later.</p>
         </div>
       )}

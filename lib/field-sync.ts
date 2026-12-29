@@ -14,7 +14,7 @@ import { CLOCK_TOLERANCE_MS, GENERAL_WORK, createTimer, joinReasons, lockTimers,
 export type FieldChange =
   | { id: string; userId: string; type: "note"; jobId: string; body: string; at: string }
   | { id: string; userId: string; type: "clock-in"; jobId: string | null; at: string } // no job: General time
-  // Complete Visit / Mark incomplete on one of my own visits.
+  // Complete Visit / Mark incomplete on a visit I'm on, for everyone on it.
   | {
       id: string;
       userId: string;
@@ -112,8 +112,11 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
   }
 
   if (change.type === "visit-status") {
-    const visit = await prisma.appointment.findUnique({ where: { id: change.appointmentId } });
-    if (!visit || visit.userId !== userId || visit.jobId !== change.jobId) {
+    const visit = await prisma.appointment.findUnique({
+      where: { id: change.appointmentId },
+      include: { team: { where: { userId } } },
+    });
+    if (!visit || visit.team.length === 0 || visit.jobId !== change.jobId) {
       return { id, status: "rejected", message: "The visit wasn't found (it may have been removed)." };
     }
     // Setting the same status twice is harmless, so a retry needs no id.

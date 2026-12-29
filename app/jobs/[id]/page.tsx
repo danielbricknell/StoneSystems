@@ -44,6 +44,9 @@ import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, vi
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, formatCalendarDate, formatDateTime, formatTime } from "@/lib/time";
+import { WITH_TEAM, teamNames, usualHours, visitEnd, visitStart, visitWhen } from "@/lib/visits";
+import { TeamPicker } from "@/components/TeamPicker";
+import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { LiveTimer } from "@/components/LiveTimer";
 
 const ATTACHMENT_CATEGORIES = [
@@ -56,7 +59,7 @@ const ATTACHMENT_CATEGORIES = [
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
 
 const ERRORS: Record<string, string> = {
-  "visit-missing": "Visit not added. Pick at least one team member, a start and an end.",
+  "visit-missing": "Visit not added. It needs a start and an end.",
   "visit-times": "Visit not added. It has to end after it starts.",
   schedule: "Every payment on this job's schedule is already invoiced.",
   "nothing-left": "Invoice not created. The job's total is already invoiced.",
@@ -76,14 +79,14 @@ export default async function JobDetailPage({
     hasPermission(session.userId, "view_financials"),
     hasPermission(session.userId, "edit_jobs"),
   ]);
-  const [job, technicians, openEntry, inventoryOptions, lowStockThreshold, taxRates, billing] = await Promise.all([
+  const [job, technicians, openEntry, inventoryOptions, lowStockThreshold, taxRates, billing, scheduleView] = await Promise.all([
     prisma.job.findUnique({
       where: { id: params.id },
       include: {
         customer: true,
         property: true,
         lineItems: { orderBy: { createdAt: "asc" } },
-        appointments: { orderBy: { startTime: "asc" }, include: { user: true } },
+        appointments: { orderBy: { startTime: "asc" }, include: WITH_TEAM },
         timeEntries: { orderBy: { clockIn: "desc" }, include: { user: true } },
         invoices: { orderBy: { createdAt: "desc" }, include: { payments: true } },
         // Like their time, people without access to the figures see only their own.
@@ -110,11 +113,13 @@ export default async function JobDetailPage({
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
     getSetting("billing.invoices"),
+    getSetting("schedule.view"),
   ]);
 
   if (!job) notFound();
 
   const addLineItemForJob = addJobLineItem.bind(null, job.id);
+  const lastVisit = [...job.appointments].sort((a, b) => b.endTime.getTime() - a.endTime.getTime())[0];
   const scheduleThisJob = scheduleJob.bind(null, job.id);
   const clockInToThisJob = clockIn.bind(null, job.id);
   const createInvoiceForJob = createInvoice.bind(null, job.id);
@@ -261,9 +266,13 @@ export default async function JobDetailPage({
             <dt>Priority</dt>
             <dd>{job.priority ? formatEnum(job.priority) : "—"}</dd>
             <dt>Starts</dt>
-            <dd>{job.scheduledStart ? formatDateTime(job.scheduledStart) : "—"}</dd>
+            <dd>{job.appointments[0]
+                ? visitStart(job.appointments[0])
+                : job.scheduledStart
+                  ? formatDateTime(job.scheduledStart)
+                  : "—"}</dd>
             <dt>Ends</dt>
-            <dd>{job.scheduledEnd ? formatDateTime(job.scheduledEnd) : "—"}</dd>
+            <dd>{lastVisit ? visitEnd(lastVisit) : job.scheduledEnd ? formatDateTime(job.scheduledEnd) : "—"}</dd>
             {canViewFinancials && job.quotes[0] && (
               <>
                 <dt>From quote</dt>
@@ -370,6 +379,7 @@ export default async function JobDetailPage({
                 <tr>
                   <th>Date and time</th>
                   <th>Assigned</th>
+                  <th>Instructions</th>
                   <th>Status</th>
                   <th className="no-print">
                     <span className="visually-hidden">Actions</span>
@@ -379,14 +389,11 @@ export default async function JobDetailPage({
               <tbody>
                 {job.appointments.map((visit) => {
                   const done = visit.status === "done";
-                  const sameDay = businessDateString(visit.startTime) === businessDateString(visit.endTime);
                   return (
                     <tr key={visit.id}>
-                      <td className="nowrap">
-                        {formatDateTime(visit.startTime)} –{" "}
-                        {sameDay ? formatTime(visit.endTime) : formatDateTime(visit.endTime)}
-                      </td>
-                      <td>{visit.user.fullName}</td>
+                      <td className="nowrap">{visitWhen(visit)}</td>
+                      <td className="cell-text">{teamNames(visit.team)}</td>
+                      <td className="cell-text">{visit.instructions ?? "—"}</td>
                       <td>
                         {visitIsLate(visit) ? (
                           <span className="badge badge-danger">Overdue</span>
@@ -397,7 +404,7 @@ export default async function JobDetailPage({
                         )}
                       </td>
                       <td className="row-actions no-print">
-                        {(canEditJobs || visit.userId === session.userId) && (
+                        {(canEditJobs || visit.team.some((member) => member.userId === session.userId)) && (
                           <form action={setVisitDone.bind(null, visit.id, job.id, !done)}>
                             <button type="submit" className="btn-text">
                               {done ? "Mark Incomplete" : "Complete"}
@@ -422,25 +429,11 @@ export default async function JobDetailPage({
           <details className="add-panel no-print" key={job.appointments.length}>
             <summary className="btn btn-secondary">New Visit</summary>
             <form action={scheduleThisJob} className="stack divider-top">
+              <VisitTimeFields usual={usualHours(scheduleView)} />
+              <TeamPicker team={technicians.map(({ id, fullName }) => ({ id, fullName }))} />
               <div className="field">
-                <span className="field-label">Team</span>
-                <div className="checkbox-list">
-                  {technicians.map((tech) => (
-                    <label key={tech.id} className="field-inline">
-                      <input type="checkbox" name="userIds" value={tech.id} /> {tech.fullName}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="startTime">Start</label>
-                  <input id="startTime" name="startTime" type="datetime-local" required />
-                </div>
-                <div className="field">
-                  <label htmlFor="endTime">End</label>
-                  <input id="endTime" name="endTime" type="datetime-local" required />
-                </div>
+                <label htmlFor="instructions">Visit instructions</label>
+                <textarea id="instructions" name="instructions" rows={3} />
               </div>
               <div>
                 <button type="submit" className="btn">
