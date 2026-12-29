@@ -180,11 +180,14 @@ export async function saveTaxRates(formData: FormData) {
   const rates = formData.getAll("rateId").map(String).flatMap((row, i) => {
     if (!names[i]) {
       // A new row with only a rate is a slip; an old one without a name is being removed.
-      return row.startsWith("new-") && values[i] ? [{ id: row, name: "", rate: NaN }] : [];
+      return row.startsWith("new-") && values[i] ? [{ id: row, name: "", rate: NaN, parts: [] as number[] }] : [];
     }
     const id = row.startsWith("new-") ? crypto.randomUUID() : row;
     if (row === defaultRow) defaultId = id;
-    return [{ id, name: names[i], rate: values[i] === "" ? NaN : Number(values[i]) }];
+    // "4.75 + 2 + 0.5": the parts of a rate, or just the one number.
+    const parts = values[i].split("+").map((part) => (part.trim() === "" ? NaN : Number(part)));
+    const rate = Math.round(parts.reduce((sum, part) => sum + part, 0) * 10_000) / 10_000;
+    return [{ id, name: names[i], rate: parts.some((part) => part < 0) ? NaN : rate, parts }];
   });
   try {
     await setSetting("billing.taxRates", { rates, defaultId }, session.userId);

@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { dateOrNull, str } from "@/lib/form-data";
 import { lineItemCost, lineItemData, lineItemOption, newLineItemsData } from "@/lib/line-items";
-import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
+import { pricingOf, readPricing, taxFor } from "@/lib/pricing";
 import { countedLines, totalsFor } from "@/lib/totals";
 
 function refreshQuote(quoteId: string) {
@@ -42,16 +42,17 @@ export async function createQuote(formData: FormData) {
   const customerId = str(formData, "customerId");
   if (!customerId) throw new Error("Customer is required");
 
+  const propertyId = await ownProperty(customerId, str(formData, "propertyId"));
   const quote = await prisma.quote.create({
     data: {
       customerId,
       title: str(formData, "title"),
-      propertyId: await ownProperty(customerId, str(formData, "propertyId")),
+      propertyId,
       notes: str(formData, "notes"),
       expiresAt: dateOrNull(formData, "expiresAt"),
       createdBy: session.userId,
       total: 0,
-      ...(await defaultTax()),
+      ...(await taxFor(propertyId)),
     },
   });
 

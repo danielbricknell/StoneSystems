@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressText, invoiceFacts, jobDiscount, jobStatus, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes, roundedLines, wholeNumber } from "./map";
-import { CAUSES, compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus, partsOfRate } from "./compare";
+import { addressText, invoiceFacts, jobDiscount, jobStatus, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes, partsOfRate, roundedLines, sharesDiscount, wholeNumber } from "./map";
+import { CAUSES, compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus } from "./compare";
 import { nextFinding, type Finding } from "./findings";
 
 const line = (over = {}) => ({ name: "CAM-1", description: "Camera", quantity: 1, unitPrice: 10, unitCost: null, taxable: true, ...over });
@@ -30,7 +30,7 @@ test("optional quote lines: in only when chosen", () => {
 
 test("discount and tax", () => {
   assert.deepEqual(mapPricing({ discount: { rate: 20, type: "Percent" }, taxDetails: { totalTaxRate: { name: "Wake", tax: 7.25 } } }), {
-    discountType: "percent", discountValue: 20, taxName: "Wake", taxRate: 7.25,
+    discountType: "percent", discountValue: 20, taxName: "Wake", taxRate: 7.25, taxParts: [],
   });
   assert.equal(mapPricing({ discount: { rate: 50, type: "Unit" }, taxDetails: null }).discountType, "amount");
   assert.equal(mapPricing({ discount: null, taxDetails: { totalTaxRate: { name: "None", tax: 0 } } }).taxName, null);
@@ -62,17 +62,22 @@ test("all-day visits keep their Eastern day, also when the clocks change", () =>
 });
 
 test("the real differences found by hand are recognised", () => {
-  // Invoice #2406: 20% off, Jobber's older discount rule.
-  const [old] = compareTotals(taxed(42694, 15809.2), pricing(8.25, 20), { subtotal: 58503.2, discount: 11700.64, tax: 3522.26, total: 50324.82 });
-  assert.deepEqual(old, { field: "Tax", theirs: "$3,522.26", ours: "$2,817.80", cause: CAUSES.oldDiscount });
-  // Job #790: a cent, from rounding state and county by themselves.
-  const [cent] = compareTotals(taxed(2589, 1250), pricing(7.25), { total: 4026.71 }, [4.75, 2, 0.5]);
-  assert.equal(cent!.field, "Total");
-  assert.equal(cent!.cause, CAUSES.rounding);
-  // The same cent without knowing the parts, or a real mistake, isn't explained away.
-  assert.equal(compareTotals(taxed(2589, 1250), pricing(7.25), { total: 4026.71 })[0]!.cause, undefined);
-  assert.equal(compareTotals(taxed(2589, 1250), pricing(7.25), { total: 4030 }, [4.75, 2, 0.5])[0]!.cause, undefined);
-  assert.deepEqual(compareTotals(taxed(2589, 1250), pricing(7.25), { total: 4026.7 }), []);
+  // Invoice #2061: Jobber's total is two cents more than its own figures make.
+  const lines = [...taxed(596.5, 298.23)];
+  const theirs = { subtotal: 894.73, discount: 87.98, tax: 43.24, total: 850.01 };
+  const off = { discountType: "amount" as const, discountValue: 87.98, taxName: "NC", taxRate: 7.25, taxAmount: 43.24 };
+  assert.deepEqual(compareTotals(lines, off, theirs), [{ field: "Total", theirs: "$850.01", ours: "$849.99", cause: CAUSES.jobberSum }]);
+  // A real mistake, or a total we only know by itself, isn't explained away.
+  assert.equal(compareTotals(lines, off, { ...theirs, tax: 43 })[0]!.cause, undefined);
+  assert.equal(compareTotals(lines, off, { total: 850.01 })[0]!.cause, undefined);
+});
+
+test("which discount rule an invoice was made with", () => {
+  const lines = taxed(42694, 15809.2);
+  const worked = { ...pricing(8.25, 20), taxParts: [2, 1, 0.5, 4.75] };
+  assert.equal(sharesDiscount(lines, worked, 3522.26), false);
+  assert.equal(sharesDiscount(lines, worked, 2817.8), true);
+  assert.equal(sharesDiscount(lines, { ...worked, discountType: null, discountValue: null }, 3522.26), true, "without a discount it's the new rule");
 });
 
 test("statuses", () => {
@@ -92,8 +97,11 @@ test("statuses", () => {
   const past = new Date("2026-12-08T14:00:00Z");
   assert.deepEqual(compareJobStatus({ ...job(), scheduledStart: past, scheduledEnd: past }, "active", now), []);
   assert.deepEqual(compareVisitStatus(visit("2026-12-28", "done"), "COMPLETED", now), []);
-  assert.deepEqual(compareVisitStatus(visit("2026-12-29"), "ACTIVE", now), []);
+  assert.deepEqual(compareVisitStatus(visit("2026-12-29"), "ACTIVE", new Date("2026-12-29T15:00:00Z")), []);
   assert.equal(compareVisitStatus(visit("2026-12-28"), "COMPLETED", now)[0]!.ours, "Late");
+  // Over at 11 AM Eastern: the visit is late, its job only tomorrow.
+  assert.deepEqual(compareVisitStatus(visit("2026-12-29"), "LATE", now), []);
+  assert.deepEqual(compareJobStatus(job(visit("2026-12-29")), "today", now), []);
 });
 
 test("what happens to a row after each comparison", () => {

@@ -11,7 +11,7 @@ import { str } from "@/lib/form-data";
 import { syncJobBilling } from "@/lib/job-billing";
 import { syncJobSchedule } from "@/lib/job-schedule";
 import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
-import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
+import { pricingOf, readPricing, taxFor } from "@/lib/pricing";
 import { NO_DATE, readVisitTimes } from "@/lib/visits";
 
 function refreshJob(jobId: string) {
@@ -63,7 +63,7 @@ export async function createJob(formData: FormData) {
   if (times === "missing") throw new Error("The visit needs a start and an end");
   if (times === "times") throw new Error("The visit has to end after it starts");
 
-  const tax = await defaultTax();
+  const tax = await taxFor(propertyId);
   const job = await prisma.$transaction(async (tx) => {
     const created = await tx.job.create({
       data: {

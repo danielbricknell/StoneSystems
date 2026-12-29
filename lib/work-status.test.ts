@@ -28,6 +28,15 @@ test("a job's status with visits that have no date", () => {
   assert.equal(status([undated("done")]), "action_required");
 });
 
+test("a visit is late once it has ended, its job only the next day", () => {
+  const visit = on("2026-12-29"); // ends at 16:00
+  assert.equal(visitIsLate(visit, new Date("2026-12-29T16:00:00Z")), false);
+  assert.equal(visitIsLate(visit, new Date("2026-12-29T16:00:01Z")), true);
+  assert.equal(visitIsLate(on("2026-12-29", "done"), now), false);
+  assert.equal(status([visit]), "today");
+  assert.equal(jobListStatus(job([visit]), new Date("2026-12-30T05:00:00Z")), "late");
+});
+
 test("a job that never had a visit is active after its dates, not late", () => {
   assert.equal(status([], ["2026-12-08", "2026-12-09"]), "ongoing");
   assert.equal(status([], ["2026-12-28", "2026-12-30"]), "today");

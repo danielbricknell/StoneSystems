@@ -104,3 +104,10 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - `invoices.job_id` is no longer used but still in the database, so the old version can show invoices during the deploy. **Remove it in a later migration.**
   - Between the database change and the new version going live (a few minutes), the old version can't create invoices. Don't roll back to
     it in Vercel afterwards: it can't open invoices made by the new one.
+- **2026-12-29** Invoices without a job live and copied: all 408 invoices are in, and the 72 tax rows are fixed. Left: three totals that don't
+  add up in Jobber itself, #2328 (paid in Jobber, still shows an amount owed there) and one visit that was Late there and Today here.
+- **2026-12-29** Connor: visits late as in Jobber, and no different totals in future. Built in `claude/match-jobber-totals` (rules in the spec, under Tax).
+  - A visit is late once its end time has passed; its job only from the next day.
+  - The live site had no tax rates, so new work would have had no tax. The next copy brings Jobber's rates and each property's rate.
+  - `RULES` is 3, so the next copy saves everything again.
+  - A rate in parts can skip a cent, so the last part payment sometimes can't reach what's left. Then its tax is set to make it fit (`tax_amount`).

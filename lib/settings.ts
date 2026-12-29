@@ -110,7 +110,12 @@ export const SCHEDULE_LIMITS = { visitMinutes: { min: 15, max: 1440 } } as const
 
 // Sales tax rates to choose from (Settings → Billing & Taxes). A rate is copied
 // onto each quote, job and invoice, so changing it here only affects new ones.
-export type TaxRate = { id: string; name: string; rate: number }; // rate in percent
+export type TaxRate = {
+  id: string;
+  name: string;
+  rate: number; // in percent
+  parts: number[]; // what it's made up of (state, county, ...), each rounded by itself as in Jobber; empty = one tax
+};
 export type TaxRateSettings = { rates: TaxRate[]; defaultId: string | null };
 
 // What new invoices start with (Settings → Billing & Taxes).
@@ -275,7 +280,10 @@ const DEFINITIONS = {
         const name = typeof item?.name === "string" ? item.name.trim().slice(0, MAX_LIST_ITEM_LENGTH) : "";
         const rate = Number(item?.rate);
         if (!name || typeof item.id !== "string" || !Number.isFinite(rate) || rate < min || rate > max) return null;
-        rates.push({ id: item.id, name, rate: Math.round(rate * 10_000) / 10_000 });
+        const parts = Array.isArray(item.parts) ? item.parts.map(Number) : [];
+        const sum = parts.reduce((total, part) => total + part, 0);
+        const usable = parts.length > 1 && parts.every((part) => part >= 0) && Math.abs(sum - rate) < 1e-6;
+        rates.push({ id: item.id, name, rate: Math.round(rate * 10_000) / 10_000, parts: usable ? parts : [] });
       }
       const defaultId = rates.some((r) => r.id === input.defaultId) ? (input.defaultId as string) : null;
       return { rates, defaultId };
@@ -368,9 +376,11 @@ type SettingValue<K extends SettingKey> = (typeof DEFINITIONS)[K] extends Defini
   ? T
   : never;
 
-export async function getSetting<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
+type Db = Pick<typeof prisma, "appSetting">;
+
+export async function getSetting<K extends SettingKey>(key: K, db: Db = prisma): Promise<SettingValue<K>> {
   const definition = DEFINITIONS[key] as Definition<SettingValue<K>>;
-  const row = await prisma.appSetting.findUnique({ where: { key } });
+  const row = await db.appSetting.findUnique({ where: { key } });
   if (!row) return definition.default;
   return definition.parse(row.value) ?? definition.default;
 }
@@ -379,12 +389,13 @@ export async function setSetting<K extends SettingKey>(
   key: K,
   value: unknown,
   updatedByUserId: string,
+  db: Db = prisma,
 ): Promise<SettingValue<K>> {
   const definition = DEFINITIONS[key] as Definition<SettingValue<K>>;
   const parsed = definition.parse(value);
   if (parsed === null) throw new Error(`Invalid value for setting ${key}`);
   const json = parsed as unknown as object;
-  await prisma.appSetting.upsert({
+  await db.appSetting.upsert({
     where: { key },
     create: { key, value: json, updatedByUserId },
     update: { value: json, updatedByUserId },

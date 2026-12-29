@@ -238,6 +238,7 @@ model Property {
   label       String?
   address     String?
   accessNotes String? @map("access_notes")
+  taxRateId   String? @map("tax_rate_id") // one of Settings → Billing & Taxes → Tax rates; null = the default
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -314,6 +315,7 @@ model Job {
   discountValue   Decimal?      @map("discount_value") @db.Decimal(12, 2)
   taxName         String?       @map("tax_name")
   taxRate         Decimal?      @map("tax_rate") @db.Decimal(7, 4)
+  taxParts        Decimal[]     @default([]) @map("tax_parts") @db.Decimal(7, 4) // state, county, ...: each rounded by itself
   qboInvoiceId    String?       @map("qbo_invoice_id")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -441,6 +443,7 @@ model Quote {
   discountValue Decimal?       @map("discount_value") @db.Decimal(12, 2)
   taxName       String?        @map("tax_name")
   taxRate       Decimal?       @map("tax_rate") @db.Decimal(7, 4)
+  taxParts      Decimal[]      @default([]) @map("tax_parts") @db.Decimal(7, 4) // state, county, ...: each rounded by itself
   // What the customer pays: lines, less discount, plus tax.
   total         Decimal?       @db.Decimal(12, 2)
   createdBy     String         @map("created_by") @db.Uuid
@@ -791,6 +794,10 @@ model Invoice {
   discountValue         Decimal?      @map("discount_value") @db.Decimal(12, 2)
   taxName               String?       @map("tax_name")
   taxRate               Decimal?      @map("tax_rate") @db.Decimal(7, 4)
+  taxParts              Decimal[]     @default([]) @map("tax_parts") @db.Decimal(7, 4) // state, county, ...: each rounded by itself
+  // Whether the discount is shared over taxed and untaxed lines, or comes off the
+  // untaxed ones first (lib/totals.ts). It keeps the rule it was made with.
+  sharedDiscount        Boolean       @default(true) @map("shared_discount")
   // Set on an invoice copied from elsewhere: the tax that was billed, instead of
   // one worked out from the rate. Changing its lines, discount or tax clears it.
   taxAmount             Decimal?      @map("tax_amount") @db.Decimal(12, 2)

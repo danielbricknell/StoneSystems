@@ -15,10 +15,7 @@ type Line = { lineTotal: Num; taxable: boolean };
 export type Difference = { field: string; theirs: string; ours: string; cause?: string; gap?: string };
 
 export const CAUSES = {
-  oldDiscount:
-    "Jobber took the discount off the untaxed lines first, its rule for quotes, jobs and older invoices. We share it over all lines, its rule for new invoices.",
-  rounding: "Jobber rounds each part of the sales tax (state, county, ...) by itself. We round once.",
-  both: "Jobber took the discount off the untaxed lines first, and rounds each part of the sales tax by itself.",
+  jobberSum: "Jobber's own figures don't add up: its subtotal, less the discount, plus the tax isn't its total. Ours is.",
 };
 
 export const GAPS = {
@@ -26,46 +23,13 @@ export const GAPS = {
   badDebt: "Stone Systems has no \"bad debt\" yet: the invoice stays owed.",
 };
 
-const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
-const sumOf = (parts: number[]) => parts.reduce((t, p) => t + p, 0);
-
-/**
- * The parts (state, county, ...) of the rate a record was taxed at. A property
- * has today's rate; an older record may have been taxed before a part was added.
- */
-export function partsOfRate(rate: number, property: number[], known: number[] = []): number[] {
-  if (near(sumOf(property), rate)) return property;
-  for (let i = 0; i < property.length; i++) {
-    const others = property.filter((_, j) => j !== i);
-    if (near(sumOf(others), rate)) return others;
-  }
-  return near(sumOf(known), rate) ? known : [];
-}
-
 const cents = (value: Num) => Math.round(toNumber(value) * 100);
 const cash = (inCents: number) => money(inCents / 100);
-
-/** What Jobber's two other habits would make the tax, in cents. */
-function otherTaxes(lines: Line[], pricing: Pricing, parts: number[]) {
-  const sum = (taxable: boolean) => lines.reduce((t, l) => t + (l.taxable === taxable ? cents(l.lineTotal) : 0), 0);
-  const taxed = sum(true);
-  const untaxed = sum(false);
-  const discount = Math.round(totalsFor(lines, pricing).discount * 100);
-  const shared = taxed + untaxed > 0 ? taxed - (discount * taxed) / (taxed + untaxed) : taxed;
-  const untaxedFirst = taxed - Math.max(0, discount - Math.max(0, untaxed));
-  const rate = toNumber(pricing.taxRate);
-  const whole = (n: number) => Math.round(n + 1e-6);
-  const once = (base: number) => whole((base * rate) / 100);
-  // Only when the parts really make up the rate that was used.
-  const usable = parts.length > 1 && near(sumOf(parts), rate);
-  const byPart = (base: number) => (usable ? parts.reduce((t, p) => t + whole((base * p) / 100), 0) : once(base));
-  return { rounding: byPart(shared), oldDiscount: once(untaxedFirst), both: byPart(untaxedFirst) };
-}
 
 export type TheirTotals = { subtotal?: number; discount?: number; tax?: number; total: number };
 
 /** The first figure that's off; the ones that follow from it aren't repeated. */
-export function compareTotals(lines: Line[], pricing: Pricing, theirs: TheirTotals, parts: number[] = []): Difference[] {
+export function compareTotals(lines: Line[], pricing: Pricing, theirs: TheirTotals): Difference[] {
   const ours = totalsFor(lines, pricing);
   const pairs = [
     ["Subtotal", theirs.subtotal, ours.subtotal],
@@ -76,12 +40,9 @@ export function compareTotals(lines: Line[], pricing: Pricing, theirs: TheirTota
   for (const [field, their, our] of pairs) {
     if (their === undefined || cents(their) === cents(our)) continue;
     const difference: Difference = { field, theirs: cash(cents(their)), ours: cash(cents(our)) };
-    if (field === "Tax" || field === "Total") {
-      // From the total alone: what the tax must have been.
-      const theirTax = field === "Tax" ? cents(their) : cents(their) - cents(ours.subtotal) + cents(ours.discount);
-      const other = otherTaxes(lines, pricing, parts);
-      const cause = (["rounding", "oldDiscount", "both"] as const).find((key) => other[key] === theirTax);
-      if (cause) difference.cause = CAUSES[cause];
+    // Everything that makes up the total is the same, so it's their sum.
+    if (field === "Total" && theirs.subtotal !== undefined && theirs.discount !== undefined && theirs.tax !== undefined) {
+      difference.cause = CAUSES.jobberSum;
     }
     return [difference];
   }

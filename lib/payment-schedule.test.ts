@@ -59,7 +59,7 @@ test("random jobs always add up to the cent", () => {
     const job = {
       lines,
       pricing: pricing({
-        taxRate: [0, 7.25, 8.25][random(3)],
+        ...[{ taxRate: 0 }, { taxRate: 7.25 }, { taxRate: 8.25, taxParts: [2, 1, 0.5, 4.75] }][random(3)],
         ...(kind === 1 ? { discountType: "percent" as const, discountValue: 1 + random(60) } : {}),
         ...(kind === 2 ? { discountType: "amount" as const, discountValue: Math.round(subtotal * random(50)) / 100 } : {}),
       }),
@@ -157,4 +157,21 @@ test("a schedule has to add up to what's left", () => {
   assert.match(scheduleProblem({ splitBy: "percent", payments: two(50, 40) }, 1000, 0)!, /90%.*100%/);
   assert.match(scheduleProblem({ splitBy: "percent", payments: two(0, 100) }, 1000, 0)!, /above zero/);
   assert.match(scheduleProblem({ splitBy: "amount", payments: two(NaN, 100) }, 1000, 0)!, /above zero/);
+});
+
+test("a discount that comes off the untaxed lines first still adds up over the invoices", () => {
+  const over = { taxRate: 8.25, taxParts: [2, 1, 0.5, 4.75] };
+  const lines = [line("cameras", 50, 445), line("install", 1, 18_500, false), line("wire", 750, 1.5)];
+  for (const discount of [{ discountType: "percent" as const, discountValue: 20 }, { discountType: "percent" as const, discountValue: 60 }, { discountType: "amount" as const, discountValue: 19_999.99 }]) {
+    const job = { lines, pricing: pricing({ ...over, ...discount }) };
+    const total = totalsFor(job.lines, job.pricing).total;
+    for (const split of [[50, 50], [30, 30, 40], [17, 17, 17, 17, 17, 15]]) {
+      const sum = bill([job], split).reduce((a, invoice) => a + Math.round(invoice.totals.total * 100), 0);
+      assert.equal(sum, Math.round(total * 100));
+    }
+    // The job gets another line and a bigger discount after the first invoice.
+    const changed = { lines: [...lines, line("extra", 1, 2500), line("labour", 3, 95, false)], pricing: pricing({ ...over, ...discount, discountValue: discount.discountValue + 5 }) };
+    const sum = bill([job, changed], [50, 50]).reduce((a, invoice) => a + Math.round(invoice.totals.total * 100), 0);
+    assert.equal(sum, Math.round(totalsFor(changed.lines, changed.pricing).total * 100));
+  }
 });

@@ -9,12 +9,12 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { FIELD_TECH_ROLE } from "../roles";
 import { countedLines, totalsFor } from "../totals";
-import { getSetting } from "../settings";
+import { getSetting, setSetting } from "../settings";
 import { jobberConnection, jobberRead } from "./jobber";
 import {
   addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes,
-  quoteStatus, requestStatus, wholeNumber,
-  type JobberClient, type JobberExpense, type JobberInvoice, type JobberJob, type JobberProperty, type JobberQuote, type JobberRequest, type JobberTime,
+  partsOfRate, quoteStatus, requestStatus, sharesDiscount, wholeNumber,
+  type JobberClient, type JobberExpense, type JobberInvoice, type JobberJob, type JobberPricing, type JobberProperty, type JobberQuote, type JobberRequest, type JobberTaxRate, type JobberTime,
   type JobberUser, type JobberVisit,
 } from "./map";
 import { compareEverything, reportProblem, settleError } from "./check";
@@ -37,7 +37,7 @@ type Stage<T extends { id: string } = { id: string }> = {
 
 // Raise it when what's saved for a record changes, so the next copy saves
 // everything again and not only what changed in Jobber.
-const RULES = 2;
+const RULES = 3;
 // Jobber's API doesn't say how a payment was made.
 const COPIED_METHOD = "Other";
 const MAX_LINES = 100;
@@ -156,15 +156,44 @@ const customers: Stage<JobberClient> = {
   },
 };
 
+/** Jobber's tax rates come with the properties; they're kept under the same id in Settings. */
+async function saveTaxRate(tx: Tx, rate: JobberTaxRate | null, adminId: string): Promise<string | null> {
+  if (!rate) return null;
+  const { rates, defaultId } = await getSetting("billing.taxRates", tx);
+  const parts = (rate.components ?? []).map((c) => c.tax);
+  const now = { id: rate.id, name: rate.name.trim() || "Tax", rate: rate.tax, parts: parts.length > 1 ? parts : [] };
+  const before = rates.find((r) => r.id === rate.id);
+  if (before && sorted({ ...before }) === sorted(now)) return rate.id;
+  await setSetting(
+    "billing.taxRates",
+    {
+      rates: before ? rates.map((r) => (r === before ? now : r)) : [...rates, now],
+      defaultId: !before && rate.default ? (defaultId ?? rate.id) : defaultId,
+    },
+    adminId,
+    tx,
+  );
+  return rate.id;
+}
+
+/** The parts of the rate a record was taxed at; for one without a property, of our rate with the same name. */
+async function taxParts(tx: Tx, taxDetails: JobberPricing["taxDetails"], own: { components: { tax: number }[] | null } | null | undefined): Promise<number[]> {
+  const used = taxDetails?.totalTaxRate;
+  if (!used?.tax) return [];
+  const { rates } = await getSetting("billing.taxRates", tx);
+  const known = rates.filter((r) => r.name === used.name && r.parts.length > 0);
+  return partsOfRate(used.tax, (own?.components ?? []).map((c) => c.tax), known.find((r) => r.rate === used.tax)?.parts ?? known[0]?.parts);
+}
+
 const properties: Stage<JobberProperty> = {
   label: "properties",
-  page: 100,
-  query: list("properties", `name jobberWebUri client { id } address ${ADDRESS}`),
-  async save(tx, property, localId) {
+  page: 50,
+  query: list("properties", `name jobberWebUri client { id } address ${ADDRESS} taxRate { id name tax default components { tax } }`),
+  async save(tx, property, localId, { adminId }) {
     const customerId = await ours(tx, "customer", property.client);
     if (!customerId) return { problem: "Its customer couldn't be found." };
     const id = localId ?? randomUUID();
-    const data = { customerId, label: property.name || null, address: addressText(property.address) };
+    const data = { customerId, label: property.name || null, address: addressText(property.address), taxRateId: await saveTaxRate(tx, property.taxRate, adminId) };
     await tx.property.upsert({ where: { id }, create: { id, ...data }, update: data });
     return { localId: id };
   },
@@ -211,7 +240,7 @@ const quotes: Stage<JobberQuote> = {
     const id = localId ?? randomUUID();
     await freeNumber(tx, "quotes", number, id);
     const lines = quote.lineItems.nodes.map(mapQuoteLine);
-    const pricing = mapPricing(quote);
+    const pricing = mapPricing(quote, await taxParts(tx, quote.taxDetails, quote.property?.taxRate));
     const data = {
       number, customerId, propertyId: await ours(tx, "property", quote.property), title: quote.title || null, status: quoteStatus(quote.quoteStatus),
       notes: quote.message, ...pricing, total: totalsFor(countedLines(lines), pricing).total, sentAt: quote.sentAt ? new Date(quote.sentAt) : null,
@@ -247,7 +276,7 @@ const jobs: Stage<JobberJob> = {
     const quoteId = await ours(tx, "quote", job.quote);
     const quote = quoteId ? await tx.quote.findUnique({ where: { id: quoteId }, select: { discountType: true, discountValue: true } }) : null;
     const lines = job.lineItems.nodes.map(mapLine);
-    const tax = mapPricing({ discount: null, taxDetails: job.taxDetails });
+    const tax = mapPricing({ discount: null, taxDetails: job.taxDetails }, await taxParts(tx, job.taxDetails, job.property?.taxRate));
     const data = {
       number: job.jobNumber, customerId, propertyId, type: "small_job" as const, status: jobStatus(job), title: job.title?.trim() || `Job #${job.jobNumber}`,
       description: job.instructions, scheduledStart: job.startAt ? new Date(job.startAt) : null, scheduledEnd: job.endAt ? new Date(job.endAt) : null,
@@ -336,7 +365,9 @@ const invoices: Stage<JobberInvoice> = {
       return rest;
     });
     // The customer was billed Jobber's tax, so that's what stays on it.
-    const pricing = { ...mapPricing(invoice), taxAmount: invoice.amounts.taxAmount };
+    const worked = mapPricing(invoice, await taxParts(tx, invoice.taxDetails, invoice.taxRate));
+    const taxAmount = invoice.amounts.taxAmount;
+    const pricing = { ...worked, taxAmount, sharedDiscount: sharesDiscount(lines, worked, taxAmount) };
     const total = totalsFor(lines, pricing).total;
     const data = { number, customerId, propertyId, ...facts, ...pricing, total, status };
     await tx.invoice.upsert({
