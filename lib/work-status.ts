@@ -47,9 +47,9 @@ export function visitIsOpen(visit: { status: string }): boolean {
   return visit.status !== "done" && visit.status !== "no_show";
 }
 
-/** An open visit from an earlier day, as Jobber marks it "Overdue". */
+/** As in Jobber an open visit is late once its end has passed. */
 export function visitIsLate(visit: VisitLike, now = new Date()): boolean {
-  return visitIsOpen(visit) && visit.endTime !== null && visit.endTime < startOfBusinessDay(businessDateString(now));
+  return visitIsOpen(visit) && visit.endTime !== null && visit.endTime < now;
 }
 
 /** An open visit that still has to be given a date. */
@@ -71,7 +71,8 @@ export function jobListStatus(job: JobLike, now = new Date()): JobListStatus {
     return job.scheduledStart < tomorrow ? "today" : "upcoming";
   }
 
-  if (job.appointments.some((v) => visitIsLate(v, now))) return "late";
+  // The job itself is only late from the next day; until then it's still today's.
+  if (job.appointments.some((v) => visitIsLate(v, startOfBusinessDay(today)))) return "late";
   const open = job.appointments.filter(visitIsOpen);
   // Every visit is done but the job is still open: complete it or book more.
   if (open.length === 0) return "action_required";

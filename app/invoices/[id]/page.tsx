@@ -252,7 +252,7 @@ export default async function InvoicePage({
           <div className="no-print">
             {invoice.taxAmount !== null && (
               <p className="meta">
-                The tax is what was billed in Jobber. Changing a line, the discount or the tax works it out again.
+                The tax on this invoice is set. Changing a line, the discount or the tax works it out again.
               </p>
             )}
             <LineItemForm

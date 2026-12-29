@@ -1,6 +1,13 @@
 // What a quote, job or invoice adds up to: the lines, less the discount, plus
-// tax. As in Jobber the discount comes off before tax, spread over every line,
-// and only taxable lines are taxed. Worked in cents so nothing drifts.
+// tax on the taxable lines. Worked in cents so nothing drifts.
+//
+// It has to come to what Jobber makes of it, so its rules are followed exactly
+// (https://help.getjobber.com/en/articles/discounts/, checked against every
+// invoice in Jobber):
+// - On a quote or job the discount comes off the untaxed lines first, and only
+//   what's left of it lowers the tax. An invoice shares it over all lines,
+//   except one for part of a job, which follows the job so the parts add up.
+// - A tax rate made up of a state and county part is rounded part by part.
 
 import { money } from "./money";
 
@@ -15,6 +22,10 @@ export type Pricing = {
   discountValue: Num;
   taxName: string | null;
   taxRate: Num; // percent, e.g. 7.25
+  /** What the rate is made up of, e.g. 4.75, 2 and 0.5; none when it's one tax. */
+  taxParts?: Num[];
+  /** Share the discount over all lines (a whole invoice); otherwise the untaxed ones go first. */
+  sharedDiscount?: boolean;
   /** What the tax is, instead of working it out: on an invoice copied from elsewhere. */
   taxAmount?: Num;
 };
@@ -32,22 +43,41 @@ export const countedLines = <L extends { optional: boolean; selected: boolean }>
 
 const cents = (value: Num) => Math.round(toNumber(value) * 100);
 
-export function totalsFor(lines: { lineTotal: Num; taxable: boolean }[], pricing: Pricing): Totals {
-  const subtotal = lines.reduce((sum, line) => sum + cents(line.lineTotal), 0);
-  const taxable = lines.reduce((sum, line) => sum + (line.taxable ? cents(line.lineTotal) : 0), 0);
+/** Whole cents; the little bit keeps half a cent from being held as just less. */
+const whole = (value: number) => Math.round(value + 1e-6);
 
+/** The rate's parts, or the rate itself when they don't make it up. */
+function partsOf({ taxRate, taxParts = [] }: Pricing): number[] {
+  const rate = toNumber(taxRate);
+  const parts = taxParts.map(toNumber);
+  return Math.abs(parts.reduce((sum, part) => sum + part, 0) - rate) < 1e-6 ? parts : [rate];
+}
+
+/** What the taxed and untaxed lines come to after the discount, in cents (not rounded). */
+export function netOfDiscount(lines: { lineTotal: Num; taxable: boolean }[], pricing: Pricing) {
+  const sum = (taxable: boolean) => lines.reduce((total, line) => total + (line.taxable === taxable ? cents(line.lineTotal) : 0), 0);
+  const [taxed, untaxed] = [sum(true), sum(false)];
+  const subtotal = taxed + untaxed;
   const value = toNumber(pricing.discountValue);
   const wanted =
     pricing.discountType === "percent"
-      ? Math.round((subtotal * value) / 100)
+      ? whole((subtotal * value) / 100)
       : pricing.discountType === "amount"
         ? Math.round(value * 100)
         : 0;
   const discount = Math.min(Math.max(wanted, 0), Math.max(subtotal, 0));
+  const offTaxed = !pricing.sharedDiscount
+    ? Math.max(discount - Math.max(untaxed, 0), 0)
+    : subtotal > 0
+      ? (discount * taxed) / subtotal
+      : 0;
+  return { subtotal, discount, taxed: taxed - offTaxed, untaxed: untaxed - (discount - offTaxed) };
+}
 
-  const taxedPart = subtotal > 0 ? taxable - (discount * taxable) / subtotal : taxable;
+export function totalsFor(lines: { lineTotal: Num; taxable: boolean }[], pricing: Pricing): Totals {
+  const { subtotal, discount, taxed } = netOfDiscount(lines, pricing);
   const fixed = pricing.taxAmount ?? null;
-  const tax = fixed !== null ? cents(fixed) : Math.round((taxedPart * toNumber(pricing.taxRate)) / 100);
+  const tax = fixed !== null ? cents(fixed) : partsOf(pricing).reduce((sum, part) => sum + whole((taxed * part) / 100), 0);
   return {
     subtotal: subtotal / 100,
     discount: discount / 100,
@@ -55,6 +85,10 @@ export function totalsFor(lines: { lineTotal: Num; taxable: boolean }[], pricing
     total: (subtotal - discount + tax) / 100,
   };
 }
+
+/** Whether a record is taxed at this rate of Settings, also with the same parts. */
+export const sameTax = (rate: { name: string; rate: number; parts: number[] }, { taxName, taxRate, taxParts = [] }: Pricing): boolean =>
+  rate.name === taxName && rate.rate === toNumber(taxRate) && rate.parts.join() === taxParts.map(toNumber).join();
 
 /** "7.25%" */
 export function formatRate(rate: Num): string {

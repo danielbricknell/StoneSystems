@@ -101,7 +101,7 @@ async function ChooseJobs({ customer }: { customer: Chosen }) {
       const total = totalsFor(job.lineItems, job).total;
       const { rows } = scheduleState(total, withInvoices(job.paymentSchedule, job.invoices), job.invoices);
       const next = rows.find((row) => !row.invoice);
-      return { ...job, total, next, toInvoice: next?.total ?? total, listStatus: jobListStatus(job) };
+      return { ...job, total, next, toInvoice: next?.total ?? totalsFor(job.lineItems, { ...job, sharedDiscount: true }).total, listStatus: jobListStatus(job) };
     })
     // Finished jobs waiting to be invoiced come first.
     .sort((a, b) => Number(b.status === "completed") - Number(a.status === "completed"));

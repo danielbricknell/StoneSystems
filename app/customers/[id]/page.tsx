@@ -20,6 +20,7 @@ import {
   visitIsLate, visitIsUnscheduled,
   visitIsOpen,
 } from "@/lib/work-status";
+import { TaxRateField } from "@/components/TaxRateField";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { MoreMenu } from "@/components/MoreMenu";
 import { addContact, addProperty, deleteCustomer } from "../actions";
@@ -285,6 +286,7 @@ export default async function CustomerDetailPage({
                     <label htmlFor="accessNotes">Property notes</label>
                     <input id="accessNotes" name="accessNotes" placeholder="Gate code, parking, etc." />
                   </div>
+                  <TaxRateField />
                 </div>
                 <div>
                   <button type="submit" className="btn">

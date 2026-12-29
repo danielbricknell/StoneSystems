@@ -4,7 +4,7 @@
 
 import { NO_DATE } from "../visits";
 import { startOfBusinessDay, businessDateString, addCalendarDays } from "../time";
-import { lineAmount, totalsFor } from "../totals";
+import { lineAmount, totalsFor, type Pricing } from "../totals";
 import { GENERAL } from "../time-work";
 
 export type JobberLine = {
@@ -32,7 +32,8 @@ export type JobberClient = {
   id: string; name: string; phone: string | null; email: string | null; createdAt: string; jobberWebUri: string; billingAddress: Address;
   contacts: { nodes: { name: string | null; role: string | null; isBillingContact: boolean; phones: { nodes: { friendly: string }[] }; emails: { nodes: { address: string }[] } }[] };
 };
-export type JobberProperty = { id: string; name: string | null; jobberWebUri: string; client: Ref; address: Address };
+export type JobberTaxRate = { id: string; name: string; tax: number; default: boolean; components: { tax: number }[] | null };
+export type JobberProperty = { id: string; name: string | null; jobberWebUri: string; client: Ref; address: Address; taxRate: JobberTaxRate | null };
 export type JobberRequest = {
   id: string; title: string | null; requestStatus: string; source: string; createdAt: string; jobberWebUri: string; client: Ref; property: Ref;
   contactName: string | null; email: string | null; phone: string | null;
@@ -106,7 +107,23 @@ export function roundedLines(lines: JobberLine[], quantityDecimals = 2): string[
   return lines.filter((l) => more(l.quantity, quantityDecimals) || more(l.unitPrice, 4)).map((l) => `${l.name}: ${l.quantity} x ${l.unitPrice}`);
 }
 
-export function mapPricing(p: Pick<JobberPricing, "discount" | "taxDetails">) {
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+const sumOf = (parts: number[]) => parts.reduce((t, p) => t + p, 0);
+
+/**
+ * The parts (state, county, ...) of the rate a record was taxed at. A property
+ * has today's rate; an older record may have been taxed before a part was added.
+ */
+export function partsOfRate(rate: number, property: number[], known: number[] = []): number[] {
+  if (near(sumOf(property), rate)) return property;
+  for (let i = 0; i < property.length; i++) {
+    const others = property.filter((_, j) => j !== i);
+    if (near(sumOf(others), rate)) return others;
+  }
+  return near(sumOf(known), rate) ? known : [];
+}
+
+export function mapPricing(p: Pick<JobberPricing, "discount" | "taxDetails">, parts: number[] = []) {
   const discount = p.discount && p.discount.rate > 0 ? p.discount : null;
   const rate = p.taxDetails?.totalTaxRate;
   const taxed = Boolean(rate && rate.tax > 0);
@@ -115,7 +132,14 @@ export function mapPricing(p: Pick<JobberPricing, "discount" | "taxDetails">) {
     discountValue: discount ? discount.rate : null,
     taxName: taxed ? rate!.name || "Tax" : null,
     taxRate: taxed ? rate!.tax : null,
+    taxParts: taxed ? parts : [],
   };
+}
+
+/** Which of its two discount rules Jobber used on an invoice; without a sign of the old one, the new one. */
+export function sharesDiscount(lines: { lineTotal: number; taxable: boolean }[], pricing: Pricing, tax: number): boolean {
+  const made = (sharedDiscount: boolean) => Math.round(totalsFor(lines, { ...pricing, sharedDiscount }).tax * 100) === Math.round(tax * 100);
+  return made(true) || !made(false);
 }
 
 type QuoteDiscount = { discountType: "percent" | "amount" | null; discountValue: { toNumber(): number } | number | null } | null;

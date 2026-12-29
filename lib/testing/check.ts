@@ -12,9 +12,9 @@ import { countedLines, totalsFor } from "../totals";
 import { visitStart } from "../visits";
 import { invoiceStatusLabel } from "../work-status";
 import { getPaymentSyncSummary } from "../qbo-payments";
-import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus, GAPS, partsOfRate, type Difference } from "./compare";
+import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus, GAPS, type Difference } from "./compare";
 import { nextFinding } from "./findings";
-import { mapVisitTimes, roundedLines, type JobberInvoice, type JobberJob, type JobberPricing, type JobberQuote, type JobberTime, type JobberVisit } from "./map";
+import { mapVisitTimes, roundedLines, type JobberInvoice, type JobberJob, type JobberQuote, type JobberTime, type JobberVisit } from "./map";
 
 export const APP_AUTHOR = "Stone Systems";
 export const CANT_COPY = "Can't be copied";
@@ -23,25 +23,8 @@ const DELETED = "Deleted in Jobber";
 type Row = { kind: string; externalId: string; label: string; difference: Difference };
 const keyOf = (r: { kind: string; externalId: string; field: string }) => `${r.kind}|${r.externalId}|${r.field}`;
 
-type Taxed = Pick<JobberPricing, "property" | "taxDetails">;
-const propertyParts = (p: Taxed) => (p.property?.taxRate?.components ?? []).map((c) => c.tax);
-
-/** Finds the parts of a record's tax rate; for one without a property, from others with the same tax. */
-function taxPartsFrom(records: Taxed[]) {
-  const nameOf = (p: Taxed) => `${p.taxDetails?.totalTaxRate.name}|${p.taxDetails?.totalTaxRate.tax}`;
-  const known = new Map<string, number[]>();
-  const partsOf = (p: Taxed) => partsOfRate(p.taxDetails?.totalTaxRate.tax ?? 0, propertyParts(p), known.get(nameOf(p)));
-  for (const record of records) {
-    const parts = partsOf(record);
-    if (parts.length) known.set(nameOf(record), parts);
-  }
-  return partsOf;
-}
-
 const theirQuote = ({ amounts: a }: JobberQuote) => ({ subtotal: a.subtotal, discount: a.discountAmount, tax: a.taxAmount, total: a.total });
 const theirInvoice = ({ amounts: a }: JobberInvoice) => ({ subtotal: a.subtotal, discount: a.discountAmount, tax: a.taxAmount, total: a.total });
-/** An invoice has its own tax rate, where a quote and a job have their property's. */
-const invoiceTax = (invoice: JobberInvoice): Taxed => ({ taxDetails: invoice.taxDetails, property: { id: "", taxRate: invoice.taxRate } });
 const theirJob = (job: JobberJob) => ({ tax: job.taxDetails?.totalTaxAmount ?? 0, total: job.total });
 
 const NAMES: Record<string, string> = { user: "Team member", customer: "Customer", property: "Property", request: "Request", expense: "Expense" };
@@ -76,10 +59,6 @@ async function differences(kinds: string[]): Promise<Row[]> {
     } else if (link.problem) add(link, [{ field: CANT_COPY, theirs: "In Jobber", ours: link.problem }]);
   }
   const live = links.filter((l) => l.localId && !l.removedAt && !l.problem && kinds.includes(l.kind));
-  const taxParts = taxPartsFrom([
-    ...live.filter((l) => l.kind === "quote" || l.kind === "job").map((l) => l.data as unknown as Taxed),
-    ...live.filter((l) => l.kind === "invoice").map((l) => invoiceTax(l.data as unknown as JobberInvoice)),
-  ]);
   const of = (kind: string) => new Map(live.filter((l) => l.kind === kind).map((l) => [l.localId!, l]));
 
   if (kinds.includes("quote")) {
@@ -87,7 +66,7 @@ async function differences(kinds: string[]): Promise<Row[]> {
     for (const quote of await prisma.quote.findMany({ where: { id: { in: [...byId.keys()] } }, include: { lineItems: true } })) {
       const link = byId.get(quote.id)!;
       const theirs = link.data as unknown as JobberQuote;
-      add(link, [...compareTotals(countedLines(quote.lineItems), quote, theirQuote(theirs), taxParts(theirs)), ...decimals(theirs.lineItems.nodes)]);
+      add(link, [...compareTotals(countedLines(quote.lineItems), quote, theirQuote(theirs)), ...decimals(theirs.lineItems.nodes)]);
     }
   }
   if (kinds.includes("job")) {
@@ -97,7 +76,7 @@ async function differences(kinds: string[]): Promise<Row[]> {
       const link = byId.get(job.id)!;
       const theirs = link.data as unknown as JobberJob;
       add(link, [
-        ...compareTotals(job.lineItems, job, theirJob(theirs), taxParts(theirs)),
+        ...compareTotals(job.lineItems, job, theirJob(theirs)),
         ...compareJobStatus(job, theirs.jobStatus),
         ...decimals(theirs.lineItems.nodes),
       ]);
@@ -116,7 +95,7 @@ async function differences(kinds: string[]): Promise<Row[]> {
       const link = byId.get(invoice.id)!;
       const theirs = link.data as unknown as JobberInvoice;
       add(link, [
-        ...compareTotals(invoice.lineItems, invoice, theirInvoice(theirs), taxParts(invoiceTax(theirs))),
+        ...compareTotals(invoice.lineItems, invoice, theirInvoice(theirs)),
         ...compareInvoice(invoice, theirs),
         ...decimals(theirs.lineItems.nodes, 4),
       ]);

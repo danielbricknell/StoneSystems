@@ -7,7 +7,7 @@
 // job, also when its price changes after the first invoice.
 
 import { invoicePaid, type InvoiceLike } from "./invoices";
-import { toNumber, totalsFor, type Pricing } from "./totals";
+import { netOfDiscount, toNumber, totalsFor, type Pricing } from "./totals";
 
 type Num = number | { toNumber(): number } | null | undefined;
 
@@ -108,15 +108,6 @@ export type InvoiceLine = {
 type BilledLine = { jobLineItemId: string | null; isCatchUp: boolean; quantity: Num; lineTotal: Num; taxable: boolean };
 type BilledInvoice = Pricing & { lineItems: BilledLine[] };
 
-/** What the taxed and untaxed lines come to after the discount, in cents. */
-function netOfDiscount(lines: { lineTotal: Num; taxable: boolean }[], pricing: Pricing) {
-  const { subtotal, discount } = totalsFor(lines, pricing);
-  const kept = subtotal > 0 ? 1 - discount / subtotal : 1;
-  const sum = (taxable: boolean) =>
-    lines.reduce((total, line) => total + (line.taxable === taxable ? cents(line.lineTotal) : 0), 0) * kept;
-  return { taxed: sum(true), untaxed: sum(false), kept };
-}
-
 const MAX_ROUNDING_CENTS = 5;
 
 /**
@@ -138,7 +129,13 @@ export function progressInvoice({
   target: number;
   remaining: number;
   exact: boolean;
-}): { lines: InvoiceLine[]; discountType: Pricing["discountType"]; discountValue: number | null } {
+}): {
+  lines: InvoiceLine[];
+  discountType: Pricing["discountType"];
+  discountValue: number | null;
+  /** Only when nothing else reaches `target`: the tax with the last cents in it. */
+  taxAmount: number | null;
+} {
   const share = target / remaining;
   const billedLines = billed.flatMap((invoice) => invoice.lineItems);
   const result: InvoiceLine[] = [];
@@ -194,20 +191,47 @@ export function progressInvoice({
   // all the invoices together is right too.
   const jobNet = netOfDiscount(lines, pricing);
   const billedNet = billed.map((invoice) => netOfDiscount(invoice.lineItems, invoice));
-  let complete = result;
-  for (const [taxable, key] of [[true, "taxed"], [false, "untaxed"]] as const) {
-    const wanted = (jobNet[key] - billedNet.reduce((sum, net) => sum + net[key], 0)) * share;
-    const extra = { ...extraLine("Adjustment for changes since earlier invoices"), taxable };
-    complete = withExtra(complete, extra, (list) => {
-      const net = netOfDiscount(list, invoicePricing);
-      return net.kept > 0 ? (wanted - net[key]) / net.kept : 0;
-    });
+  const wanted = (key: "taxed" | "untaxed") => (jobNet[key] - billedNet.reduce((sum, net) => sum + net[key], 0)) * share;
+  let complete = [...result];
+  for (const [taxable, amount] of missingBeforeDiscount(result, invoicePricing, wanted("taxed"), wanted("untaxed"))) {
+    complete.push(withTotal({ ...extraLine("Adjustment for changes since earlier invoices"), taxable }, amount));
   }
   // What's left then is the tax itself: the rate changed.
   complete = withExtra(complete, extraLine("Tax difference on earlier invoices"), off);
   // As in Jobber, a share in % may come out a cent different from its share of
   // the total; the last payment makes up for it.
-  return { lines: exact ? toTheCent(complete, off) : complete, ...discount };
+  const final = exact ? toTheCent(complete, off) : complete;
+  // A rate in parts is rounded part by part, so a cent more on a line can add
+  // two or three to the total and skip the one that's wanted.
+  const left = exact ? off(final) : 0;
+  const taxAmount = left ? (cents(totalsFor(final, invoicePricing).tax) + left) / 100 : null;
+  return { lines: final, ...discount, taxAmount };
+}
+
+/**
+ * What the taxed and untaxed lines are short of, in cents, to come to these
+ * amounts after the discount. The discount comes off the untaxed lines first,
+ * as on every invoice for part of a job.
+ */
+function missingBeforeDiscount(lines: InvoiceLine[], pricing: Pricing, taxed: number, untaxed: number): [taxable: boolean, amount: number][] {
+  const now = netOfDiscount(lines, pricing);
+  const rounding = (n: number) => Math.abs(n) <= MAX_ROUNDING_CENTS;
+  if (rounding(taxed - now.taxed) && rounding(untaxed - now.untaxed)) return [];
+  const value = toNumber(pricing.discountValue);
+  const after = taxed + untaxed;
+  if (pricing.discountType === "percent" && value >= 100) return [];
+  const discount =
+    after <= 0 || !pricing.discountType ? 0 : pricing.discountType === "percent" ? (after * value) / (100 - value) : value * 100;
+
+  const sum = (taxable: boolean) => lines.reduce((total, line) => total + (line.taxable === taxable ? cents(line.lineTotal) : 0), 0);
+  // Nothing of the untaxed lines is left: any amount up to the discount does, so the lines there can stay.
+  const untaxedLines = rounding(untaxed) ? Math.min(Math.max(sum(false), 0), discount) : untaxed > 0 ? untaxed + discount : untaxed;
+  const taxedLines = taxed + Math.max(discount - Math.max(untaxedLines, 0), 0);
+  const missing: [boolean, number][] = [
+    [true, Math.round(taxedLines - sum(true))],
+    [false, Math.round(untaxedLines - sum(false))],
+  ];
+  return missing.filter(([, amount]) => !rounding(amount));
 }
 
 const extraLine = (description: string): InvoiceLine => ({
@@ -241,7 +265,7 @@ function withExtra(lines: InvoiceLine[], extra: InvoiceLine, missing: (lines: In
 /**
  * Moves a few cents between lines until the total is right. Discount and tax
  * are rounded too, so one line can't reach every total: two lines are tried
- * next, then a "Rounding" line.
+ * next, then a "Rounding" line. Unchanged when none of that does it.
  */
 function toTheCent(lines: InvoiceLine[], off: (lines: InvoiceLine[]) => number): InvoiceLine[] {
   if (off(lines) === 0) return lines;

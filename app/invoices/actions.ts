@@ -12,7 +12,7 @@ import { pushInvoice, voidInvoiceInQuickBooks } from "@/lib/qbo-invoices";
 import { deletePaymentInQuickBooks } from "@/lib/qbo-payments";
 import { lineItemData, newLineItemsData } from "@/lib/line-items";
 import { SCHEDULE_LIMITS, progressInvoice, scheduleProblem, type ScheduleInput } from "@/lib/payment-schedule";
-import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
+import { pricingOf, readPricing, taxFor } from "@/lib/pricing";
 import { BILLING_LIMITS, getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString } from "@/lib/time";
 import { toNumber, totalsFor } from "@/lib/totals";
@@ -156,7 +156,7 @@ async function createInvoiceForJobs(jobIds: string[]) {
 /** An empty draft that isn't for a job. */
 async function createBlankInvoice(customerId: string, propertyId: string | null) {
   await requirePermission("view_financials");
-  const [defaults, company, tax] = await Promise.all([getSetting("billing.invoices"), getSetting("company.details"), defaultTax()]);
+  const [defaults, company] = await Promise.all([getSetting("billing.invoices"), getSetting("company.details")]);
   // Only the customer's own property counts.
   const property = propertyId ? await prisma.property.findFirst({ where: { id: propertyId, customerId }, select: { id: true } }) : null;
   const { id } = await prisma.invoice.create({
@@ -166,7 +166,7 @@ async function createBlankInvoice(customerId: string, propertyId: string | null)
       subject: `${company.name} - Invoice`,
       message: defaults.message || null,
       termsDays: defaults.termsDays,
-      ...tax,
+      ...(await taxFor(property?.id ?? null)),
       total: 0,
     },
   });
@@ -190,7 +190,7 @@ export async function createScheduledInvoice(jobId: string, itemId: string | nul
     if (row.total <= 0 || state.remaining <= 0) return { id: null, error: "nothing-left" };
 
     const pricing = pricingOf(job);
-    const { lines, ...discount } = progressInvoice({
+    const { lines, ...own } = progressInvoice({
       lines: job.lineItems,
       pricing,
       billed: job.invoices,
@@ -209,8 +209,9 @@ export async function createScheduledInvoice(jobId: string, itemId: string | nul
         message: defaults.message || null,
         termsDays: defaults.termsDays,
         ...pricing,
-        ...discount,
-        total: totalsFor(lines, { ...pricing, ...discount }).total,
+        ...own, // its discount, and its tax when that has to be set
+        sharedDiscount: false, // as on the job, so its invoices add up to it
+        total: totalsFor(lines, { ...pricing, ...own }).total,
         // Lines are listed oldest first; a millisecond apart keeps the job's order.
         lineItems: { create: lines.map((line, i) => ({ ...line, createdAt: new Date(now + i) })) },
       },

@@ -11,6 +11,7 @@ const SAVED: Record<string, string> = {
 
 const ERRORS: Record<string, string> = {
   tax: "Tax rates not saved. Each one needs a name and a rate from 0 to 100.",
+  "tax-used": "Tax rates not saved. A rate that properties use can't be removed. Give those properties another rate first.",
   invoices: "Invoice settings not saved. Days until payment is due has to be a whole number from 0 to 365, and the default payment schedule has to add up to 100%.",
   methods: "Payment methods not saved. Keep at least one.",
   numbers: "Not all numbers were saved. The next number has to be higher than every number already used.",
@@ -53,8 +54,9 @@ export default async function BillingSettingsPage({
       <div className="card">
         <p className="section-title">Tax rates</p>
         <p className="meta">
-          The choices under Discount and Tax on quotes, jobs and invoices. The default is put on new quotes and jobs.
-          Changing a rate here doesn&apos;t change work that already exists.
+          The choices under Discount and Tax on quotes, jobs and invoices. New ones start with the tax rate of their
+          property, or with the default if the property has none. Changing a rate here doesn&apos;t change work that
+          already exists.
         </p>
         <form action={saveTaxRates} className="stack" key={JSON.stringify(rates) + defaultId}>
           <div className="table-scroll">
@@ -67,7 +69,7 @@ export default async function BillingSettingsPage({
                 </tr>
               </thead>
               <tbody>
-                {[...rates, ...NEW_RATE_ROWS.map((n) => ({ id: `new-${n}`, name: "", rate: null }))].map((rate) => (
+                {[...rates, ...NEW_RATE_ROWS.map((n) => ({ id: `new-${n}`, name: "", rate: null, parts: [] as number[] }))].map((rate) => (
                   <tr key={rate.id}>
                     <td className="field">
                       <input type="hidden" name="rateId" value={rate.id} />
@@ -83,11 +85,8 @@ export default async function BillingSettingsPage({
                       <input
                         name="rateValue"
                         aria-label="Tax rate in percent"
-                        type="number"
-                        step="0.0001"
-                        min={BILLING_LIMITS.taxRate.min}
-                        max={BILLING_LIMITS.taxRate.max}
-                        defaultValue={rate.rate ?? ""}
+                        inputMode="text"
+                        defaultValue={rate.parts.length > 0 ? rate.parts.join(" + ") : (rate.rate ?? "")}
                       />
                     </td>
                     <td>
@@ -116,7 +115,10 @@ export default async function BillingSettingsPage({
               </tbody>
             </table>
           </div>
-          <p className="meta">To remove a rate, clear its name.</p>
+          <p className="meta">
+            If a rate is made up of parts, such as state and county, add them up: 4.75 + 2 + 0.5. Each part is then
+            rounded by itself, as in Jobber. To remove a rate, clear its name.
+          </p>
           <div>
             <button type="submit" className="btn">
               Save Tax Rates

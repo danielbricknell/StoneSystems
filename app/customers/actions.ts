@@ -24,13 +24,14 @@ export async function createCustomer(formData: FormData) {
 
   const label = str(formData, "propertyLabel");
   const accessNotes = str(formData, "accessNotes");
+  const taxRateId = str(formData, "taxRateId");
   const address =
     str(formData, "propertyAddress") ?? (formData.get("sameAsBilling") === "on" ? data.billingAddress : null);
 
   const customer = await prisma.customer.create({
     data: {
       ...data,
-      properties: label || address || accessNotes ? { create: { label, address, accessNotes } } : undefined,
+      properties: label || address || accessNotes || taxRateId ? { create: { label, address, accessNotes, taxRateId } } : undefined,
     },
   });
 
@@ -73,6 +74,7 @@ function propertyData(formData: FormData) {
     label: str(formData, "label"),
     address: str(formData, "address"),
     accessNotes: str(formData, "accessNotes"),
+    taxRateId: str(formData, "taxRateId"),
   };
 }
 

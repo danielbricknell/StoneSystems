@@ -2,14 +2,25 @@
 // reading the "Discount and Tax" form. Server-only.
 
 import { numberOrNull, str } from "./form-data";
-import { getSetting } from "./settings";
-import type { Pricing } from "./totals";
+import { prisma } from "./prisma";
+import { getSetting, type TaxRate } from "./settings";
+import { sameTax, type Pricing } from "./totals";
 
-/** The tax new quotes and jobs start with (Settings → Billing & Taxes). */
-export async function defaultTax(): Promise<{ taxName: string | null; taxRate: number | null }> {
-  const { rates, defaultId } = await getSetting("billing.taxRates");
-  const rate = rates.find((r) => r.id === defaultId);
-  return { taxName: rate?.name ?? null, taxRate: rate?.rate ?? null };
+const taxOf = (rate: TaxRate | undefined) => ({ taxName: rate?.name ?? null, taxRate: rate?.rate ?? null, taxParts: rate?.parts ?? [] });
+
+/** The tax a new quote, job or invoice starts with: its property's, else the default (Settings → Billing & Taxes). */
+export async function taxFor(propertyId: string | null, db: Pick<typeof prisma, "property" | "appSetting"> = prisma) {
+  const { rates, defaultId } = await getSetting("billing.taxRates", db);
+  const property = propertyId ? await db.property.findUnique({ where: { id: propertyId }, select: { taxRateId: true } }) : null;
+  return taxOf(rates.find((r) => r.id === property?.taxRateId) ?? rates.find((r) => r.id === defaultId));
+}
+
+/** The new property's tax when a record moves to it, unless someone chose another tax than its old property's. */
+export async function taxAfterMove(record: Pricing & { propertyId: string | null }, propertyId: string | null) {
+  if (record.propertyId === propertyId) return {};
+  const old = await taxFor(record.propertyId);
+  const unchanged = old.taxName ? sameTax({ name: old.taxName, rate: old.taxRate ?? 0, parts: old.taxParts }, record) : !record.taxName;
+  return unchanged ? taxFor(propertyId) : {};
 }
 
 /** The discount and tax columns of a record, for copying to another one. */
@@ -19,6 +30,7 @@ export function pricingOf<T extends Pricing>(record: T) {
     discountValue: record.discountValue as T["discountValue"],
     taxName: record.taxName,
     taxRate: record.taxRate as T["taxRate"],
+    taxParts: (record.taxParts ?? []) as NonNullable<T["taxParts"]>,
   };
 }
 
@@ -35,5 +47,5 @@ export async function readPricing(formData: FormData) {
   if (taxId === "keep") return discount;
   const { rates } = await getSetting("billing.taxRates");
   const rate = rates.find((r) => r.id === taxId);
-  return { ...discount, taxName: rate?.name ?? null, taxRate: rate?.rate ?? null };
+  return { ...discount, ...taxOf(rate) };
 }

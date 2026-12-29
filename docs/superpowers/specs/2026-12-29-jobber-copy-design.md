@@ -43,15 +43,18 @@ Invoice #1038   Payment   Not paid    Paid (QB)   Waiting to be marked in Jobber
 Clear Stone Systems, copy everything from Jobber one last time, and remove the Testing page. The code is kept in
 `testing` folders and `testing_` tables, so it comes out in one PR.
 
-## Tax: worked out from Jobber's help page and real records
-- **Discounts.** Jobber uses two rules. **New invoices** share the discount between taxed and untaxed lines, which is
-  what our app does. **Quotes, jobs and older invoices** take it off the untaxed lines first, which charges more tax.
-  Invoice #2406 used the older rule: $3,522.26 tax against $2,817.80.
-  - **We keep our rule.** It is Jobber's rule for new invoices, and it keeps a job and its invoices adding up.
-  - The Testing page works out both. If the older rule gives Jobber's figure, the row is marked Explained by itself.
-- **Pennies.** Jobber's tax groups are a state and a county rate, each rounded by itself. We round once. Job #790: $187.71
-  against $187.70. This explains all five records checked. To match Jobber, our tax rates need the same two parts. That
-  is a separate small change.
+## Tax: worked out as Jobber does
+Connor, 2026-12-29: new invoices mustn't come to a different total than in Jobber, so the app follows Jobber's rules
+(`lib/totals.ts`). This replaces the earlier "we keep our rule".
+- **Discounts.** On quotes and jobs the discount comes off the untaxed lines first; only what's left lowers the tax. A
+  new invoice shares it between taxed and untaxed lines. An invoice for part of a job follows the job, so the parts add
+  up. That last rule rests on one Jobber invoice (#2406). A record keeps the rule it was made with.
+- **Pennies.** A rate made up of state and county parts is rounded part by part. A rate in Settings can be typed as
+  "4.75 + 2 + 0.5".
+- **Which rate.** A new record starts with its property's tax rate, otherwise the default.
+- **Checked against what Jobber has:** 407 of 408 invoices, 281 of 283 quotes and all 642 jobs come to the same tax.
+  The others are a cent apart.
+- Three part payments from autumn 2025 (#2042, #2048, #2061) don't add up in Jobber itself. They're Explained.
 
 Source: https://help.getjobber.com/en/articles/discounts/ (updated 9 Dec 2026).
 

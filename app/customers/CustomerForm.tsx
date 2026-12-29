@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TaxRateField } from "@/components/TaxRateField";
 import { AddressField } from "./AddressField";
 
 type CustomerValues = {
@@ -72,6 +73,7 @@ export function CustomerForm({
             <label htmlFor="accessNotes">Property notes</label>
             <input id="accessNotes" name="accessNotes" placeholder="Gate code, parking, etc." />
           </div>
+          <TaxRateField />
           <p className="meta">More properties and contacts can be added once the customer is saved.</p>
         </div>
       )}

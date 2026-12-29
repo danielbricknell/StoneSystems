@@ -11,7 +11,7 @@ import { str } from "@/lib/form-data";
 import { syncJobBilling } from "@/lib/job-billing";
 import { syncJobSchedule } from "@/lib/job-schedule";
 import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
-import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
+import { pricingOf, readPricing, taxAfterMove, taxFor } from "@/lib/pricing";
 import { NO_DATE, readVisitTimes } from "@/lib/visits";
 
 function refreshJob(jobId: string) {
@@ -63,7 +63,7 @@ export async function createJob(formData: FormData) {
   if (times === "missing") throw new Error("The visit needs a start and an end");
   if (times === "times") throw new Error("The visit has to end after it starts");
 
-  const tax = await defaultTax();
+  const tax = await taxFor(propertyId);
   const job = await prisma.$transaction(async (tx) => {
     const created = await tx.job.create({
       data: {
@@ -94,8 +94,13 @@ export async function updateJob(jobId: string, formData: FormData) {
   const type = str(formData, "type") as JobType | null;
   if (!propertyId || !title || !type) throw new Error("Property, title, and type are required");
 
-  const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
+  const job = await prisma.job.findUniqueOrThrow({
+    where: { id: jobId },
+    include: { invoices: { where: { status: { not: "void" } }, select: { id: true } } },
+  });
   await requireOwnProperty(job.customerId, propertyId);
+  // What's been invoiced already was taxed as it was.
+  const tax = job.invoices.length === 0 ? await taxAfterMove(job, propertyId) : {};
   await prisma.$transaction([
     prisma.job.update({
       where: { id: jobId },
@@ -105,6 +110,7 @@ export async function updateJob(jobId: string, formData: FormData) {
         type,
         priority: str(formData, "priority") as JobPriority | null,
         description: str(formData, "description"),
+        ...tax,
       },
     }),
     // The address on its own invoices goes with it.

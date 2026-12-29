@@ -6,7 +6,7 @@ import { JobType, Prisma, ServiceRequestStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
-import { defaultTax } from "@/lib/pricing";
+import { taxFor } from "@/lib/pricing";
 
 function refreshRequest(requestId: string) {
   revalidatePath(`/service-requests/${requestId}`);
@@ -144,13 +144,12 @@ export async function convertServiceRequest(requestId: string, formData: FormDat
   const title = str(formData, "title");
   const type = str(formData, "type") as JobType | null;
   if (!title || !type) throw new Error("Title and type are required");
-  const tax = await defaultTax();
 
   const job = await prisma.$transaction(async (tx) => {
     const request = await requireOpenRequest(requestId, tx);
     const { customerId, propertyId } = await customerAndProperty(tx, request, formData);
     const newJob = await tx.job.create({
-      data: { customerId, propertyId, title, type, description: request.description, ...tax },
+      data: { customerId, propertyId, title, type, description: request.description, ...(await taxFor(propertyId, tx)) },
     });
     await tx.serviceRequest.update({
       where: { id: requestId },
@@ -168,13 +167,12 @@ export async function convertServiceRequestToQuote(requestId: string, formData: 
   const session = await requirePermission("view_financials");
   const title = str(formData, "title");
   if (!title) throw new Error("A title is required");
-  const tax = await defaultTax();
 
   const quote = await prisma.$transaction(async (tx) => {
     const request = await requireOpenRequest(requestId, tx);
     const { customerId, propertyId } = await customerAndProperty(tx, request, formData);
     const newQuote = await tx.quote.create({
-      data: { customerId, propertyId, title, notes: request.description, createdBy: session.userId, total: 0, ...tax },
+      data: { customerId, propertyId, title, notes: request.description, createdBy: session.userId, total: 0, ...(await taxFor(propertyId, tx)) },
     });
     await tx.serviceRequest.update({
       where: { id: requestId },

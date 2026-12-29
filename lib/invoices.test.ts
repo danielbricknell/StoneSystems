@@ -18,6 +18,13 @@ test("a job without tax stays without it", () => {
   assert.equal(total([job([line(100)]), job([line(50)], { taxName: null, taxRate: null })]).tax, 7.25);
 });
 
+test("the invoice for a job shares the discount, and keeps the parts of the rate", () => {
+  const off = { discountType: "amount" as const, discountValue: 50, taxRate: 10, taxParts: [4.75, 5.25] };
+  const { pricing } = combineJobs([job([line(100), line(100, false)], off)])!;
+  assert.deepEqual([pricing.sharedDiscount, pricing.taxParts], [true, [4.75, 5.25]]);
+  assert.equal(totalsFor([line(100), line(100, false)], pricing).total, 157.5);
+});
+
 test("jobs taxed at different rates can't share an invoice", () => {
   assert.equal(combineJobs([job([line(100)]), job([line(50)], { taxRate: 6.75 })]), null);
 });
@@ -38,4 +45,9 @@ test("discounts: the same percent stays one, otherwise they're added up", () => 
   assert.equal(combineJobs([job([line(100)], ten), job([line(50)], ten)])!.pricing.discountType, "percent");
   assert.equal(total([job([line(100)], ten), job([line(50)], ten)]).discount, 15);
   assert.equal(total([job([line(100)], ten), job([line(50)], { discountType: "amount", discountValue: 5 })]).discount, 15);
+});
+
+test("jobs that only differ in how parts of the tax are rounded can share an invoice", () => {
+  const parts = { taxParts: [4.75, 2, 0.5] };
+  assert.equal(total([job([line(102.59)], parts), job([line(4472.71)], parts)]).total, 4907.02); // 4,906.99 apart
 });

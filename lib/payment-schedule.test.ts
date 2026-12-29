@@ -59,7 +59,7 @@ test("random jobs always add up to the cent", () => {
     const job = {
       lines,
       pricing: pricing({
-        taxRate: [0, 7.25, 8.25][random(3)],
+        ...[{ taxRate: 0 }, { taxRate: 7.25 }, { taxRate: 8.25, taxParts: [2, 1, 0.5, 4.75] }][random(3)],
         ...(kind === 1 ? { discountType: "percent" as const, discountValue: 1 + random(60) } : {}),
         ...(kind === 2 ? { discountType: "amount" as const, discountValue: Math.round(subtotal * random(50)) / 100 } : {}),
       }),
@@ -157,4 +157,33 @@ test("a schedule has to add up to what's left", () => {
   assert.match(scheduleProblem({ splitBy: "percent", payments: two(50, 40) }, 1000, 0)!, /90%.*100%/);
   assert.match(scheduleProblem({ splitBy: "percent", payments: two(0, 100) }, 1000, 0)!, /above zero/);
   assert.match(scheduleProblem({ splitBy: "amount", payments: two(NaN, 100) }, 1000, 0)!, /above zero/);
+});
+
+test("a discount that comes off the untaxed lines first still adds up over the invoices", () => {
+  const over = { taxRate: 8.25, taxParts: [2, 1, 0.5, 4.75] };
+  const lines = [line("cameras", 50, 445), line("install", 1, 18_500, false), line("wire", 750, 1.5)];
+  for (const discount of [{ discountType: "percent" as const, discountValue: 20 }, { discountType: "percent" as const, discountValue: 60 }, { discountType: "amount" as const, discountValue: 19_999.99 }]) {
+    const job = { lines, pricing: pricing({ ...over, ...discount }) };
+    const total = totalsFor(job.lines, job.pricing).total;
+    for (const split of [[50, 50], [30, 30, 40], [17, 17, 17, 17, 17, 15]]) {
+      const sum = bill([job], split).reduce((a, invoice) => a + Math.round(invoice.totals.total * 100), 0);
+      assert.equal(sum, Math.round(total * 100));
+    }
+    // The job gets another line and a bigger discount after the first invoice.
+    const changed = { lines: [...lines, line("extra", 1, 2500), line("labour", 3, 95, false)], pricing: pricing({ ...over, ...discount, discountValue: discount.discountValue + 5 }) };
+    const sum = bill([job, changed], [50, 50]).reduce((a, invoice) => a + Math.round(invoice.totals.total * 100), 0);
+    assert.equal(sum, Math.round(totalsFor(changed.lines, changed.pricing).total * 100));
+  }
+});
+
+test("the sales tax is right when a discount bigger than the untaxed lines changes the plan", () => {
+  const lines = [line("a", 1, 1000), line("labor", 1, 500, false)];
+  const off = (discountValue: number) => ({ lines, pricing: pricing({ taxRate: 10, discountType: "amount", discountValue }) });
+  for (const [first, later] of [[300, 800], [800, 300], [0, 1200], [700, 500]] as const) {
+    const made = bill([off(first), off(later)], [50, 50]);
+    const tax = made.reduce((sum, m) => sum + m.totals.tax, 0);
+    assert.equal(made.at(-1)!.billed, made.at(-1)!.jobTotal);
+    assert.ok(Math.abs(tax - made.at(-1)!.jobTax) < 0.055, `${first} to ${later}: ${tax} for ${made.at(-1)!.jobTax}`);
+    assert.ok(!made[1]!.lines.some((l) => /^Tax diff/.test(l.description)));
+  }
 });

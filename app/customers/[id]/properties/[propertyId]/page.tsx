@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { TaxRateField } from "@/components/TaxRateField";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { AddressField } from "../../../AddressField";
 import { deleteProperty, updateProperty } from "../../../actions";
@@ -33,6 +34,7 @@ export default async function EditPropertyPage({ params }: { params: { id: strin
             <label htmlFor="accessNotes">Property notes</label>
             <textarea id="accessNotes" name="accessNotes" rows={2} defaultValue={property.accessNotes ?? ""} />
           </div>
+          <TaxRateField value={property.taxRateId} />
         </div>
         <div className="form-footer">
           <Link href={back} className="btn btn-secondary">

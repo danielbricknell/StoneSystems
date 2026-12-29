@@ -24,7 +24,7 @@ const visit = (id: string, team: string[]) => ({
 const jobber: Record<string, any[]> = { // eslint-disable-line @typescript-eslint/no-explicit-any
   users: [person("U1", "OWNER@example.com"), person("U2", "new@example.com")],
   clients: ["C1", "C2", "C3"].map((id) => ({ id, name: `Customer ${id}`, phone: null, email: null, createdAt: at, jobberWebUri: "https://example.com", billingAddress: null, contacts: { nodes: [] } })),
-  properties: [{ id: "P1", name: null, jobberWebUri: "", client: { id: "C1" }, address: { street1: "1 Main St" } }],
+  properties: [{ id: "P1", name: null, jobberWebUri: "", client: { id: "C1" }, address: { street1: "1 Main St" }, taxRate: { id: "TR1", name: "NC", tax: 7.25, default: true, components: [{ tax: 4.75 }, { tax: 2 }, { tax: 0.5 }] } }],
   requests: [{ id: "R1", title: "Camera", requestStatus: "converted", source: "", createdAt: at, jobberWebUri: "", client: { id: "C1" }, property: { id: "P1" }, contactName: null, email: null, phone: null }],
   quotes: [{
     id: "Q1", quoteNumber: "5", title: null, message: null, quoteStatus: "converted", sentAt: null, createdAt: at, jobberWebUri: "", client: { id: "C1" }, request: { id: "R1" }, salesperson: { id: "U2" },
@@ -230,6 +230,26 @@ it("an invoice for several jobs or none arrives, with the tax the customer was b
   jobber.invoices![3] = was;
   await copyAll();
   assert.deepEqual((await get(34)).jobs.map((j) => j.number), [7, 8]);
+});
+
+it("a property brings its tax rate, and what's made for it here starts with that", async () => {
+  const { prisma } = await load();
+  const { getSetting } = await import("../settings");
+  const { taxFor } = await import("../pricing");
+  const property = await prisma.property.findFirstOrThrow({ where: { address: "1 Main St" } });
+  assert.equal(property.taxRateId, "TR1");
+  assert.deepEqual(await getSetting("billing.taxRates"), { rates: [{ id: "TR1", name: "NC", rate: 7.25, parts: [4.75, 2, 0.5] }], defaultId: "TR1" });
+  assert.deepEqual(await taxFor(property.id), { taxName: "NC", taxRate: 7.25, taxParts: [4.75, 2, 0.5] });
+  assert.deepEqual(await taxFor(null), await taxFor(property.id), "the default");
+  // The invoice has no parts of its own: they come from the rate with the same name.
+  assert.deepEqual((await prisma.invoice.findUniqueOrThrow({ where: { number: 34 } })).taxParts.map(Number), [4.75, 2, 0.5]);
+
+  const [was] = jobber.properties!;
+  jobber.properties![0] = { ...was, taxRate: { ...was.taxRate, tax: 8.25, components: [{ tax: 4.75 }, { tax: 3.5 }] } };
+  await copyAll();
+  assert.equal((await taxFor(property.id)).taxRate, 8.25, "a rate that changes in Jobber changes here");
+  jobber.properties![0] = was;
+  await copyAll();
 });
 
 it("hours and expenses arrive; a timer that's running waits", async () => {

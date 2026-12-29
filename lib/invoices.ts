@@ -52,15 +52,17 @@ type BilledLine = { lineTotal: number | { toNumber(): number }; taxable: boolean
 
 /**
  * The lines, discount and tax of one invoice for several jobs, or null when it
- * can't add up to what the jobs do: an invoice has one tax rate and one
+ * can't add up to an invoice each: an invoice has one tax rate and one
  * discount, which comes off every line.
  */
 export function combineJobs<L extends BilledLine>(jobs: (Pricing & { lineItems: L[] })[]) {
-  const pricing = ({ discountType, discountValue, taxName, taxRate }: Pricing) => ({
+  const pricing = ({ discountType, discountValue, taxName, taxRate, taxParts }: Pricing) => ({
     discountType,
     discountValue: discountType ? toNumber(discountValue) : null,
     taxName,
     taxRate: taxName ? toNumber(taxRate) : null,
+    taxParts: taxName ? (taxParts ?? []).map(toNumber) : [],
+    sharedDiscount: true, // Jobber's rule for a whole invoice; it can come to less tax than the job
   });
   if (jobs.length === 1) return { lines: jobs[0]!.lineItems, pricing: pricing(jobs[0]!) };
   const rateOf = (job: Pricing) => toNumber(job.taxRate);
@@ -75,9 +77,10 @@ export function combineJobs<L extends BilledLine>(jobs: (Pricing & { lineItems: 
   const discount = samePercent
     ? { discountType: "percent" as const, discountValue: first!.discountValue }
     : { discountType: amount > 0 ? ("amount" as const) : null, discountValue: amount > 0 ? amount : null };
-  const combined = pricing({ ...discount, taxName: taxed[0]?.taxName ?? null, taxRate: taxed[0]?.taxRate });
-  const apart = jobs.reduce((sum, job) => sum + totalsFor(job.lineItems, job).total, 0);
-  // Rounding each job by itself can differ by a cent a job.
-  if (Math.round(Math.abs(totalsFor(lines, combined).total - apart) * 100) > jobs.length) return null;
+  const combined = pricing({ ...discount, taxName: taxed[0]?.taxName ?? null, taxRate: taxed[0]?.taxRate, taxParts: taxed[0]?.taxParts });
+  const apart = jobs.reduce((sum, job) => sum + totalsFor(job.lineItems, pricing(job)).total, 0);
+  // Rounding each part of the tax for each job by itself can differ by a cent each time.
+  const roundings = jobs.length * Math.max(combined.taxParts.length, 1);
+  if (Math.round(Math.abs(totalsFor(lines, combined).total - apart) * 100) > roundings) return null;
   return { lines, pricing: combined };
 }
