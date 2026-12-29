@@ -6,9 +6,9 @@ import { JobType, Prisma, QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { dateOrNull, str } from "@/lib/form-data";
-import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
+import { lineItemCost, lineItemData, lineItemOption, newLineItemsData } from "@/lib/line-items";
 import { defaultTax, pricingOf, readPricing } from "@/lib/pricing";
-import { totalsFor } from "@/lib/totals";
+import { countedLines, totalsFor } from "@/lib/totals";
 
 function refreshQuote(quoteId: string) {
   revalidatePath(`/quotes/${quoteId}`);
@@ -33,7 +33,7 @@ async function requireOpenQuote(quoteId: string) {
 
 async function updateTotal(tx: Prisma.TransactionClient, quoteId: string) {
   const quote = await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, include: { lineItems: true } });
-  await tx.quote.update({ where: { id: quoteId }, data: { total: totalsFor(quote.lineItems, quote).total } });
+  await tx.quote.update({ where: { id: quoteId }, data: { total: totalsFor(countedLines(quote.lineItems), quote).total } });
 }
 
 export async function createQuote(formData: FormData) {
@@ -118,6 +118,9 @@ export async function createSimilarQuote(quoteId: string) {
           lineTotal: item.lineTotal,
           taxable: item.taxable,
           unitCost: item.unitCost,
+          createdAt: item.createdAt, // keeps them in the same order
+          optional: item.optional,
+          selected: item.selected,
         })),
       },
     },
@@ -130,8 +133,9 @@ export async function addQuoteLineItem(quoteId: string, formData: FormData) {
   await requirePermission("view_financials");
   await requireOpenQuote(quoteId);
   const lines = await newLineItemsData(formData);
+  const option = lineItemOption(formData);
   await prisma.$transaction(async (tx) => {
-    await tx.quoteLineItem.createMany({ data: lines.map((line) => ({ quoteId, ...line })) });
+    await tx.quoteLineItem.createMany({ data: lines.map((line) => ({ quoteId, ...line, ...option })) });
     await updateTotal(tx, quoteId);
   });
   refreshQuote(quoteId);
@@ -140,7 +144,7 @@ export async function addQuoteLineItem(quoteId: string, formData: FormData) {
 export async function updateQuoteLineItem(quoteId: string, itemId: string, formData: FormData) {
   await requirePermission("view_financials");
   await requireOpenQuote(quoteId);
-  const data = { ...lineItemData(formData), ...lineItemCost(formData) };
+  const data = { ...lineItemData(formData), ...lineItemCost(formData), ...lineItemOption(formData) };
   await prisma.$transaction(async (tx) => {
     await tx.quoteLineItem.update({ where: { id: itemId, quoteId }, data });
     await updateTotal(tx, quoteId);
@@ -211,9 +215,11 @@ export async function convertQuoteToJob(quoteId: string) {
       },
     });
 
-    if (quote.lineItems.length > 0) {
+    // As in Jobber, the chosen optional lines become ordinary ones and the others stay behind.
+    const lines = countedLines(quote.lineItems);
+    if (lines.length > 0) {
       await tx.jobLineItem.createMany({
-        data: quote.lineItems.map((item) => ({
+        data: lines.map((item) => ({
           jobId: newJob.id,
           inventoryItemId: item.inventoryItemId,
           description: item.description,
@@ -222,6 +228,7 @@ export async function convertQuoteToJob(quoteId: string) {
           lineTotal: item.lineTotal,
           taxable: item.taxable,
           unitCost: item.unitCost,
+          createdAt: item.createdAt, // keeps them in the same order
         })),
       });
     }

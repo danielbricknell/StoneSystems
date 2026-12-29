@@ -33,7 +33,7 @@ const TYPE_LABELS: Record<string, string> = {
 
 function money(value: Prisma.Decimal | null) {
   return value
-    ? `$${value.toNumber().toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    ? `$${value.toNumber().toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
     : "—";
 }
 

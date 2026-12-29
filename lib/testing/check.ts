@@ -6,12 +6,12 @@ import { prisma } from "../prisma";
 import { money } from "../money";
 import { getItemSyncSummary, getSetting } from "../settings";
 import { formatDate } from "../time";
-import { totalsFor } from "../totals";
+import { countedLines, totalsFor } from "../totals";
 import { visitStart } from "../visits";
 import { getPaymentSyncSummary } from "../qbo-payments";
 import { compareJobStatus, compareTotals, compareVisitStatus, GAPS, partsOfRate, type Difference } from "./compare";
 import { nextFinding } from "./findings";
-import { mapLine, roundedLines, type JobberJob, type JobberPricing, type JobberQuote, type JobberVisit } from "./map";
+import { roundedLines, type JobberJob, type JobberPricing, type JobberQuote, type JobberVisit } from "./map";
 
 export const APP_AUTHOR = "Stone Systems";
 export const CANT_COPY = "Can't be copied";
@@ -35,13 +35,6 @@ function taxPartsFrom(records: Taxed[]) {
   return partsOf;
 }
 
-/** Whether leaving out the optional lines gives Jobber's subtotal. */
-function optionalGap(found: Difference[], quote: JobberQuote): Difference[] {
-  const chosen = quote.lineItems.nodes.filter((l) => !l.optional);
-  const fits = Math.abs(chosen.reduce((t, l) => t + mapLine(l).lineTotal, 0) - quote.amounts.subtotal) < 0.005;
-  return found.map((d) => (d.field === "Subtotal" && fits && chosen.length < quote.lineItems.nodes.length ? { ...d, gap: GAPS.optional } : d));
-}
-
 const theirQuote = ({ amounts: a }: JobberQuote) => ({ subtotal: a.subtotal, discount: a.discountAmount, tax: a.taxAmount, total: a.total });
 const theirJob = (job: JobberJob) => ({ tax: job.taxDetails?.totalTaxAmount ?? 0, total: job.total });
 
@@ -59,7 +52,7 @@ export function labelFor(kind: string, data: unknown): string {
 
 const decimals = (lines: JobberQuote["lineItems"]["nodes"]): Difference[] => {
   const rounded = roundedLines(lines);
-  return rounded.length ? [{ field: "Decimals", theirs: rounded.join("; ").slice(0, 300), ours: "Rounded to 2 decimals", gap: GAPS.decimals }] : [];
+  return rounded.length ? [{ field: "Decimals", theirs: rounded.join("; ").slice(0, 300), ours: "Rounded", gap: GAPS.decimals }] : [];
 };
 
 /** Every difference there is now, for the kinds that are compared. */
@@ -83,7 +76,7 @@ async function differences(kinds: string[]): Promise<Row[]> {
     for (const quote of await prisma.quote.findMany({ where: { id: { in: [...byId.keys()] } }, include: { lineItems: true } })) {
       const link = byId.get(quote.id)!;
       const theirs = link.data as unknown as JobberQuote;
-      add(link, [...optionalGap(compareTotals(quote.lineItems, quote, theirQuote(theirs), taxParts(theirs)), theirs), ...decimals(theirs.lineItems.nodes)]);
+      add(link, [...compareTotals(countedLines(quote.lineItems), quote, theirQuote(theirs), taxParts(theirs)), ...decimals(theirs.lineItems.nodes)]);
     }
   }
   if (kinds.includes("job")) {
@@ -208,7 +201,7 @@ export async function sideBySide(kind: string, externalId: string): Promise<Side
     }));
   if (kind === "quote" && link.localId) {
     const quote = await prisma.quote.findUnique({ where: { id: link.localId }, include: { lineItems: true } });
-    if (quote) result.rows = amounts(theirQuote(data as unknown as JobberQuote), totalsFor(quote.lineItems, quote));
+    if (quote) result.rows = amounts(theirQuote(data as unknown as JobberQuote), totalsFor(countedLines(quote.lineItems), quote));
   }
   if (kind === "job" && link.localId) {
     const job = await prisma.job.findUnique({ where: { id: link.localId }, include: { lineItems: true } });

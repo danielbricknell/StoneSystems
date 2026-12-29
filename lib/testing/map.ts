@@ -3,7 +3,7 @@
 // statuses are left for the app to work out, so they can be compared.
 
 import { startOfBusinessDay, businessDateString, addCalendarDays } from "../time";
-import { totalsFor } from "../totals";
+import { lineAmount, totalsFor } from "../totals";
 
 export type JobberLine = {
   name: string;
@@ -12,7 +12,9 @@ export type JobberLine = {
   unitPrice: number;
   unitCost: number | null;
   taxable: boolean;
+  // Quotes only. Jobber: "is it recommended or has it been selected by the client?"
   optional?: boolean;
+  recommended?: boolean | null;
 };
 type Rate = { name: string; tax: number };
 export type JobberPricing = {
@@ -65,16 +67,23 @@ export function mapLine(line: JobberLine) {
     description: name && text ? `${name}: ${text}` : name || text || "(no name)",
     quantity: line.quantity,
     unitPrice: line.unitPrice,
-    lineTotal: Math.round(line.quantity * line.unitPrice * 100) / 100, // as the app does it
+    lineTotal: lineAmount(line.quantity, line.unitPrice), // as the app does it
     taxable: line.taxable,
     unitCost: line.unitCost,
   };
 }
 
-/** The quantities or prices we'd have to round, because we keep two decimals. */
+/** A quote's line: also whether the customer can leave it out, and whether it's in. */
+export const mapQuoteLine = (line: JobberLine) => ({
+  ...mapLine(line),
+  optional: Boolean(line.optional),
+  selected: !line.optional || Boolean(line.recommended),
+});
+
+/** What we'd have to round: we keep 2 decimals of a quantity and 4 of a price. */
 export function roundedLines(lines: JobberLine[]): string[] {
-  const more = (n: number) => Math.abs(n - cents(n)) > 1e-7;
-  return lines.filter((l) => more(l.quantity) || more(l.unitPrice)).map((l) => `${l.name}: ${l.quantity} x ${l.unitPrice}`);
+  const more = (n: number, decimals: number) => Math.abs(n - Number(n.toFixed(decimals))) > 1e-7;
+  return lines.filter((l) => more(l.quantity, 2) || more(l.unitPrice, 4)).map((l) => `${l.name}: ${l.quantity} x ${l.unitPrice}`);
 }
 
 export function mapPricing(p: Pick<JobberPricing, "discount" | "taxDetails">) {

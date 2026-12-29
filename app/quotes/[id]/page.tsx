@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { catalogOptions } from "@/lib/bundles";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
-import { totalsFooter, totalsFor } from "@/lib/totals";
+import { countedLines, totalsFooter, totalsFor } from "@/lib/totals";
 import { quoteStatusLabel } from "@/lib/work-status";
 import { getSetting } from "@/lib/settings";
 import { formatDate } from "@/lib/time";
@@ -211,10 +211,11 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
               lineTotal: item.lineTotal.toNumber(),
               taxable: item.taxable,
               unitCost: item.unitCost?.toNumber() ?? null,
+              option: { optional: item.optional, selected: item.selected },
               update: updateQuoteLineItem.bind(null, quote.id, item.id),
               remove: deleteQuoteLineItem.bind(null, quote.id, item.id),
             }))}
-            footer={totalsFooter(totalsFor(quote.lineItems, quote), quote)}
+            footer={totalsFooter(totalsFor(countedLines(quote.lineItems), quote), quote)}
           />
         )}
 
@@ -226,6 +227,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
               inventoryItems={inventoryOptions}
               lowStockThreshold={lowStockThreshold}
               showCost
+              canBeOptional
             />
             <PricingForm
               action={updateQuotePricing.bind(null, quote.id)}

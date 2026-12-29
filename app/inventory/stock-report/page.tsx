@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
-import { money } from "@/lib/money";
+import { money, unitMoney } from "@/lib/money";
 import { StockBadge } from "@/components/StockBadge";
 import { STOCK_FILTERS, type StockFilter, stockReport } from "@/lib/stock-report";
 
@@ -131,9 +131,9 @@ export default async function StockReportPage({
                   <td>
                     <StockBadge quantity={row.onHand} lowStockThreshold={lowStockThreshold} />
                   </td>
-                  <td className="num">{row.unitCost === null ? "—" : money(row.unitCost)}</td>
+                  <td className="num">{row.unitCost === null ? "—" : unitMoney(row.unitCost)}</td>
                   <td className="num">{row.valueAtCost === null ? "—" : money(row.valueAtCost)}</td>
-                  <td className="num">{row.unitPrice === null ? "—" : money(row.unitPrice)}</td>
+                  <td className="num">{row.unitPrice === null ? "—" : unitMoney(row.unitPrice)}</td>
                   <td className="num">{row.valueAtPrice === null ? "—" : money(row.valueAtPrice)}</td>
                 </tr>
               ))}

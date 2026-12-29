@@ -93,6 +93,14 @@ test("quantity times price is right on every line, whatever the split", () => {
   }
 });
 
+test("a price with part of a cent isn't mistaken for a price change", () => {
+  for (const percents of [[50, 50], [33.33, 33.33, 33.34]]) {
+    const made = bill([{ lines: [line("wire", 20000, 0.4125)], pricing: pricing() }], percents);
+    assert.ok(made.every((m) => m.lines[0]!.unitPrice === 0.4125 && !m.lines.some((l) => l.isCatchUp)));
+    assert.equal(made.at(-1)!.billed, made.at(-1)!.jobTotal);
+  }
+});
+
 test("a tax or discount change, or a removed line, is made up on the last invoice", () => {
   const lines = [line("a", 1, 1000), line("b", 1, 500)];
   for (const later of [

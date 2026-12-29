@@ -20,8 +20,7 @@ export const CAUSES = {
 };
 
 export const GAPS = {
-  optional: "This quote has optional lines the customer hasn't chosen. Jobber leaves them out of the total; Stone Systems has no optional lines yet, so it counts them.",
-  decimals: "Jobber keeps more decimals in a price than Stone Systems does (2).",
+  decimals: "Jobber keeps more decimals than Stone Systems does (2 for a quantity, 4 for a price).",
   noDate: "Stone Systems can't hold a visit without a date yet.",
 };
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OptionalFields } from "./OptionalFields";
 import { StockBadge } from "./StockBadge";
 
 type InventoryItem = {
@@ -18,11 +19,13 @@ export function LineItemForm({
   inventoryItems,
   lowStockThreshold,
   showCost = false,
+  canBeOptional = false,
 }: {
   action: (formData: FormData) => void;
   inventoryItems: InventoryItem[];
   lowStockThreshold: number;
   showCost?: boolean;
+  canBeOptional?: boolean; // quotes only
 }) {
   const [inventoryItemId, setInventoryItemId] = useState("");
   const [description, setDescription] = useState("");
@@ -101,7 +104,7 @@ export function LineItemForm({
           id="unitPrice"
           name="unitPrice"
           type="number"
-          step="0.01"
+          step="any"
           required
           value={unitPrice}
           onChange={(event) => setUnitPrice(event.target.value)}
@@ -114,7 +117,7 @@ export function LineItemForm({
             id="unitCost"
             name="unitCost"
             type="number"
-            step="0.01"
+            step="any"
             min="0"
             placeholder="Not shown to the customer"
             value={unitCost}
@@ -125,6 +128,7 @@ export function LineItemForm({
       <label className="field-inline">
         <input type="checkbox" name="taxable" defaultChecked /> Taxable
       </label>
+      {canBeOptional && <OptionalFields />}
       <button type="submit" className="btn btn-secondary">
         + Add Line Item
       </button>

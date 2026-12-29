@@ -134,6 +134,7 @@ export async function createSimilarJob(jobId: string) {
           lineTotal: item.lineTotal,
           taxable: item.taxable,
           unitCost: item.unitCost,
+          createdAt: item.createdAt, // keeps them in the same order
         })),
       },
     },
