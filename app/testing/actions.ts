@@ -8,6 +8,7 @@ import { isAdminRole } from "@/lib/roles";
 import { TESTING_KINDS, setSetting } from "@/lib/settings";
 import { saveUploadedFile } from "@/lib/storage";
 import { disconnectJobber } from "@/lib/testing/jobber";
+import { disconnectRealQuickBooks } from "@/lib/testing/quickbooks";
 import { STATUSES } from "@/lib/testing/labels";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024; // what the server accepts in one form
@@ -25,6 +26,12 @@ export async function disconnectFromJobber() {
   await requireAdmin();
   await disconnectJobber();
   redirect("/testing?disconnected=1");
+}
+
+export async function disconnectFromQuickBooks() {
+  await requireAdmin();
+  await disconnectRealQuickBooks();
+  redirect("/testing?qb_disconnected=1");
 }
 
 /** Gives one or several rows a status, with a note. */

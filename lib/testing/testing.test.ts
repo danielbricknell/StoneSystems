@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addressText, invoiceFacts, jobDiscount, jobStatus, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes, partsOfRate, roundedLines, sharesDiscount, wholeNumber } from "./map";
-import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus } from "./compare";
+import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus, compareQuickBooks, matchByNumber, paymentsToBring } from "./compare";
 import { nextFinding, type Finding } from "./findings";
 
 const line = (over = {}) => ({ name: "CAM-1", description: "Camera", quantity: 1, unitPrice: 10, unitCost: null, taxable: true, ...over });
@@ -182,4 +182,33 @@ test("an invoice's balance and status", () => {
   assert.ok(compareInvoice(ours(), theirs("bad_debt"), today)[0]!.gap);
   // A total that's off by a known cent makes the balance off by the same cent: one row is enough.
   assert.deepEqual(compareInvoice(ours({ total: 100.01 }), theirs("past_due"), today), []);
+});
+
+test("the real QuickBooks: the right invoice, and no payment counted twice", () => {
+  const theirs = (Id: string, DocNumber: string, TotalAmt: number, TxnDate = "2026-01-01") => ({ Id, DocNumber, TotalAmt, Balance: 0, TxnDate });
+  const matched = matchByNumber(
+    [{ id: "a", number: 7, total: 10 }, { id: "b", number: 8, total: 10 }, { id: "c", number: 9, total: 10 }],
+    [theirs("1", "7", 99, "2026-02-01"), theirs("2", " 7", 10), theirs("3", "8", 5), theirs("4", "8", 6, "2026-03-01"), theirs("5", "9-A", 10)],
+  );
+  assert.deepEqual([...matched].map(([id, t]) => [id, t.Id]), [["a", "2"], ["b", "4"]]);
+
+  const q = [{ id: "x", amount: 10 }, { id: "y", amount: 20 }, { id: "z", amount: 10 }];
+  assert.deepEqual(paymentsToBring([], q), ["x", "y", "z"]);
+  assert.deepEqual(paymentsToBring([10, 20], q), ["z"]);
+  assert.deepEqual(paymentsToBring([10, 20, 10], q), []);
+  assert.deepEqual(paymentsToBring([30], q), [], "one of 30 here and 10 + 20 there");
+  assert.deepEqual(paymentsToBring([], [{ id: "x", amount: 0 }]), []);
+});
+
+test("an invoice against the real QuickBooks", () => {
+  const ours = (over = {}) => ({ status: "sent", total: 100, dueDate: "2026-12-20", payments: [] as { amount: number }[], ...over });
+  const fields = (o: object, t?: object) => compareQuickBooks(ours(o), t && { TotalAmt: 100, Balance: 100, ...t }).map((d) => d.field);
+  assert.deepEqual(fields({}, {}), []);
+  assert.deepEqual(fields({}), ["Not in QuickBooks"]);
+  assert.deepEqual([fields({ status: "draft" }), fields({ status: "void" })], [[], []]);
+  assert.deepEqual(fields({}, { Balance: 40 }), ["Paid"]);
+  assert.deepEqual(fields({ status: "paid" }, { TotalAmt: 100.04, Balance: 0 }), ["Total"], "both paid in full");
+  assert.deepEqual(fields({}, { TotalAmt: 0, Balance: 0, PrivateNote: "Voided" }), ["Status"]);
+  assert.deepEqual(fields({ status: "void" }, { TotalAmt: 0, Balance: 0, PrivateNote: "Voided" }), []);
+  assert.deepEqual(fields({ status: "void" }, {}), ["Status"]);
 });

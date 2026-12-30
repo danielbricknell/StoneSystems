@@ -10,7 +10,8 @@ import { CANT_COPY } from "@/lib/testing/check";
 import { dailyCopyDue, lastRuns } from "@/lib/testing/copy";
 import { jobberConfigured, jobberConnection } from "@/lib/testing/jobber";
 import { KINDS, OPEN_STATUSES, STATUSES, kindGroup, statusOf } from "@/lib/testing/labels";
-import { disconnectFromJobber, saveTestingSettings, updateFindings } from "./actions";
+import { realQuickBooks, realQuickBooksConfigured } from "@/lib/testing/quickbooks";
+import { disconnectFromJobber, disconnectFromQuickBooks, saveTestingSettings, updateFindings } from "./actions";
 import { CopyNow } from "./CopyNow";
 import { StatusFields } from "./StatusForm";
 
@@ -28,20 +29,28 @@ const MESSAGES: Record<string, { tone: "success" | "danger"; text: string }> = {
   none: { tone: "danger", text: "Not saved. Tick the rows to change first." },
   note: { tone: "danger", text: "Not saved. Explained needs a note saying why." },
   token: { tone: "danger", text: "Jobber didn't accept the connection. Please try again." },
+  qb_connected: { tone: "success", text: "Connected to the real QuickBooks, only to read. Press Copy now to compare." },
+  qb_disconnected: { tone: "success", text: "Disconnected from the real QuickBooks. Everything already read is still here." },
+  qb_not_configured: { tone: "danger", text: "This server doesn't have the live QuickBooks keys yet." },
+  qb_denied: { tone: "danger", text: "QuickBooks wasn't connected: access wasn't allowed." },
+  qb_state: { tone: "danger", text: "That sign-in had expired. Please try Connect to QuickBooks again." },
+  qb_token: { tone: "danger", text: "QuickBooks didn't accept the connection. Please try again." },
 };
+const DONE = ["connected", "disconnected", "updated", "saved", "qb_connected", "qb_disconnected"];
 
 // Admins only (middleware.ts). Errors and differences found while Stone
 // Systems is tested against Jobber; removed at the switch from Jobber.
 export default async function TestingPage({ searchParams }: { searchParams: SearchParams }) {
-  const [connection, findings, runs, due, settings, notes] = await Promise.all([
+  const [connection, findings, runs, due, settings, notes, quickBooks] = await Promise.all([
     jobberConnection(),
     prisma.testingFinding.findMany(),
     lastRuns(),
     dailyCopyDue(),
     getSetting("testing.jobber"),
     prisma.testingNote.count(),
+    realQuickBooks(),
   ]);
-  const message = MESSAGES[param(searchParams, "error") || (["connected", "disconnected", "updated", "saved"].find((k) => param(searchParams, k)) ?? "")];
+  const message = MESSAGES[param(searchParams, "error") || (DONE.find((k) => param(searchParams, k)) ?? "")];
 
   // Without a status chosen: what still needs someone.
   const status = param(searchParams, "status");
@@ -61,7 +70,7 @@ export default async function TestingPage({ searchParams }: { searchParams: Sear
   );
   const shown = sorted.slice(0, rowsToShow(searchParams));
   // The address to come back to, without the message of the last change.
-  const here = listHref(PATH, searchParams, { updated: null, saved: null, error: null, connected: null, disconnected: null });
+  const here = listHref(PATH, searchParams, Object.fromEntries(["error", ...DONE].map((key) => [key, null])));
   const count = (test: (f: (typeof findings)[number]) => boolean) => findings.filter(test).length;
   const failed = runs.last?.status === "failed" ? runs.last : null;
 
@@ -77,7 +86,7 @@ export default async function TestingPage({ searchParams }: { searchParams: Sear
         </div>
       </div>
       <p className="meta">
-        Errors and differences found while Stone Systems is tested against Jobber.{" "}
+        Errors and differences found while Stone Systems is tested against Jobber and QuickBooks.{" "}
         {runs.complete ? `Last copied from Jobber: ${formatDateTime(runs.complete.finishedAt ?? runs.complete.startedAt)}.` : "Nothing copied from Jobber yet."}
         {failed && ` The copy on ${formatDateTime(failed.startedAt)} stopped: ${failed.error}`}
       </p>
@@ -139,7 +148,7 @@ export default async function TestingPage({ searchParams }: { searchParams: Sear
                   <SortHeader path={PATH} params={searchParams} sort={sort} column="what">
                     What
                   </SortHeader>
-                  <th>Jobber</th>
+                  <th>Jobber / QuickBooks</th>
                   <th>Stone Systems</th>
                   <SortHeader path={PATH} params={searchParams} sort={sort} column="seen">
                     First seen
@@ -197,7 +206,7 @@ export default async function TestingPage({ searchParams }: { searchParams: Sear
             Copy from Jobber every day around 4 AM
           </label>
           <fieldset className="testing-kinds">
-            <legend>Compare with Jobber</legend>
+            <legend>Compare</legend>
             {TESTING_KINDS.map((k) => (
               <label key={k.value} className="field-inline">
                 <input type="checkbox" name="kinds" value={k.value} defaultChecked={settings.kinds.includes(k.value)} />
@@ -239,6 +248,38 @@ export default async function TestingPage({ searchParams }: { searchParams: Sear
               </a>
             ) : (
               <p className="empty">This server doesn&apos;t have its Jobber app keys yet.</p>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="card">
+        <p className="section-title">Real QuickBooks</p>
+        {quickBooks ? (
+          <>
+            <p>
+              <span className="badge badge-success">Connected</span> <strong>{quickBooks.companyName ?? "QuickBooks company"}</strong>
+            </p>
+            <p className="meta">Read only, since {formatDateTime(quickBooks.since)}. Nothing is ever sent there. It&apos;s read at the end of each copy.</p>
+            <ConfirmButton
+              action={disconnectFromQuickBooks}
+              label="Disconnect"
+              question="Disconnect from the real QuickBooks? Everything already read stays here."
+              confirmLabel="Disconnect"
+            />
+          </>
+        ) : (
+          <>
+            <p className="meta">
+              A QuickBooks admin approves this once. Stone Systems then reads invoices and payments from the real QuickBooks to compare them. It never
+              changes anything there, and invoices still go to the sandbox company.
+            </p>
+            {realQuickBooksConfigured() ? (
+              <a href="/api/testing/quickbooks/connect" className="btn">
+                Connect to QuickBooks
+              </a>
+            ) : (
+              <p className="empty">This server doesn&apos;t have the live QuickBooks keys yet.</p>
             )}
           </>
         )}

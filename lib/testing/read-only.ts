@@ -1,5 +1,5 @@
-// The lock that keeps us from ever changing anything in Jobber: a request goes
-// out only if every operation in it is a query.
+// The locks that keep us from ever changing anything in Jobber or the real
+// QuickBooks: a request goes out only if all it does is read.
 
 /** Throws unless `source` is GraphQL that only reads. */
 export function assertReadOnly(source: string): void {
@@ -26,4 +26,9 @@ export function assertReadOnly(source: string): void {
     } else if (depth === 0) heading += char;
   }
   if (depth !== 0 || queries !== 1 || heading.trim() !== "") refuse();
+}
+
+/** Throws unless `source` is one QuickBooks SELECT. */
+export function assertSelect(source: string): void {
+  if (!/^SELECT [\w*(), ]+ FROM \w+( |$)/.test(source) || source.includes(";")) throw new Error("Refused: only reading from the real QuickBooks is allowed.");
 }

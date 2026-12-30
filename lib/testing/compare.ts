@@ -11,8 +11,8 @@ import { businessDateString } from "../time";
 type Num = number | { toNumber(): number } | null;
 type Line = { lineTotal: Num; taxable: boolean };
 
-/** `cause`: a known reason, so nobody has to look into it. `gap`: known too, but something we still have to build. */
-export type Difference = { field: string; theirs: string; ours: string; cause?: string; gap?: string };
+/** `cause`: a known reason, so nobody has to look into it. `gap`: known too, but something we still have to build. `waiting`: for someone to do something elsewhere. */
+export type Difference = { field: string; theirs: string; ours: string; cause?: string; gap?: string; waiting?: string };
 
 export const GAPS = {
   decimals: "Jobber keeps more decimals than Stone Systems does (2 for a quantity, 4 for a price).",
@@ -102,4 +102,59 @@ export function compareHours(entry: { clockIn: Date; clockOut: Date | null; brea
   const theirs = Math.round(seconds / 60);
   const ours = workedMinutes(entry);
   return theirs === ours ? [] : [{ field: "Hours", theirs: formatHoursMinutes(theirs), ours: formatHoursMinutes(ours) }];
+}
+
+// ---- The real QuickBooks -------------------------------------------------------------
+
+type Real = { DocNumber?: string; TxnDate?: string; TotalAmt: number; Balance: number; PrivateNote?: string };
+
+/** QuickBooks keeps a voided invoice, with nothing on it and this note. */
+export const isVoided = (theirs: Real) => theirs.TotalAmt === 0 && /^voided/i.test(theirs.PrivateNote?.trim() ?? "");
+
+/** Our invoice ids with QuickBooks' invoice of the same number. QuickBooks may have several: then the same total, else the latest. */
+export function matchByNumber<T extends Real>(ours: { id: string; number: number; total: Num }[], theirs: T[]): Map<string, T> {
+  const byNumber = new Map<string, T[]>();
+  for (const t of theirs) if (t.DocNumber) byNumber.set(t.DocNumber.trim(), [...(byNumber.get(t.DocNumber.trim()) ?? []), t]);
+  const matched = new Map<string, T>();
+  for (const o of ours) {
+    const latest = (byNumber.get(String(o.number)) ?? []).sort((a, b) => (b.TxnDate ?? "").localeCompare(a.TxnDate ?? ""));
+    const match = latest.find((t) => cents(t.TotalAmt) === cents(o.total)) ?? latest[0];
+    if (match) matched.set(o.id, match);
+  }
+  return matched;
+}
+
+/**
+ * QuickBooks' payments for an invoice that aren't here yet, by id. `have` is what
+ * is here from elsewhere: a payment of the same amount is the same payment. If
+ * those don't fit together, none, so nothing is counted twice.
+ */
+export function paymentsToBring(have: number[], theirs: { id: string; amount: number }[]): string[] {
+  const left = have.map((amount) => cents(amount));
+  const missing = theirs.filter((t) => {
+    const i = left.indexOf(cents(t.amount));
+    if (i < 0) return cents(t.amount) > 0;
+    left.splice(i, 1);
+    return false;
+  });
+  return left.length === 0 ? missing.map((t) => t.id) : [];
+}
+
+export const NOT_IN_QUICKBOOKS = "Not in QuickBooks";
+
+/** Our invoice against the real QuickBooks' one; undefined if it has none with that number. */
+export function compareQuickBooks(invoice: InvoiceLike, theirs: Real | undefined, today = businessDateString()): Difference[] {
+  if (invoice.status === "draft") return [];
+  const label = invoiceStatusLabel(invoiceDisplayStatus(invoice, today));
+  if (!theirs) return invoice.status === "void" ? [] : [{ field: NOT_IN_QUICKBOOKS, theirs: "Not found", ours: label }];
+  const voided = isVoided(theirs);
+  if (voided || invoice.status === "void") return voided === (invoice.status === "void") ? [] : [{ field: "Status", theirs: voided ? "Void" : "Not void", ours: label }];
+  const total = cents(invoice.total);
+  const their = cents(theirs.TotalAmt);
+  const found: Difference[] = their === total ? [] : [{ field: "Total", theirs: cash(their), ours: cash(total) }];
+  const paid = total - cents(invoiceBalance(invoice));
+  const theirPaid = their - cents(theirs.Balance);
+  // Both paid in full: the total says it all.
+  if (paid !== theirPaid && !(paid === total && theirPaid === their)) found.push({ field: "Paid", theirs: cash(theirPaid), ours: cash(paid) });
+  return found;
 }
