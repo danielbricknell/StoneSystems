@@ -315,7 +315,8 @@ const DEFINITIONS = {
     },
   } as Definition<InvoiceSettings>,
   "billing.paymentMethods": {
-    default: ["Check", "Cash", "Credit card", "Bank transfer", "Other"],
+    // Jobber's list for a payment that was made outside it.
+    default: ["Cash", "Check", "Bank transfer", "Credit card", "Cash App", "PayPal", "Venmo", "Zelle", "Other"],
     parse: (raw: unknown) => {
       const names = nameList(raw);
       return names && names.length > 0 ? names : null;

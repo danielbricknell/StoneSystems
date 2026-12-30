@@ -182,7 +182,7 @@ export default async function BillingSettingsPage({
         <form action={savePaymentMethods} className="stack" key={methods.join()}>
           <div className="field">
             <label htmlFor="methods">One per line</label>
-            <textarea id="methods" name="methods" rows={6} required defaultValue={methods.join("\n")} />
+            <textarea id="methods" name="methods" rows={9} required defaultValue={methods.join("\n")} />
             <span className="meta">Removing one doesn&apos;t change payments already recorded.</span>
           </div>
           <div>
