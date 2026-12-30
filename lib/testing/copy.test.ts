@@ -386,3 +386,21 @@ it("a quote and a job keep Jobber's tax when it's a cent off ours", async () => 
   Object.assign(jobber, { quotes, jobs });
   await copyAll();
 });
+
+it("the daily copy is due at 4 AM Eastern, also after a copy the day before", async () => {
+  const { prisma, dailyCopyDue } = await load();
+  const { id } = await prisma.testingRun.findFirstOrThrow({ orderBy: { startedAt: "desc" } });
+  const due = async (finished: string, now: string, status = "complete") => {
+    const finishedAt = new Date(finished);
+    await prisma.testingRun.updateMany({ where: { id: { not: id } }, data: { startedAt: new Date("2026-01-01T00:00:00Z") } });
+    await prisma.testingRun.update({ where: { id }, data: { status, startedAt: new Date(finishedAt.getTime() - 600_000), finishedAt } });
+    return dailyCopyDue(new Date(now));
+  };
+  const lastAfternoon = "2026-12-29T21:48:00Z"; // 4:48 PM
+  assert.equal(await due(lastAfternoon, "2026-12-30T08:55:00Z"), false, "3:55 AM");
+  assert.equal(await due(lastAfternoon, "2026-12-30T09:00:10Z"), true, "4:00 AM");
+  assert.equal(await due("2026-12-30T04:30:00Z", "2026-12-30T09:20:00Z"), true, "one shortly before midnight doesn't put it off");
+  assert.equal(await due("2026-12-30T09:12:00Z", "2026-12-30T15:00:00Z"), false, "once a day");
+  assert.equal(await due("2026-12-30T09:12:00Z", "2026-12-30T15:00:00Z", "failed"), false, "a failed one isn't tried over and over");
+  assert.equal(await due("2027-06-30T20:00:00Z", "2027-07-01T09:00:10Z"), true, "in summer the nightly job comes at 5 AM");
+});

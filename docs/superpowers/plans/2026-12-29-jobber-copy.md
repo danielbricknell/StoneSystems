@@ -128,3 +128,7 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
 - **2026-12-29** Connor: quote #1280 and invoices #2042, #2048 and #2061 must match Jobber exactly. Built in `claude/exact-jobber-totals`: a copied
   record keeps Jobber's tax or total where ours comes out different (see the spec, under Tax). `RULES` is 5. A record is also saved again when
   only its tax or total changed in Jobber; before, that was missed. Tried on the real quotes and jobs locally: 283 of 283 and 642 of 642 equal.
+- **2026-12-30** Exact totals live (#69), copied at 4:48 PM on Dec 29: #1280, #2042, #2048 and #2061 equal Jobber. Testing page: New 0, Explained 0,
+  Can't be copied 0, Fixed 207.
+- **2026-12-30** The daily copy skipped a night because of a manual copy less than 20 hours before. Connor: run it around 4 AM anyway. It's now due
+  when there has been no copy since the last 4 AM Eastern. Built in `claude/daily-copy-at-4am`.
