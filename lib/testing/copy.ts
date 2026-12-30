@@ -8,6 +8,7 @@ import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { FIELD_TECH_ROLE } from "../roles";
+import { addCalendarDays, businessDateString, businessTimeToDate } from "../time";
 import { countedLines, totalsFor } from "../totals";
 import { getSetting, lockTaxRates, setSetting } from "../settings";
 import { jobberConnection, jobberRead } from "./jobber";
@@ -606,16 +607,20 @@ export async function lastRuns() {
 
 // ---- Once a day -----------------------------------------------------------------------
 
-const DAILY_GAP_MS = 20 * 60 * 60 * 1000;
+// The nightly job (vercel.json) runs at 9:00 UTC, which is 4 AM Eastern (5 AM in summer).
+const DAILY_AT = "04:00";
 
-/** Whether the daily copy should start, or carry on. */
-export async function dailyCopyDue(): Promise<boolean> {
+/** Whether the daily copy should start, or carry on: there has been none since the last 4 AM, however recent the one before it. */
+export async function dailyCopyDue(now = new Date()): Promise<boolean> {
   const { daily } = await getSetting("testing.jobber");
   if (!daily || !(await jobberConnection())) return false;
   const { last } = await lastRuns();
   if (!last || last.status === "running") return true;
   // A failed one isn't tried over and over; it's in the list of errors.
-  return Date.now() - last.startedAt.getTime() > DAILY_GAP_MS;
+  const today = businessDateString(now);
+  const at = businessTimeToDate(today, DAILY_AT);
+  const since = at <= now ? at : businessTimeToDate(addCalendarDays(today, -1), DAILY_AT);
+  return (last.finishedAt ?? last.startedAt) < since;
 }
 
 /** Asks the server to do the next part in a request of its own; one is too short for a whole copy. */

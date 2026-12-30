@@ -194,7 +194,7 @@ export default async function TestingPage({ searchParams }: { searchParams: Sear
         <form action={saveTestingSettings} className="stack">
           <label className="field-inline">
             <input type="checkbox" name="daily" defaultChecked={settings.daily} />
-            Copy from Jobber once a day
+            Copy from Jobber every day around 4 AM
           </label>
           <fieldset className="testing-kinds">
             <legend>Compare with Jobber</legend>
