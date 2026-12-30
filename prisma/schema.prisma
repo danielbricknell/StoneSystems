@@ -194,6 +194,7 @@ model User {
   uploadedAttachments JobAttachment[]     @relation("AttachmentUploadedBy")
   createdQuotes       Quote[]             @relation("QuoteCreatedBy")
   visits              AppointmentMember[]
+  assessments         AssessmentMember[]
   timeEntries         TimeEntry[]         @relation("TimeEntryUser")
   approvedTimeEntries TimeEntry[]         @relation("TimeEntryApprovedBy")
   approvedPayPeriods  PayPeriod[]         @relation("PayPeriodApprovedBy")
@@ -530,11 +531,12 @@ model ServiceRequest {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  matchedCustomer Customer? @relation(fields: [matchedCustomerId], references: [id])
-  property        Property? @relation(fields: [propertyId], references: [id])
-  convertedJob    Job?      @relation(fields: [convertedJobId], references: [id])
-  convertedQuote  Quote?    @relation(fields: [convertedQuoteId], references: [id])
-  creator         User?     @relation("RequestCreatedBy", fields: [createdBy], references: [id])
+  matchedCustomer Customer?   @relation(fields: [matchedCustomerId], references: [id])
+  property        Property?   @relation(fields: [propertyId], references: [id])
+  convertedJob    Job?        @relation(fields: [convertedJobId], references: [id])
+  convertedQuote  Quote?      @relation(fields: [convertedQuoteId], references: [id])
+  creator         User?       @relation("RequestCreatedBy", fields: [createdBy], references: [id])
+  assessment      Assessment?
 
   @@map("service_requests")
 }
@@ -576,6 +578,38 @@ model AppointmentMember {
   @@id([appointmentId, userId])
   @@index([userId])
   @@map("appointment_team")
+}
+
+// Looking at the work before quoting it: a visit that belongs to a request.
+model Assessment {
+  id           String    @id @default(uuid()) @db.Uuid
+  requestId    String    @unique @map("request_id") @db.Uuid
+  // As for a visit: neither means "Unscheduled".
+  startTime    DateTime? @map("start_time")
+  endTime      DateTime? @map("end_time")
+  allDay       Boolean   @default(false) @map("all_day")
+  instructions String?
+  completedAt  DateTime? @map("completed_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  request ServiceRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  team    AssessmentMember[]
+
+  @@map("assessments")
+}
+
+model AssessmentMember {
+  assessmentId String @map("assessment_id") @db.Uuid
+  userId       String @map("user_id") @db.Uuid
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id])
+
+  @@id([assessmentId, userId])
+  @@index([userId])
+  @@map("assessment_team")
 }
 
 // ---------------------------------------------------------------------------

@@ -27,7 +27,8 @@ const jobber: Record<string, any[]> = { // eslint-disable-line @typescript-eslin
   users: [person("U1", "OWNER@example.com"), person("U2", "new@example.com")],
   clients: ["C1", "C2", "C3"].map((id) => ({ id, name: `Customer ${id}`, phone: null, email: null, createdAt: at, jobberWebUri: "https://example.com", billingAddress: null, isArchived: id === "C3", contacts: { nodes: [] } })),
   properties: [{ id: "P1", name: null, jobberWebUri: "", client: { id: "C1" }, address: { street1: "1 Main St" }, taxRate: { id: "TR1", name: "NC", tax: 7.25, default: true, components: [{ tax: 4.75 }, { tax: 2 }, { tax: 0.5 }] } }],
-  requests: [{ id: "R1", title: "Camera", requestStatus: "converted", source: "", createdAt: at, jobberWebUri: "", client: { id: "C1" }, property: { id: "P1" }, contactName: null, email: null, phone: null }],
+  requests: [{ id: "R1", title: "Camera", requestStatus: "converted", source: "", createdAt: at, jobberWebUri: "", client: { id: "C1" }, property: { id: "P1" }, contactName: null, email: null, phone: null,
+    assessment: { id: "A1", allDay: false, startAt: "2026-12-07T14:00:00Z", endAt: "2026-12-07T15:30:00Z", instructions: "Check the door", isComplete: true, completedAt: "2026-12-08T19:34:02Z", assignedUsers: { nodes: [{ id: "U2" }] } } }],
   quotes: [{
     id: "Q1", quoteNumber: "5", title: null, message: null, quoteStatus: "converted", sentAt: null, createdAt: at, jobberWebUri: "", client: { id: "C1" }, request: { id: "R1" }, salesperson: { id: "U2" },
     amounts: { subtotal: 30, discountAmount: 0, taxAmount: 0, total: 30, depositAmount: 0 }, discount: null, taxDetails: null, property: { id: "P1", taxRate: null }, lineItems: { nodes: [...lines(10, 20).nodes, { ...lines(5).nodes[0], optional: true, recommended: false }] },
@@ -72,6 +73,7 @@ const toQuickBooks: string[] = [];
 const real = { Invoice: [] as object[], Payment: [] as object[], PaymentMethod: [{ Id: "2", Name: "Check" }], down: false, requests: [] as string[] };
 let failOn: string | null = null;
 let tokenRequests = 0;
+let noSuchField: string | null = null;
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
 async function load() {
@@ -115,6 +117,7 @@ before(async () => {
     }
     const { query, variables } = JSON.parse(String(init.body));
     const root = /\{ (\w+)\(first/.exec(query)![1]!;
+    if (noSuchField && query.includes(noSuchField)) return json({ errors: [{ message: `Field '${noSuchField}' doesn't exist on type 'Assessment'` }] });
     if (failOn === root && variables.after) return json({ errors: [{ message: "Out of order" }] });
     // Two at a time, so there are several pages.
     const start = Number(variables.after ?? 0);
@@ -169,6 +172,35 @@ it("everything arrives, linked together", async () => {
   const undated = job.appointments.find((v) => !v.startTime);
   assert.deepEqual([undated?.endTime, undated?.instructions, undated?.team.length], [null, "Bring a ladder", 1]);
   assert.ok(await prisma.job.findUnique({ where: { number: 90_007 } }), "the test job moved to another number");
+});
+
+it("a request brings its assessment, also when Jobber doesn't say who's on it", async () => {
+  const { prisma } = await load();
+  const find = () => prisma.assessment.findFirstOrThrow({ include: { team: true, request: true } });
+  const assessment = await find();
+  assert.deepEqual(
+    [assessment.request.title, assessment.startTime?.toISOString(), assessment.completedAt?.toISOString(), assessment.instructions, assessment.team.length],
+    ["Camera", "2026-12-07T14:00:00.000Z", "2026-12-08T19:34:02.000Z", "Check the door", 1],
+  );
+
+  const copied = jobber.requests![0].assessment;
+  const { assignedUsers: _, ...without } = copied;
+  jobber.requests![0].assessment = { ...without, instructions: "Changed" };
+  noSuchField = "contactName email phone client { id } property { id }\n  assessment { id allDay startAt endAt instructions isComplete completedAt assignedUsers";
+  assert.equal((await copyAll()).state, "complete");
+  const second = await find();
+  assert.deepEqual([second.id, second.instructions, second.team.length], [assessment.id, "Changed", 1], "the team stays");
+  const problem = () => prisma.testingFinding.findFirstOrThrow({ where: { kind: "error", externalId: "fields" } });
+  assert.equal((await problem()).status, "new");
+
+  noSuchField = null;
+  jobber.requests![0].assessment = null;
+  await copyAll();
+  assert.equal(await prisma.assessment.count(), 0);
+  assert.equal((await problem()).status, "fixed");
+  jobber.requests![0].assessment = copied;
+  await copyAll();
+  assert.equal(await prisma.assessment.count(), 1);
 });
 
 it("an existing user is left alone; a new one can't sign in", async () => {

@@ -302,6 +302,7 @@ export function MyVisits() {
                     <span className="visit-card-main">
                       <strong>{v.job.title}</strong>
                       <span>{v.customer.name}</span>
+                      {v.kind === "assessment" && <span className="meta">On-site assessment</span>}
                       {v.property.address && <span className="meta">{v.property.address}</span>}
                       {v.team.length > 1 && <span className="meta">With {othersOn(v, pack.userName).join(", ")}</span>}
                       {runningTimer?.jobId === v.job.id && (
@@ -341,8 +342,12 @@ function ClockInGeneral() {
 }
 
 function describeChange(item: OutboxItem, pack: WorkPack | null) {
-  const title = pack?.visits.find((v) => v.job.id === item.jobId)?.job.title ?? "a job";
   const when = dateTimeFormat.format(new Date(item.at));
+  if (item.type === "assessment-status") {
+    const request = pack?.visits.find((v) => v.id === item.assessmentId)?.job.title ?? "a request";
+    return `${item.status === "done" ? "Complete assessment" : "Mark assessment incomplete"} on ${request} (${when})`;
+  }
+  const title = pack?.visits.find((v) => v.job.id === item.jobId)?.job.title ?? "a job";
   if (item.type === "note") {
     const text = item.body.length > 120 ? `${item.body.slice(0, 120)}…` : item.body;
     return `Note on ${title} (${when}): "${text}"`;
@@ -371,6 +376,7 @@ function VisitDetail({
   userName: string;
 }) {
   const { job, customer, property } = visit;
+  const isAssessment = visit.kind === "assessment"; // `job` is then the request
   const [noteBody, setNoteBody] = useState("");
   const [busy, setBusy] = useState(false);
   const pendingNotes = outbox.filter(
@@ -382,8 +388,10 @@ function VisitDetail({
   const [wentBack, setWentBack] = useState(false);
   const pendingStatus = outbox
     .filter(
-      (item): item is Extract<OutboxItem, { type: "visit-status" }> =>
-        item.type === "visit-status" && item.appointmentId === visit.id && !item.error,
+      (item): item is Extract<OutboxItem, { type: "visit-status" | "assessment-status" }> =>
+        ((item.type === "visit-status" && item.appointmentId === visit.id) ||
+          (item.type === "assessment-status" && item.assessmentId === visit.id)) &&
+        !item.error,
     )
     .at(-1);
   const visitStatus = pendingStatus?.status ?? visit.status;
@@ -414,7 +422,13 @@ function VisitDetail({
     setNoteBody("");
   }
   const setVisitStatus = (next: "done" | "scheduled") =>
-    run(() => queueChange({ type: "visit-status", jobId: job.id, appointmentId: visit.id, status: next }));
+    run(() =>
+      queueChange(
+        isAssessment
+          ? { type: "assessment-status", assessmentId: visit.id, status: next }
+          : { type: "visit-status", jobId: job.id, appointmentId: visit.id, status: next },
+      ),
+    );
   async function addPhotos(event: React.ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     const files = Array.from(input.files ?? []);
@@ -472,7 +486,7 @@ function VisitDetail({
             </button>
           ) : (
             <button type="button" className="btn" onClick={() => setVisitStatus("done")} disabled={busy}>
-              Complete Visit
+              {isAssessment ? "Complete Assessment" : "Complete Visit"}
             </button>
           )}
           {phone && (
@@ -491,67 +505,69 @@ function VisitDetail({
             </a>
           )}
           {online ? (
-            <Link className="btn btn-secondary" href={`/jobs/${job.id}`}>
-              Open job
+            <Link className="btn btn-secondary" href={isAssessment ? `/service-requests/${job.id}` : `/jobs/${job.id}`}>
+              {isAssessment ? "Open request" : "Open job"}
             </Link>
           ) : (
             <span className="btn btn-secondary" aria-disabled="true" title="Needs signal">
-              Open job (needs signal)
+              {isAssessment ? "Open request" : "Open job"} (needs signal)
             </span>
           )}
         </div>
         {visit.team.length > 1 && visitStatus !== "done" && (
-          <p className="meta">Completing this visit completes it for everyone on it.</p>
+          <p className="meta">Completing this {isAssessment ? "assessment" : "visit"} completes it for everyone on it.</p>
         )}
       </div>
 
-      <div className="card visit-timer">
-        <p className="section-title">Time tracking</p>
-        {timer && onThisJob ? (
-          <>
-            <p className="visit-timer-clock">
-              <LiveTimer since={timer.since} />
-            </p>
-            <p className="meta">Clocked in at {timeFormat.format(new Date(timer.since))}</p>
-            <button type="button" className="btn" onClick={() => stop(timer)} disabled={busy}>
-              {timer.resumeGeneral ? "Stop Timer" : "Clock Out"} · <LiveTimer since={timer.since} />
-            </button>
-            {editStart}
-            {timer.resumeGeneral && (
-              <p className="meta">You&apos;ll go back to General time. Done working? Use Clock Out at the top instead.</p>
-            )}
-          </>
-        ) : (
-          <>
-            {timer && wentBack && isGeneralTimer(timer) ? (
-              <p className="notice notice-warning" role="status">
-                <strong>You&apos;re still on the clock.</strong> This job&apos;s timer stopped and General time is running
-                again. Clock out when you&apos;re done working.
+      {!isAssessment && (
+        <div className="card visit-timer">
+          <p className="section-title">Time tracking</p>
+          {timer && onThisJob ? (
+            <>
+              <p className="visit-timer-clock">
+                <LiveTimer since={timer.since} />
               </p>
-            ) : timer ? (
-              <p className="meta">
-                You&apos;re timing <strong>{timer.jobTitle}</strong>. Clocking in here stops that timer.
-              </p>
-            ) : null}
-            <button type="button" className="btn" onClick={clockIn} disabled={busy}>
-              Clock In
-            </button>
-          </>
-        )}
-        {!online && <p className="meta">Saved on this device; it syncs when you&apos;re back online.</p>}
-      </div>
+              <p className="meta">Clocked in at {timeFormat.format(new Date(timer.since))}</p>
+              <button type="button" className="btn" onClick={() => stop(timer)} disabled={busy}>
+                {timer.resumeGeneral ? "Stop Timer" : "Clock Out"} · <LiveTimer since={timer.since} />
+              </button>
+              {editStart}
+              {timer.resumeGeneral && (
+                <p className="meta">You&apos;ll go back to General time. Done working? Use Clock Out at the top instead.</p>
+              )}
+            </>
+          ) : (
+            <>
+              {timer && wentBack && isGeneralTimer(timer) ? (
+                <p className="notice notice-warning" role="status">
+                  <strong>You&apos;re still on the clock.</strong> This job&apos;s timer stopped and General time is running
+                  again. Clock out when you&apos;re done working.
+                </p>
+              ) : timer ? (
+                <p className="meta">
+                  You&apos;re timing <strong>{timer.jobTitle}</strong>. Clocking in here stops that timer.
+                </p>
+              ) : null}
+              <button type="button" className="btn" onClick={clockIn} disabled={busy}>
+                Clock In
+              </button>
+            </>
+          )}
+          {!online && <p className="meta">Saved on this device; it syncs when you&apos;re back online.</p>}
+        </div>
+      )}
 
       <div className="card">
         <p className="section-title">Instructions</p>
         {visit.instructions && <p className="visit-text">{visit.instructions}</p>}
         {visit.instructions && job.description && (
           <p className="visit-text">
-            <strong>For the whole job:</strong> {job.description}
+            <strong>{isAssessment ? "Request details:" : "For the whole job:"}</strong> {job.description}
           </p>
         )}
         {!visit.instructions && <p className="visit-text">{job.description || "No instructions."}</p>}
         <p className="meta">
-          {jobTypeLabel(job.type)}
+          {isAssessment ? "On-site assessment" : jobTypeLabel(job.type)}
         </p>
       </div>
 
@@ -589,115 +605,119 @@ function VisitDetail({
         </div>
       )}
 
-      <div className="card">
-        <p className="section-title">Line items</p>
-        {visit.lineItems.length === 0 ? (
-          <p className="meta">No line items.</p>
-        ) : (
-          <ul className="visit-lines">
-            {visit.lineItems.map((li, i) => (
-              <li key={i}>
-                <span>{li.description}</span>
-                <span className="meta">× {Number(li.quantity)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="card">
-        <p className="section-title">Photos</p>
-        <div className="visit-photo-form">
-          <label className={`btn${busy ? " is-disabled" : ""}`}>
-            Add Photos
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              className="sr-only"
-              onChange={addPhotos}
-              disabled={busy}
-            />
-          </label>
-        </div>
-        {photoError && <p className="error-text">{photoError}</p>}
-        {visit.photos.length === 0 && pendingPhotos.length === 0 ? (
-          <p className="meta">No photos yet.</p>
-        ) : (
-          <ul className="visit-photos">
-            {pendingPhotos.map((p) => (
-              <li key={p.id}>
-                <PendingPhoto id={p.id} />
-                <span className="meta">
-                  {p.category ? formatEnum(p.category) : "Photo"} <span className="badge badge-warning">Waiting to sync</span>
-                </span>
-              </li>
-            ))}
-            {visit.photos.map((p) => (
-              <li key={p.url}>
-                {online ? (
-                  <a href={p.url} target="_blank" rel="noreferrer">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={p.url} alt={p.category ? formatEnum(p.category) : "Job photo"} loading="lazy" />
-                  </a>
-                ) : (
-                  <span className="visit-photo-offline">Needs signal</span>
-                )}
-                <span className="meta">
-                  {p.category ? formatEnum(p.category) : "Photo"} · {p.author}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="card">
-        <p className="section-title">Notes</p>
-        <form className="stack visit-note-form" onSubmit={addNote}>
-          <label htmlFor="noteBody" className="sr-only">
-            New note
-          </label>
-          <textarea
-            id="noteBody"
-            rows={3}
-            placeholder="Add a note…"
-            value={noteBody}
-            onChange={(e) => setNoteBody(e.target.value)}
-          />
-          <div>
-            <button type="submit" className="btn" disabled={busy || !noteBody.trim()}>
-              Save Note
-            </button>
+      {!isAssessment && (
+        <>
+          <div className="card">
+            <p className="section-title">Line items</p>
+            {visit.lineItems.length === 0 ? (
+              <p className="meta">No line items.</p>
+            ) : (
+              <ul className="visit-lines">
+                {visit.lineItems.map((li, i) => (
+                  <li key={i}>
+                    <span>{li.description}</span>
+                    <span className="meta">× {Number(li.quantity)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-        </form>
-        {visit.notes.length === 0 && pendingNotes.length === 0 ? (
-          <p className="meta">No notes yet.</p>
-        ) : (
-          <ul className="visit-notes">
-            {pendingNotes
-              .slice()
-              .reverse()
-              .map((n) => (
-                <li key={n.id}>
-                  <p className="meta">
-                    {userName} · {dateTimeFormat.format(new Date(n.at))}{" "}
-                    <span className="badge badge-warning">Waiting to sync</span>
-                  </p>
-                  <p className="visit-text">{n.body}</p>
-                </li>
-              ))}
-            {visit.notes.map((n, i) => (
-              <li key={i}>
-                <p className="meta">
-                  {n.author} · {dateTimeFormat.format(new Date(n.createdAt))}
-                </p>
-                <p className="visit-text">{n.body}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+
+          <div className="card">
+            <p className="section-title">Photos</p>
+            <div className="visit-photo-form">
+              <label className={`btn${busy ? " is-disabled" : ""}`}>
+                Add Photos
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="sr-only"
+                  onChange={addPhotos}
+                  disabled={busy}
+                />
+              </label>
+            </div>
+            {photoError && <p className="error-text">{photoError}</p>}
+            {visit.photos.length === 0 && pendingPhotos.length === 0 ? (
+              <p className="meta">No photos yet.</p>
+            ) : (
+              <ul className="visit-photos">
+                {pendingPhotos.map((p) => (
+                  <li key={p.id}>
+                    <PendingPhoto id={p.id} />
+                    <span className="meta">
+                      {p.category ? formatEnum(p.category) : "Photo"} <span className="badge badge-warning">Waiting to sync</span>
+                    </span>
+                  </li>
+                ))}
+                {visit.photos.map((p) => (
+                  <li key={p.url}>
+                    {online ? (
+                      <a href={p.url} target="_blank" rel="noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.url} alt={p.category ? formatEnum(p.category) : "Job photo"} loading="lazy" />
+                      </a>
+                    ) : (
+                      <span className="visit-photo-offline">Needs signal</span>
+                    )}
+                    <span className="meta">
+                      {p.category ? formatEnum(p.category) : "Photo"} · {p.author}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="card">
+            <p className="section-title">Notes</p>
+            <form className="stack visit-note-form" onSubmit={addNote}>
+              <label htmlFor="noteBody" className="sr-only">
+                New note
+              </label>
+              <textarea
+                id="noteBody"
+                rows={3}
+                placeholder="Add a note…"
+                value={noteBody}
+                onChange={(e) => setNoteBody(e.target.value)}
+              />
+              <div>
+                <button type="submit" className="btn" disabled={busy || !noteBody.trim()}>
+                  Save Note
+                </button>
+              </div>
+            </form>
+            {visit.notes.length === 0 && pendingNotes.length === 0 ? (
+              <p className="meta">No notes yet.</p>
+            ) : (
+              <ul className="visit-notes">
+                {pendingNotes
+                  .slice()
+                  .reverse()
+                  .map((n) => (
+                    <li key={n.id}>
+                      <p className="meta">
+                        {userName} · {dateTimeFormat.format(new Date(n.at))}{" "}
+                        <span className="badge badge-warning">Waiting to sync</span>
+                      </p>
+                      <p className="visit-text">{n.body}</p>
+                    </li>
+                  ))}
+                {visit.notes.map((n, i) => (
+                  <li key={i}>
+                    <p className="meta">
+                      {n.author} · {dateTimeFormat.format(new Date(n.createdAt))}
+                    </p>
+                    <p className="visit-text">{n.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }

@@ -1,12 +1,11 @@
 // Compares what our app works out with what Jobber says. Pure; it uses the
 // same functions as the app's own pages.
 
-import { formatEnum } from "../format";
 import { formatHoursMinutes, workedMinutes } from "../hours";
 import { invoiceBalance, invoiceDisplayStatus, type InvoiceLike } from "../invoices";
 import { money } from "../money";
 import { totalsFor, toNumber, type Pricing } from "../totals";
-import { invoiceStatusLabel, jobEndsSoon, jobListStatus, jobStatusLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "../work-status";
+import { REQUEST_LIST_STATUSES, invoiceStatusLabel, jobEndsSoon, jobListStatus, jobStatusLabel, requestListStatus, requestStatusOf, visitIsLate, visitIsOpen, visitIsUnscheduled } from "../work-status";
 import { businessDateString } from "../time";
 
 type Num = number | { toNumber(): number } | null;
@@ -17,7 +16,6 @@ export type Difference = { field: string; theirs: string; ours: string; cause?: 
 
 export const GAPS = {
   decimals: "Jobber keeps more decimals than Stone Systems does (2 for a quantity, 4 for a price).",
-  assessments: "Stone Systems has no assessments yet, so the request stays new.",
 };
 
 const cents = (value: Num) => Math.round(toNumber(value) * 100);
@@ -101,11 +99,12 @@ export function compareInvoice(invoice: InvoiceLike, theirs: TheirInvoice, today
   return ours === their ? [] : [{ field: "Status", theirs: invoiceStatusLabel(their), ours: invoiceStatusLabel(ours) }];
 }
 
-export function compareRequestStatus(status: string, theirs: string): Difference[] {
-  if (status === theirs) return [];
-  const known = ["new", "converted", "archived"].includes(theirs);
+export function compareRequestStatus(request: Parameters<typeof requestListStatus>[0], theirs: string, now = new Date()): Difference[] {
+  const ours = requestListStatus(request, now);
+  if (ours === (theirs === "completed" ? "assessment_completed" : theirs)) return [];
   const words = theirs.replaceAll("_", " ");
-  return [{ field: "Status", theirs: words[0]!.toUpperCase() + words.slice(1), ours: formatEnum(status), ...(known ? {} : { gap: GAPS.assessments }) }];
+  const their = REQUEST_LIST_STATUSES.find((s) => s.value === theirs)?.label ?? words[0]!.toUpperCase() + words.slice(1);
+  return [{ field: "Status", theirs: their, ours: requestStatusOf(ours).label }];
 }
 
 /** `seconds`: how long Jobber says it was. */

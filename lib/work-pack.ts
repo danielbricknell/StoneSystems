@@ -7,9 +7,12 @@ import { workTitle } from "./time-work";
 import { getSetting, type OfflineSettings } from "./settings";
 import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
 import { WITH_TEAM, hasDate } from "./visits";
+import { assessmentStatus } from "./work-status";
 
 export type WorkPackVisit = {
   id: string;
+  // An assessment: `job` then holds the request, and there are no lines, notes or photos.
+  kind?: "assessment";
   start: string; // ISO instant
   end: string;
   // No set time: these Eastern dates instead (so a phone in another time zone
@@ -60,15 +63,21 @@ export async function buildWorkPack(
   const rangeStart = startOfBusinessDay(from);
   const rangeEnd = startOfBusinessDay(addCalendarDays(to, 1));
 
+  const mine = { team: { some: { userId: user.userId } }, startTime: { lt: rangeEnd }, endTime: { gt: rangeStart } };
+  const withContacts = { include: { contactProperties: { include: { contact: true } } } };
+  const assessments = await prisma.assessment.findMany({
+    where: mine,
+    include: { ...WITH_TEAM, request: { include: { matchedCustomer: true, property: withContacts } } },
+  });
   const appointments = await prisma.appointment.findMany({
-    where: { team: { some: { userId: user.userId } }, startTime: { lt: rangeEnd }, endTime: { gt: rangeStart } },
+    where: mine,
     orderBy: { startTime: "asc" },
     include: {
       ...WITH_TEAM,
       job: {
         include: {
           customer: true,
-          property: { include: { contactProperties: { include: { contact: true } } } },
+          property: withContacts,
           lineItems: { orderBy: { createdAt: "asc" } },
           notes: { orderBy: { createdAt: "desc" }, include: { user: { select: { fullName: true } } } },
           attachments: { orderBy: { createdAt: "desc" }, include: { uploader: { select: { fullName: true } } } },
@@ -84,6 +93,49 @@ export async function buildWorkPack(
   });
 
   const phone = (value: string | null) => (config.includePhones ? value : null);
+
+  type Dated = { id: string; startTime: Date; endTime: Date; allDay: boolean; instructions: string | null; team: { user: { fullName: string } }[] };
+  const booking = (a: Dated) => ({
+    id: a.id,
+    start: a.startTime.toISOString(),
+    end: a.endTime.toISOString(),
+    anytime: a.allDay ? { first: businessDateString(a.startTime), last: businessDateString(a.endTime) } : null,
+    instructions: a.instructions,
+    team: a.team.map((member) => member.user.fullName),
+  });
+  type Contacts = { contact: { name: string; role: string | null; phone: string | null; email: string | null } }[];
+  const contactsOf = (contacts: Contacts) =>
+    contacts.map(({ contact }) => ({
+      name: contact.name,
+      role: contact.role,
+      phone: phone(contact.phone),
+      email: contact.email,
+    }));
+
+  const requestVisits = assessments.filter(hasDate).map((a): WorkPackVisit => {
+    const { request } = a;
+    const customer = request.matchedCustomer;
+    return {
+      ...booking(a),
+      kind: "assessment",
+      status: assessmentStatus(a),
+      job: { id: request.id, title: request.title ?? "Request", description: request.description, type: "assessment", status: request.status },
+      customer: {
+        name: customer?.name ?? request.customerName ?? "No name",
+        phone: phone(customer?.phone ?? request.customerPhone),
+        email: customer?.email ?? request.customerEmail,
+      },
+      property: {
+        label: request.property?.label ?? null,
+        address: request.property?.address ?? request.propertyAddress,
+        accessNotes: request.property?.accessNotes ?? null,
+      },
+      contacts: contactsOf(request.property?.contactProperties ?? []),
+      lineItems: [],
+      notes: [],
+      photos: [],
+    };
+  });
 
   return {
     version: 1,
@@ -101,16 +153,10 @@ export async function buildWorkPack(
           resumeGeneral: open.resumeGeneral,
         }
       : null,
-    visits: appointments.filter(hasDate).map((a) => {
+    visits: appointments.filter(hasDate).map((a): WorkPackVisit => {
       const { job } = a;
       return {
-        id: a.id,
-        start: a.startTime.toISOString(),
-        end: a.endTime.toISOString(),
-        anytime: a.allDay
-          ? { first: businessDateString(a.startTime), last: businessDateString(a.endTime) }
-          : null,
-        instructions: a.instructions,
+        ...booking(a),
         status: a.status,
         job: {
           id: job.id,
@@ -129,13 +175,7 @@ export async function buildWorkPack(
           address: job.property.address,
           accessNotes: job.property.accessNotes,
         },
-        contacts: job.property.contactProperties.map(({ contact }) => ({
-          name: contact.name,
-          role: contact.role,
-          phone: phone(contact.phone),
-          email: contact.email,
-        })),
-        team: a.team.map((member) => member.user.fullName),
+        contacts: contactsOf(job.property.contactProperties),
         lineItems: job.lineItems.map((li) => ({
           description: li.description,
           quantity: li.quantity.toString(),
@@ -154,6 +194,8 @@ export async function buildWorkPack(
           createdAt: n.createdAt.toISOString(),
         })),
       };
-    }),
+    })
+      .concat(requestVisits)
+      .sort((a, b) => a.start.localeCompare(b.start)),
   };
 }

@@ -149,3 +149,7 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
 ## December 30: lists
 
 Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-lists.md` (what changed, what is still open).
+
+- **2026-12-30** The lists are live (#73). Connor: go ahead with assessments and recurring jobs. Assessments built in `claude/assessments`; recurring
+  jobs come next, in their own pull request. The copy asks Jobber who is on an assessment; that field couldn't be checked in advance, so if Jobber
+  doesn't have it the copy goes on without it and lists the problem on the Testing page.

@@ -17,7 +17,7 @@ import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { totalsFor } from "@/lib/totals";
 import { waitingForApproval } from "@/lib/time-approval";
 import { clockInGeneral } from "@/app/time/actions";
-import { jobListStatus, visitIsOpen } from "@/lib/work-status";
+import { assessmentStatus, jobListStatus, requestListStatus, visitIsOpen, type RequestListStatus } from "@/lib/work-status";
 import { WITH_TEAM, hasDate, teamNames, visitHours } from "@/lib/visits";
 
 // Home, laid out like Jobber's: a greeting, the Workflow cards (requests,
@@ -55,15 +55,20 @@ export default async function HomePage() {
   const dayStart = startOfBusinessDay(today);
   const dayEnd = startOfBusinessDay(addCalendarDays(today, 1));
 
-  const [found, oldTimers, myTimers, waiting] = await Promise.all([
+  const isToday = {
+    startTime: { lt: dayEnd },
+    endTime: { gt: dayStart },
+    ...(isFieldTech ? { team: { some: { userId: session.userId } } } : {}),
+  };
+  const [found, assessments, oldTimers, myTimers, waiting] = await Promise.all([
     prisma.appointment.findMany({
-      where: {
-        startTime: { lt: dayEnd },
-        endTime: { gt: dayStart },
-        ...(isFieldTech ? { team: { some: { userId: session.userId } } } : {}),
-      },
+      where: isToday,
       orderBy: { startTime: "asc" },
       include: { ...WITH_TEAM, job: { include: { customer: true, property: true } } },
+    }),
+    prisma.assessment.findMany({
+      where: isToday,
+      include: { ...WITH_TEAM, request: { include: { matchedCustomer: true, property: true } } },
     }),
     // Timers nobody stopped: still running from an earlier day.
     prisma.timeEntry.findMany({
@@ -79,15 +84,35 @@ export default async function HomePage() {
     canApproveTime ? waitingForApproval() : null,
   ]);
 
-  const visits = found.filter(hasDate);
+  // A request's assessment counts among today's visits, as in Jobber.
+  const visits = [
+    ...found.map((visit) => ({
+      ...visit,
+      href: `/jobs/${visit.jobId}`,
+      title: visit.job.title,
+      customer: visit.job.customer.name,
+      place: visit.job.property.label ?? visit.job.property.address,
+    })),
+    ...assessments.map((assessment) => ({
+      ...assessment,
+      jobId: null,
+      status: assessmentStatus(assessment),
+      href: `/service-requests/${assessment.requestId}`,
+      title: `Assessment: ${assessment.request.title ?? "Request"}`,
+      customer: assessment.request.matchedCustomer?.name ?? assessment.request.customerName ?? "No name",
+      place: assessment.request.property?.label ?? assessment.request.propertyAddress,
+    })),
+  ]
+    .filter(hasDate)
+    .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
 
   const timers = await prisma.timeEntry.findMany({
-    where: { clockOut: null, jobId: { in: visits.map((v) => v.jobId) } },
+    where: { clockOut: null, jobId: { in: visits.flatMap((v) => v.jobId ?? []) } },
     select: { userId: true, jobId: true },
   });
   const visitState = (visit: (typeof visits)[number]) => {
     if (!visitIsOpen(visit)) return "completed";
-    if (timers.some((t) => visit.team.some((m) => m.userId === t.userId) && t.jobId === visit.jobId)) return "active";
+    if (visit.jobId && timers.some((t) => visit.team.some((m) => m.userId === t.userId) && t.jobId === visit.jobId)) return "active";
     return visit.endTime < now ? "overdue" : "remaining";
   };
   const groups = VISIT_GROUPS.map((group) => ({
@@ -98,7 +123,7 @@ export default async function HomePage() {
   let cards: WorkflowCard[] = [];
   if (!isFieldTech) {
     const [requests, quotes, jobs, invoices] = await Promise.all([
-      prisma.serviceRequest.groupBy({ by: ["status"], _count: true }),
+      prisma.serviceRequest.findMany({ where: { status: "new" }, select: { status: true, assessment: true } }),
       prisma.quote.groupBy({ by: ["status"], _count: true, _sum: { total: true } }),
       prisma.job.findMany({
         where: { status: { notIn: ["invoiced", "closed"] } },
@@ -153,14 +178,21 @@ export default async function HomePage() {
         amount: money(matching.reduce((sum, invoice) => sum + invoiceBalance(invoice), 0)),
       };
     };
-    const requestLine = (label: string, status: string): WorkflowLine => ({
+    const requestLine = (label: string, status: RequestListStatus): WorkflowLine => ({
       label,
-      count: requests.find((r) => r.status === status)?._count ?? 0,
+      count: requests.filter((r) => requestListStatus(r, now) === status).length,
       href: `/service-requests?status=${status}`,
     });
 
     cards = [
-      { title: "Requests", lines: [requestLine("New", "new")] },
+      {
+        title: "Requests",
+        lines: [
+          requestLine("New", "new"),
+          requestLine("Assessment complete", "assessment_completed"),
+          requestLine("Overdue", "overdue"),
+        ],
+      },
       {
         title: "Quotes",
         lines: [
@@ -292,7 +324,7 @@ export default async function HomePage() {
                   <tr>
                     <th>Time</th>
                     <th>Customer</th>
-                    <th>Job</th>
+                    <th>Work</th>
                     <th>Property</th>
                     {!isFieldTech && <th>Assigned</th>}
                     <th>Status</th>
@@ -306,12 +338,12 @@ export default async function HomePage() {
                           {visitHours(visit)}
                         </td>
                         <td className="cell-text">
-                          <Link href={`/jobs/${visit.job.id}`} className="row-link">
-                            {visit.job.customer.name}
+                          <Link href={visit.href} className="row-link">
+                            {visit.customer}
                           </Link>
                         </td>
-                        <td className="cell-text">{visit.job.title}</td>
-                        <td className="cell-text">{visit.job.property.label ?? visit.job.property.address ?? "—"}</td>
+                        <td className="cell-text">{visit.title}</td>
+                        <td className="cell-text">{visit.place ?? "—"}</td>
                         {!isFieldTech && <td className="cell-text">{teamNames(visit.team)}</td>}
                         <td>
                           <span className={group.badge}>{group.label}</span>

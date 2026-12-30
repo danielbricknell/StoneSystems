@@ -1,5 +1,6 @@
 "use server";
 
+import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
@@ -10,7 +11,7 @@ import {
   calendarDaysBetween,
   isDateString,
 } from "@/lib/time";
-import { NO_DATE, WITH_TEAM, hasDate, shiftVisit, teamNames, visitStart } from "@/lib/visits";
+import { NO_DATE, WITH_TEAM, hasDate, shiftVisit, teamNames, visitStart, type AnyVisitTimes } from "@/lib/visits";
 import { visitIsOpen } from "@/lib/work-status";
 
 // Where something was dropped on the schedule: a person (or nobody, the
@@ -18,6 +19,8 @@ import { visitIsOpen } from "@/lib/work-status";
 // Eastern).
 export type DropTarget = { userId: string | null; day: string; minutes?: number };
 export type DropResult = { ok: boolean; message: string };
+/** On the calendar: a job's visit, or a request's assessment. */
+export type Booking = { kind: "visit" | "assessment"; id: string };
 
 function clock(minutes: number): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
@@ -38,10 +41,44 @@ async function timesAt(target: DropTarget) {
   return { startTime, endTime: new Date(startTime.getTime() + settings.visitMinutes * 60_000), allDay: false };
 }
 
-function refresh(jobId: string) {
+function refresh(path: string) {
   revalidatePath("/schedule");
-  revalidatePath("/jobs");
-  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath(path.slice(0, path.lastIndexOf("/")));
+  revalidatePath(path);
+}
+
+/** Reads and changes a visit or an assessment, which are booked the same way. */
+function bookings(tx: Prisma.TransactionClient, { kind, id }: Booking) {
+  if (kind === "assessment") {
+    const find = async () => {
+      const found = await tx.assessment.findUnique({ where: { id }, include: { ...WITH_TEAM, request: true } });
+      const title = found?.request.title ?? found?.request.customerName ?? "The request";
+      return found && { ...found, open: !found.completedAt, title, path: `/service-requests/${found.requestId}` };
+    };
+    return {
+      find,
+      add: (userId: string) => tx.assessmentMember.create({ data: { assessmentId: id, userId } }),
+      remove: (userId: string) => tx.assessmentMember.deleteMany({ where: { assessmentId: id, userId } }),
+      async save(times: AnyVisitTimes) {
+        await tx.assessment.update({ where: { id }, data: times });
+        return (await find())!;
+      },
+    };
+  }
+  const find = async () => {
+    const found = await tx.appointment.findUnique({ where: { id }, include: { ...WITH_TEAM, job: true } });
+    return found && { ...found, open: visitIsOpen(found), title: found.job.title, path: `/jobs/${found.jobId}` };
+  };
+  return {
+    find,
+    add: (userId: string) => tx.appointmentMember.create({ data: { appointmentId: id, userId } }),
+    remove: (userId: string) => tx.appointmentMember.deleteMany({ where: { appointmentId: id, userId } }),
+    async save(times: AnyVisitTimes) {
+      const { jobId } = await tx.appointment.update({ where: { id }, data: times });
+      await syncJobSchedule(tx, jobId);
+      return (await find())!;
+    },
+  };
 }
 
 // Moves a visit to another day or time, for everyone on it. Dropped in someone
@@ -50,7 +87,7 @@ function refresh(jobId: string) {
 // time of day unless a new one was chosen. `from.day` is the day it was picked
 // up from, which matters for visits running over several days.
 export async function moveVisit(
-  visitId: string,
+  booking: Booking,
   from: { userId: string | null; day: string },
   target: DropTarget,
 ): Promise<DropResult> {
@@ -58,7 +95,8 @@ export async function moveVisit(
   if (!validTarget(target) || !isDateString(from.day)) return { ok: false, message: "That isn't a valid date." };
 
   const moved = await prisma.$transaction(async (tx) => {
-    const visit = await tx.appointment.findUnique({ where: { id: visitId }, include: WITH_TEAM });
+    const here = bookings(tx, booking);
+    const visit = await here.find();
     if (!visit) return "That visit no longer exists.";
     if (!hasDate(visit)) return "That visit no longer has a date. Drag it on from Unscheduled.";
     const onIt = (userId: string) => visit.team.some((member) => member.userId === userId);
@@ -72,25 +110,19 @@ export async function moveVisit(
         if (!person) return "That team member is no longer active.";
         if (onIt(person.id)) return `${person.fullName} is already on that visit. Open it to change the team.`;
       }
-      if (from.userId) await tx.appointmentMember.deleteMany({ where: { appointmentId: visitId, userId: from.userId } });
-      if (target.userId) {
-        await tx.appointmentMember.create({ data: { appointmentId: visitId, userId: target.userId } });
-      }
+      if (from.userId) await here.remove(from.userId);
+      if (target.userId) await here.add(target.userId);
     }
-    const saved = await tx.appointment.update({
-      where: { id: visitId },
-      data: shiftVisit(
+    return here.save(
+      shiftVisit(
         visit,
         calendarDaysBetween(from.day, target.day),
         target.minutes === undefined ? undefined : clock(target.minutes),
       ),
-      include: WITH_TEAM,
-    });
-    await syncJobSchedule(tx, visit.jobId);
-    return saved;
+    );
   });
   if (typeof moved === "string") return { ok: false, message: moved };
-  refresh(moved.jobId);
+  refresh(moved.path);
   return { ok: true, message: `Saved: ${teamNames(moved.team)}, ${visitStart(moved)}.` };
 }
 
@@ -114,49 +146,47 @@ export async function bookJob(jobId: string, target: DropTarget): Promise<DropRe
     await syncJobSchedule(tx, jobId);
     return created;
   });
-  refresh(jobId);
+  refresh(`/jobs/${jobId}`);
   return { ok: true, message: `Scheduled "${job.title}": ${teamNames(visit.team)}, ${visitStart(visit)}.` };
 }
 
 // Gives a date to a visit dragged in from the unscheduled list. Whoever is on
 // it stays; dropped in someone's row, that person joins them.
-export async function scheduleVisit(visitId: string, target: DropTarget): Promise<DropResult> {
+export async function scheduleVisit(booking: Booking, target: DropTarget): Promise<DropResult> {
   await requirePermission("edit_jobs");
   if (!validTarget(target)) return { ok: false, message: "That isn't a valid date." };
   const times = await timesAt(target);
 
   const saved = await prisma.$transaction(async (tx) => {
-    const visit = await tx.appointment.findUnique({ where: { id: visitId }, include: WITH_TEAM });
+    const here = bookings(tx, booking);
+    const visit = await here.find();
     if (!visit) return "That visit no longer exists.";
     if (hasDate(visit)) return "Someone else just scheduled that visit.";
     const { userId } = target;
     if (userId && !visit.team.some((member) => member.userId === userId)) {
       const person = await tx.user.findFirst({ where: { id: userId, active: true } });
       if (!person) return "That team member is no longer active.";
-      await tx.appointmentMember.create({ data: { appointmentId: visitId, userId } });
+      await here.add(userId);
     }
-    const updated = await tx.appointment.update({ where: { id: visitId }, data: times, include: WITH_TEAM });
-    await syncJobSchedule(tx, visit.jobId);
-    return updated;
+    return here.save(times);
   });
   if (typeof saved === "string") return { ok: false, message: saved };
-  refresh(saved.jobId);
+  refresh(saved.path);
   return { ok: true, message: `Scheduled: ${teamNames(saved.team)}, ${visitStart(saved)}.` };
 }
 
 // Dragged back to the unscheduled list: the visit loses its date and time, and
 // keeps its team and instructions.
-export async function unscheduleVisit(visitId: string): Promise<DropResult> {
+export async function unscheduleVisit(booking: Booking): Promise<DropResult> {
   await requirePermission("edit_jobs");
   const saved = await prisma.$transaction(async (tx) => {
-    const visit = await tx.appointment.findUnique({ where: { id: visitId }, include: { job: true } });
+    const here = bookings(tx, booking);
+    const visit = await here.find();
     if (!visit) return "That visit no longer exists.";
-    if (!visitIsOpen(visit)) return "That visit is finished, so it keeps its date.";
-    await tx.appointment.update({ where: { id: visitId }, data: NO_DATE });
-    await syncJobSchedule(tx, visit.jobId);
-    return visit;
+    if (!visit.open) return "That visit is finished, so it keeps its date.";
+    return here.save(NO_DATE);
   });
   if (typeof saved === "string") return { ok: false, message: saved };
-  refresh(saved.jobId);
-  return { ok: true, message: `"${saved.job.title}" is unscheduled again.` };
+  refresh(saved.path);
+  return { ok: true, message: `"${saved.title}" is unscheduled again.` };
 }

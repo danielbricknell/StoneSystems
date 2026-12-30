@@ -166,11 +166,12 @@ test("hours: on a job or in a category, and compared in minutes", () => {
 
 test("a request's and a quote's status, and the type of a job", () => {
   assert.deepEqual(["new", "converted", "archived", "needs_approval", "overdue"].map(requestStatus), ["new", "converted", "archived", "new", "new"]);
-  assert.deepEqual(compareRequestStatus("archived", "archived"), []);
-  assert.deepEqual(compareRequestStatus("new", "archived"), [{ field: "Status", theirs: "Archived", ours: "New" }]);
-  const [assessed] = compareRequestStatus("new", "assessment_completed");
-  assert.equal(assessed!.theirs, "Assessment completed");
-  assert.ok(assessed!.gap);
+  const none = { status: "new", assessment: null };
+  assert.deepEqual(compareRequestStatus({ status: "archived", assessment: null }, "archived"), []);
+  assert.deepEqual(compareRequestStatus(none, "archived"), [{ field: "Status", theirs: "Archived", ours: "New" }]);
+  assert.deepEqual(compareRequestStatus(none, "assessment_completed"), [{ field: "Status", theirs: "Assessment complete", ours: "New" }]);
+  assert.deepEqual(compareRequestStatus({ status: "new", assessment: { startTime: null, endTime: null, completedAt: new Date() } }, "assessment_completed"), []);
+  assert.deepEqual(compareRequestStatus(none, "needs_approval"), [{ field: "Status", theirs: "Needs approval", ours: "New" }]);
   assert.deepEqual(["changes_requested", "archived", "awaiting_response"].map(quoteStatus), ["changes_requested", "expired", "sent"]);
   assert.deepEqual([jobType("ONE_OFF"), jobType("RECURRING")], ["one_off", "recurring"]);
 });

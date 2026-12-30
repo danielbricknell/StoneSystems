@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { ListFilters } from "@/components/ListFilters";
 import { ListHeading, ListOverview, ShowMore, SortHeader, isFiltered } from "@/components/ListParts";
 import {
@@ -15,15 +14,18 @@ import {
 } from "@/lib/list-params";
 import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
 import { formatShortDate } from "@/lib/time";
+import { REQUEST_LIST_STATUSES, requestListStatus, requestStatusOf, type RequestListStatus } from "@/lib/work-status";
 
 const PATH = "/service-requests";
-const STATUS_ORDER = ["new", "converted", "archived"];
+const STATUS_ORDER = REQUEST_LIST_STATUSES.map((s) => s.value);
+const OVERVIEW: RequestListStatus[] = ["new", "assessment_completed", "overdue", "unscheduled"];
 
 export default async function ServiceRequestsPage({ searchParams }: { searchParams: SearchParams }) {
-  const requests = await prisma.serviceRequest.findMany({
+  const found = await prisma.serviceRequest.findMany({
     orderBy: { receivedAt: "desc" },
-    include: { matchedCustomer: true },
+    include: { matchedCustomer: true, assessment: true },
   });
+  const requests = found.map((request) => ({ ...request, status: requestListStatus(request) }));
 
   const status = param(searchParams, "status");
   const date = param(searchParams, "date");
@@ -57,8 +59,8 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
       </div>
 
       <ListOverview
-        items={["new"].map((value) => ({
-          label: formatEnum(value),
+        items={OVERVIEW.map((value) => ({
+          label: requestStatusOf(value).label,
           count: requests.filter((r) => r.status === value).length,
           href: listHref(PATH, {}, { status: value }),
           active: status === value,
@@ -87,7 +89,7 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
             name: "status",
             label: "Status",
             value: status,
-            options: [{ value: "", label: "All" }, ...STATUS_ORDER.map((value) => ({ value, label: formatEnum(value) }))],
+            options: [{ value: "", label: "All" }, ...REQUEST_LIST_STATUSES],
           },
           { name: "date", label: "Date", value: date, options: DATE_FILTERS },
         ]}
@@ -135,7 +137,7 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
                   </td>
                   <td className="nowrap">{formatShortDate(request.receivedAt)}</td>
                   <td>
-                    <span className={statusBadgeClass(request.status)}>{formatEnum(request.status)}</span>
+                    <span className={requestStatusOf(request.status).badge}>{requestStatusOf(request.status).label}</span>
                   </td>
                 </tr>
               ))}

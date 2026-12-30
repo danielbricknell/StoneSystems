@@ -4,14 +4,17 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { requireSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
 import { taxFor } from "@/lib/pricing";
+import { teamFrom, visitTimesFrom } from "@/lib/visit-form";
 
 function refreshRequest(requestId: string) {
   revalidatePath(`/service-requests/${requestId}`);
   revalidatePath("/service-requests");
   revalidatePath("/customers", "layout");
+  revalidatePath("/schedule");
   revalidatePath("/");
 }
 
@@ -23,11 +26,43 @@ async function requireOpenRequest(requestId: string, tx: Prisma.TransactionClien
   return request;
 }
 
+/** As in Jobber, nobody has to go and look any more once a request is converted or archived. */
+async function finishAssessment(tx: Prisma.TransactionClient, requestId: string) {
+  await tx.assessment.updateMany({ where: { requestId, completedAt: null }, data: { completedAt: new Date() } });
+}
+
 /** Not going ahead (or, with false, looked at again). */
 export async function archiveServiceRequest(requestId: string, archived: boolean) {
   await requirePermission("edit_jobs");
-  await requireOpenRequest(requestId);
-  await prisma.serviceRequest.update({ where: { id: requestId }, data: { status: archived ? "archived" : "new" } });
+  await prisma.$transaction(async (tx) => {
+    await requireOpenRequest(requestId, tx);
+    await tx.serviceRequest.update({ where: { id: requestId }, data: { status: archived ? "archived" : "new" } });
+    if (archived) await finishAssessment(tx, requestId);
+  });
+  refreshRequest(requestId);
+}
+
+// ---- The assessment -------------------------------------------------------------
+
+/** The form's assessment: null without one, "invalid" when its dates aren't right. */
+function readAssessment(formData: FormData) {
+  if (formData.get("assessment") === null) return null;
+  const times = visitTimesFrom(formData);
+  if (typeof times === "string") return "invalid" as const;
+  return { ...times, instructions: str(formData, "instructions"), team: teamFrom(formData) };
+}
+
+// Completes an assessment for everyone on it. The office can complete any; a
+// technician only one they're on.
+export async function setAssessmentDone(requestId: string, done: boolean) {
+  const session = await requireSession();
+  const assessment = await prisma.assessment.findUniqueOrThrow({ where: { requestId }, include: { team: true } });
+  if (!assessment.team.some((member) => member.userId === session.userId)) await requirePermission("edit_jobs");
+  await prisma.$transaction(async (tx) => {
+    const request = await requireOpenRequest(requestId, tx);
+    if (request.status === "archived") throw new Error("This request is archived");
+    await tx.assessment.update({ where: { requestId }, data: { completedAt: done ? new Date() : null } });
+  });
   refreshRequest(requestId);
 }
 
@@ -78,8 +113,16 @@ export async function createServiceRequest(formData: FormData) {
   const session = await requirePermission("edit_jobs");
   const data = await readRequest(formData);
   if (!data) redirect("/service-requests/new?error=1");
+  const assessment = readAssessment(formData);
+  if (assessment === "invalid") redirect("/service-requests/new?error=assessment");
   const request = await prisma.serviceRequest.create({
-    data: { ...data, source: "office", createdBy: session.userId, receivedAt: new Date() },
+    data: {
+      ...data,
+      source: "office",
+      createdBy: session.userId,
+      receivedAt: new Date(),
+      ...(assessment ? { assessment: { create: assessment } } : {}),
+    },
   });
   refreshRequest(request.id);
   redirect(`/service-requests/${request.id}`);
@@ -90,7 +133,20 @@ export async function updateServiceRequest(requestId: string, formData: FormData
   const request = await requireOpenRequest(requestId);
   const data = await readRequest(formData);
   if (!data) redirect(`/service-requests/${request.id}/edit?error=1`);
-  await prisma.serviceRequest.update({ where: { id: requestId }, data });
+  const assessment = readAssessment(formData);
+  if (assessment === "invalid") redirect(`/service-requests/${request.id}/edit?error=assessment`);
+  await prisma.$transaction(async (tx) => {
+    await requireOpenRequest(requestId, tx);
+    await tx.serviceRequest.update({ where: { id: requestId }, data });
+    if (!assessment) await tx.assessment.deleteMany({ where: { requestId } });
+    else {
+      await tx.assessment.upsert({
+        where: { requestId },
+        create: { requestId, ...assessment },
+        update: { ...assessment, team: { deleteMany: {}, ...assessment.team } },
+      });
+    }
+  });
   refreshRequest(requestId);
   redirect(`/service-requests/${requestId}`);
 }
@@ -138,6 +194,7 @@ export async function convertServiceRequest(requestId: string, formData: FormDat
       where: { id: requestId },
       data: { status: "converted", matchedCustomerId: customerId, propertyId, convertedJobId: newJob.id },
     });
+    await finishAssessment(tx, requestId);
     return newJob;
   });
 
@@ -161,6 +218,7 @@ export async function convertServiceRequestToQuote(requestId: string, formData: 
       where: { id: requestId },
       data: { status: "converted", matchedCustomerId: customerId, propertyId, convertedQuoteId: newQuote.id },
     });
+    await finishAssessment(tx, requestId);
     return newQuote;
   });
 

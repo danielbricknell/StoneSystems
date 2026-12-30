@@ -149,7 +149,8 @@ type NewChange =
   | { type: "note"; jobId: string; body: string }
   | { type: "clock-in"; jobId: string | null }
   | { type: "clock-out"; jobId: string | null; timeEntryId?: string; clockInChangeId?: string; then: "general" | "off" }
-  | { type: "visit-status"; jobId: string; appointmentId: string; status: "done" | "scheduled" };
+  | { type: "visit-status"; jobId: string; appointmentId: string; status: "done" | "scheduled" }
+  | { type: "assessment-status"; assessmentId: string; status: "done" | "scheduled" };
 
 // Photos are shrunk on the phone before saving: quicker to send on a weak
 // signal and well under Vercel's upload limit (technical constants).
