@@ -14,6 +14,7 @@
 import { prisma } from "./prisma";
 import { getConnection, qboFetch } from "./qbo";
 import { getSetting } from "./settings";
+import { methodHere, sameName, type QboMethod } from "./payment-methods";
 import { invoiceBalance } from "./invoices";
 import { businessDateString } from "./time";
 import { isCopiedInvoice } from "./testing/copied"; // TESTING
@@ -34,13 +35,11 @@ export type QboPayment = {
   TxnDate?: string;
   PaymentRefNum?: string;
   PrivateNote?: string;
-  PaymentMethodRef?: { value?: string; name?: string };
+  PaymentMethodRef?: { value?: string };
   Line?: { Amount?: number; LinkedTxn?: { TxnId?: string; TxnType?: string }[] }[];
 };
 
 // ---- Payment methods ------------------------------------------------------------
-
-type QboMethod = { Id: string; Name: string };
 
 async function quickBooksMethods(): Promise<QboMethod[]> {
   const data = await qboFetch<{ QueryResponse?: { PaymentMethod?: QboMethod[] } }>(
@@ -48,8 +47,6 @@ async function quickBooksMethods(): Promise<QboMethod[]> {
   );
   return data.QueryResponse?.PaymentMethod ?? [];
 }
-
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 // ---- Invoice status ----------------------------------------------------------------
 
@@ -173,7 +170,7 @@ type Applied = { added: number; updated: number; removed: number; touched: Set<s
 /** Brings one QuickBooks payment here as it is now. `invoiceFor`: our invoice for one of QuickBooks'. */
 export async function applyQuickBooksPayment(
   qbo: QboPayment,
-  { realmId, methodsHere, methodNames, invoiceFor }: { realmId: string; methodsHere: string[]; methodNames: Map<string, string>; invoiceFor: (qboInvoiceId: string) => Promise<string | null> },
+  { realmId, methodsHere, qboMethods, invoiceFor }: { realmId: string; methodsHere: string[]; qboMethods: QboMethod[]; invoiceFor: (qboInvoiceId: string) => Promise<string | null> },
 ): Promise<Applied> {
   const result: Applied = { added: 0, updated: 0, removed: 0, touched: new Set() };
   const existing = await prisma.payment.findMany({ where: { qboRealmId: realmId, qboPaymentId: qbo.Id } });
@@ -197,8 +194,7 @@ export async function applyQuickBooksPayment(
     }
   }
 
-  const methodName = qbo.PaymentMethodRef?.name ?? methodNames.get(qbo.PaymentMethodRef?.value ?? "") ?? "";
-  const method = methodsHere.find((m) => methodName && sameName(m, methodName)) ?? (methodsHere.includes("Other") ? "Other" : methodsHere[0]);
+  const method = methodHere(qboMethods.find((m) => m.Id === qbo.PaymentMethodRef?.value), methodsHere);
   const pushedId = qbo.PrivateNote?.startsWith(PUSH_MEMO) ? qbo.PrivateNote.slice(PUSH_MEMO.length, PUSH_MEMO.length + 36) : null;
 
   for (const [invoiceId, amount] of applied) {
@@ -267,12 +263,12 @@ export async function syncPaymentsFromQuickBooks(): Promise<PaymentSyncSummary> 
     const touched = new Set<string>();
 
     // Payments only carry the number of their method.
-    const methodNames = changes.some((c) => c.PaymentMethodRef?.value) ? new Map((await quickBooksMethods()).map((m) => [m.Id, m.Name])) : new Map<string, string>();
+    const qboMethods = changes.some((c) => c.PaymentMethodRef?.value) ? await quickBooksMethods() : [];
     const invoiceFor = async (qboInvoiceId: string) =>
       (await prisma.invoice.findFirst({ where: { qboRealmId: realmId, qboInvoiceId }, select: { id: true } }))?.id ?? null;
 
     for (const qbo of changes) {
-      const result = await applyQuickBooksPayment(qbo, { realmId, methodsHere, methodNames, invoiceFor });
+      const result = await applyQuickBooksPayment(qbo, { realmId, methodsHere, qboMethods, invoiceFor });
       summary.added += result.added;
       summary.updated += result.updated;
       summary.removed += result.removed;

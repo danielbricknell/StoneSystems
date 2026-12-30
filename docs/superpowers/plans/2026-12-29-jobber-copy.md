@@ -143,3 +143,5 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - Found on the way, also in the app's own payment sync: QuickBooks sends only the number of a payment method, so every payment came in as "Other".
     Its name is now looked up. Card brands (Visa, ...) aren't in our list of methods and still become "Other".
   - Invoices that are only in QuickBooks aren't listed.
+- **2026-12-30** #71 is live. Connor: the same payment methods as Jobber. Jobber has no card brands, only "Credit card"; it also has Cash App, PayPal,
+  Venmo and Zelle, now in our default list. A Visa or MasterCard payment from QuickBooks becomes "Credit card". Built in `claude/payment-methods-like-jobber`.

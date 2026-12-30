@@ -72,7 +72,7 @@ export async function readRealQuickBooks(runId: string): Promise<boolean> {
   const touched = new Set<string>();
   for (const id of new Set([...bring.keys(), ...before.flatMap((p) => p.qboPaymentId ?? [])])) {
     const result = await applyQuickBooksPayment(byId.get(id) ?? { Id: id, status: "Deleted" }, {
-      realmId, methodsHere: here, methodNames: methods, invoiceFor: async (txnId) => bring.get(id)?.get(txnId) ?? null,
+      realmId, methodsHere: here, qboMethods: methods, invoiceFor: async (txnId) => bring.get(id)?.get(txnId) ?? null,
     });
     for (const invoiceId of result.touched) touched.add(invoiceId);
   }

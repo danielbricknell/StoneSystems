@@ -9,6 +9,7 @@
 
 import { randomBytes } from "crypto";
 import { prisma } from "../prisma";
+import type { QboMethod } from "../payment-methods";
 import { decryptToken, encryptToken } from "../qbo";
 import { assertSelect } from "./read-only";
 
@@ -169,5 +170,4 @@ const since = (day: string) => {
 };
 export const realInvoices = (from: string) => readAll<RealInvoice>("Invoice", "Id, DocNumber, TxnDate, TotalAmt, Balance, PrivateNote, CustomerRef", since(from));
 export const realPayments = (from: string) => readAll<RealPayment>("Payment", "*", since(from));
-export const realPaymentMethods = async () =>
-  new Map((await readAll<{ Id: string; Name: string }>("PaymentMethod", "*")).map((m) => [m.Id, m.Name]));
+export const realPaymentMethods = () => readAll<QboMethod>("PaymentMethod", "*");
