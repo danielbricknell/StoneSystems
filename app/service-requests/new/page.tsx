@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { canBeChosen } from "@/lib/customers";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { createServiceRequest } from "../actions";
 import { RequestForm } from "../RequestForm";
@@ -10,6 +11,7 @@ export default async function NewRequestPage({
 }) {
   await requirePermissionOrRedirect("edit_jobs", "/service-requests");
   const customers = await prisma.customer.findMany({
+    where: canBeChosen(),
     orderBy: { name: "asc" },
     select: {
       id: true,

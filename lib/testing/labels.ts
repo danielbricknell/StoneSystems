@@ -14,6 +14,7 @@ export const statusOf = (value: string) => STATUSES.find((s) => s.value === valu
 export const OPEN_STATUSES: readonly string[] = ["new", "looking", "waiting"];
 
 export const KINDS = [
+  { value: "request", label: "Requests" },
   { value: "quote", label: "Quotes" },
   { value: "job", label: "Jobs" },
   { value: "visit", label: "Visits" },

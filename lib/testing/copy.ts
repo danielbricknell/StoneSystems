@@ -13,7 +13,7 @@ import { countedLines, totalsFor } from "../totals";
 import { getSetting, lockTaxRates, setSetting } from "../settings";
 import { jobberConnection, jobberRead } from "./jobber";
 import {
-  addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes,
+  addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, jobType, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes,
   partsOfRate, quoteStatus, requestStatus, sharesDiscount, wholeNumber,
   type JobberClient, type JobberExpense, type JobberInvoice, type JobberJob, type JobberPricing, type JobberProperty, type JobberQuote, type JobberRequest, type JobberTaxRate, type JobberTime,
   type JobberUser, type JobberVisit,
@@ -136,12 +136,14 @@ const customers: Stage<JobberClient> = {
   page: 40,
   query: list(
     "clients",
-    `name phone email createdAt jobberWebUri billingAddress ${ADDRESS}
+    `name phone email createdAt jobberWebUri isArchived billingAddress ${ADDRESS}
      contacts(first: 10) { nodes { name role isBillingContact phones(first: 1) { nodes { friendly } } emails(first: 1) { nodes { address } } } }`,
   ),
   async save(tx, client, localId) {
     const id = localId ?? randomUUID();
-    const data = { name: client.name.trim() || "(no name)", billingAddress: addressText(client.billingAddress), phone: client.phone, email: client.email };
+    const before = await tx.customer.findUnique({ where: { id }, select: { archivedAt: true } });
+    const archivedAt = client.isArchived ? (before?.archivedAt ?? new Date()) : null;
+    const data = { archivedAt, name: client.name.trim() || "(no name)", billingAddress: addressText(client.billingAddress), phone: client.phone, email: client.email };
     await tx.customer.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(client.createdAt) }, update: data });
     // Matched by name; people someone added here stay.
     const known = new Map((await tx.contact.findMany({ where: { customerId: id } })).map((c) => [c.name, c.id]));
@@ -207,6 +209,7 @@ const requests: Stage<JobberRequest> = {
   page: 50,
   query: list("requests", "title requestStatus source createdAt jobberWebUri contactName email phone client { id } property { id }"),
   answers: ["requestStatus"],
+  answerAs: (request) => ({ status: requestStatus(request.requestStatus) }),
   async save(tx, request, localId, { adminId }) {
     const id = localId ?? randomUUID();
     const propertyId = await ours(tx, "property", request.property);
@@ -289,7 +292,7 @@ const jobs: Stage<JobberJob> = {
     const tax = mapPricing({ discount: null, taxDetails: job.taxDetails }, await taxParts(tx, job.taxDetails, job.property?.taxRate));
     const pricing = { ...tax, ...jobDiscount(lines, job, quote) };
     const data = {
-      number: job.jobNumber, customerId, propertyId, type: "small_job" as const, status: jobStatus(job), title: job.title?.trim() || `Job #${job.jobNumber}`,
+      number: job.jobNumber, customerId, propertyId, type: jobType(job.jobType), status: jobStatus(job), title: job.title?.trim() || `Job #${job.jobNumber}`,
       description: job.instructions, scheduledStart: job.startAt ? new Date(job.startAt) : null, scheduledEnd: job.endAt ? new Date(job.endAt) : null,
       actualEnd: job.completedAt ? new Date(job.completedAt) : null, ...pricing, ...exactTax(lines, pricing, job.taxDetails?.totalTaxAmount ?? 0),
     };

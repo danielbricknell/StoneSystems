@@ -87,7 +87,7 @@ export function ExpenseFields({
         <div className="field">
           <label htmlFor="reimburseToId">Reimburse to</label>
           <select id="reimburseToId" name="reimburseToId" defaultValue={values.reimburseToId ?? ""}>
-            <option value="">No one (paid by the company)</option>
+            <option value="">Not reimbursable</option>
             {people.map((person) => (
               <option key={person.id} value={person.id}>
                 {person.fullName}

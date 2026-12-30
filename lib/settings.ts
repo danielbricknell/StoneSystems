@@ -157,6 +157,7 @@ function percentSplit(raw: unknown): number[] | null {
 
 // TESTING: the copy of Jobber (Testing → Settings).
 export const TESTING_KINDS = [
+  { value: "request", label: "Requests" },
   { value: "quote", label: "Quotes" },
   { value: "job", label: "Jobs" },
   { value: "visit", label: "Visits" },

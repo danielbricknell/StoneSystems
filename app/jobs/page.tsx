@@ -2,7 +2,6 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
-import { formatEnum } from "@/lib/format";
 import { money } from "@/lib/money";
 import { ListFilters } from "@/components/ListFilters";
 import { ListHeading, ListOverview, ShowMore, SortHeader, isFiltered } from "@/components/ListParts";
@@ -18,12 +17,12 @@ import {
 } from "@/lib/list-params";
 import { totalsFor } from "@/lib/totals";
 import { hasDate } from "@/lib/visits";
-import { JOB_LIST_STATUSES, JOB_STATUS_TONES, jobListDate, jobListStatus, jobStatusLabel } from "@/lib/work-status";
+import { JOB_LIST_STATUSES, JOB_STATUS_TONES, JOB_TYPES, jobEndsSoon, jobListDate, jobListStatus, jobStatusLabel } from "@/lib/work-status";
 import { addCalendarDays, businessDateString, formatDate, startOfBusinessDay } from "@/lib/time";
 
 const PATH = "/jobs";
 const STATUS_ORDER = JOB_LIST_STATUSES.map((s) => s.value as string);
-const JOB_TYPES = ["service_call", "small_job", "large_project"];
+const ENDING = "ending"; // not a status of its own: a job is also late, upcoming, ...
 
 export default async function JobsPage({ searchParams }: { searchParams: SearchParams }) {
   const session = await requireSession();
@@ -58,7 +57,8 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
 
   const filtered = rows.filter(
     ({ job, ...row }) =>
-      (!status || (status === "active" ? row.status !== "archived" : row.status === status)) &&
+      (!status ||
+        (status === "active" ? row.status !== "archived" : status === ENDING ? jobEndsSoon(job, now) : row.status === status)) &&
       (!type || job.type === type) &&
       matchesSearch(q, [`#${job.number}`, job.title, job.description, job.customer.name, job.property.label, job.property.address]),
   );
@@ -98,12 +98,20 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
       </div>
 
       <ListOverview
-        items={["late", "requires_invoicing", "action_required", "unscheduled"].map((value) => ({
-          label: jobStatusLabel(value as (typeof rows)[number]["status"]),
-          count: rows.filter((row) => row.status === value).length,
-          href: listHref(PATH, {}, { status: value }),
-          active: status === value,
-        }))}
+        items={[
+          {
+            label: "Ending within 30 days",
+            count: jobs.filter((job) => jobEndsSoon(job, now)).length,
+            href: listHref(PATH, {}, { status: ENDING }),
+            active: status === ENDING,
+          },
+          ...(["late", "requires_invoicing", "action_required", "unscheduled"] as const).map((value) => ({
+            label: jobStatusLabel(value),
+            count: rows.filter((row) => row.status === value).length,
+            href: listHref(PATH, {}, { status: value }),
+            active: status === value,
+          })),
+        ]}
         stats={[
           { title: "Recent visits", note: "Past 30 days", value: String(recent) },
           { title: "Visits scheduled", note: "Next 30 days", value: String(upcoming) },
@@ -124,13 +132,13 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
             name: "status",
             label: "Status",
             value: status,
-            options: [{ value: "", label: "All" }, { value: "active", label: "Active" }, ...JOB_LIST_STATUSES.filter((s) => s.value !== "ongoing")],
+            options: [{ value: "", label: "All" }, { value: "active", label: "Active" }, { value: ENDING, label: "Ending within 30 days" }, ...JOB_LIST_STATUSES.filter((s) => s.value !== "ongoing")],
           },
           {
             name: "type",
             label: "Job type",
             value: type,
-            options: [{ value: "", label: "All" }, ...JOB_TYPES.map((value) => ({ value, label: formatEnum(value) }))],
+            options: [{ value: "", label: "All" }, ...JOB_TYPES],
           },
         ]}
       />
@@ -174,15 +182,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
                     </Link>
                   </td>
                   <td className="nowrap">#{job.number}</td>
-                  <td className="cell-text">
-                    {job.title}
-                    {job.priority && job.priority !== "normal" && (
-                      <>
-                        {" "}
-                        <span className="badge badge-danger">{formatEnum(job.priority)}</span>
-                      </>
-                    )}
-                  </td>
+                  <td className="cell-text">{job.title}</td>
                   <td className="cell-text">{job.property.label ?? job.property.address ?? "—"}</td>
                   <td className="nowrap">{row.date ? formatDate(row.date) : "—"}</td>
                   <td>

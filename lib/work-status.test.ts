@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NO_DATE, visitStart, visitWhen } from "./visits";
-import { jobListDate, jobListStatus, visitIsLate, visitIsUnscheduled } from "./work-status";
+import { customerStatus, jobEndsSoon, jobListDate, jobListStatus, visitIsLate, visitIsUnscheduled } from "./work-status";
 
 const now = new Date("2026-12-29T17:00:00Z");
 const on = (day: string, status = "scheduled") => ({ startTime: new Date(`${day}T14:00:00Z`), endTime: new Date(`${day}T16:00:00Z`), status });
@@ -47,4 +47,22 @@ test("a job that never had a visit is active after its dates, not late", () => {
 test("the date in the list comes from visits that have one", () => {
   assert.equal(jobListDate(job([undated(), on("2026-12-30")]))?.toISOString(), "2026-12-30T14:00:00.000Z");
   assert.equal(jobListDate(job([undated()])), null);
+});
+
+test("a customer is archived whatever work they have", () => {
+  assert.equal(customerStatus({ archivedAt: null }, 0), "lead");
+  assert.equal(customerStatus({ archivedAt: null }, 2), "active");
+  assert.equal(customerStatus({ archivedAt: new Date() }, 2), "archived");
+});
+
+test("only an open recurring job is ending within 30 days", () => {
+  const now = new Date("2026-12-30T17:00:00Z");
+  const job = (end: string | null, over = {}) => ({ type: "recurring", status: "scheduled", scheduledEnd: end ? new Date(end) : null, ...over });
+  assert.equal(jobEndsSoon(job("2026-12-30T14:00:00Z"), now), true, "today, also once it's past the hour");
+  assert.equal(jobEndsSoon(job("2027-01-30T04:59:00Z"), now), true, "the 30th day, in Eastern time");
+  assert.equal(jobEndsSoon(job("2027-01-30T05:00:00Z"), now), false);
+  assert.equal(jobEndsSoon(job("2026-12-29T14:00:00Z"), now), false);
+  assert.equal(jobEndsSoon(job(null), now), false);
+  assert.equal(jobEndsSoon(job("2027-01-05T14:00:00Z", { type: "one_off" }), now), false);
+  assert.equal(jobEndsSoon(job("2027-01-05T14:00:00Z", { status: "closed" }), now), false);
 });

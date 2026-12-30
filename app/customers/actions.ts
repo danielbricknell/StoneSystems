@@ -46,6 +46,13 @@ export async function updateCustomer(customerId: string, formData: FormData) {
   redirect(`/customers/${customerId}`);
 }
 
+/** Out of the lists and the forms (or back in); everything on record stays. */
+export async function archiveCustomer(customerId: string, archived: boolean) {
+  await requirePermission("edit_jobs");
+  await prisma.customer.update({ where: { id: customerId }, data: { archivedAt: archived ? new Date() : null } });
+  revalidatePath("/customers", "layout");
+}
+
 // Only for a customer entered by mistake: anyone with work on record stays.
 export async function deleteCustomer(customerId: string) {
   await requirePermission("edit_jobs");

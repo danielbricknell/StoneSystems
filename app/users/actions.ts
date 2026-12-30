@@ -100,7 +100,7 @@ export async function setUserActive(userId: string, active: boolean) {
         where: {
           team: { some: { userId } },
           OR: [{ endTime: { gte: new Date() } }, { endTime: null }], // also those without a date yet
-          status: { notIn: ["done", "no_show"] },
+          status: { not: "done" },
         },
       }),
       prisma.timeEntry.count({ where: { userId, clockOut: null } }),

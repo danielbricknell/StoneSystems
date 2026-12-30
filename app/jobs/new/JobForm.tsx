@@ -11,8 +11,6 @@ type JobValues = {
   customerId: string;
   propertyId: string;
   title: string;
-  type: string;
-  priority: string | null;
   description: string | null;
 };
 
@@ -87,26 +85,6 @@ export function JobForm({
             )}
           </div>
         )}
-
-        <div className="form-grid">
-          <div className="field">
-            <label htmlFor="type">Type *</label>
-            <select id="type" name="type" required defaultValue={job?.type ?? "service_call"}>
-              <option value="service_call">Service call</option>
-              <option value="small_job">Small job</option>
-              <option value="large_project">Large project</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="priority">Priority</label>
-            <select id="priority" name="priority" defaultValue={job?.priority ?? ""}>
-              <option value="">—</option>
-              <option value="normal">Normal</option>
-              <option value="urgent">Urgent</option>
-              <option value="emergency">Emergency</option>
-            </select>
-          </div>
-        </div>
 
         <div className="field">
           <label htmlFor="description">Instructions</label>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { canBeChosen } from "@/lib/customers";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { createJob } from "../actions";
@@ -12,6 +13,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: { cus
 
   const [customers, team, settings] = await Promise.all([
     prisma.customer.findMany({
+      where: canBeChosen(),
       orderBy: { name: "asc" },
       select: {
         id: true,

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ListFilters } from "@/components/ListFilters";
 import { ListHeading, ListOverview, ShowMore, SortHeader, isFiltered } from "@/components/ListParts";
 import { PAGE_SIZE, matchesSearch, param, rowsToShow, sortFrom, sortRows, type SearchParams } from "@/lib/list-params";
-import { customerStatus } from "@/lib/work-status";
+import { CUSTOMER_STATUSES, customerStatus } from "@/lib/work-status";
 import { addCalendarDays, businessDateString, formatShortDate, formatTime, startOfBusinessDay } from "@/lib/time";
 
 const PATH = "/customers";
@@ -27,7 +27,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Se
     const addresses = customer.properties.map((p) => p.address ?? p.label).filter(Boolean) as string[];
     return {
       customer,
-      status: customerStatus(customer.jobs.length),
+      status: customerStatus(customer, customer.jobs.length),
       lastActivity: new Date(Math.max(...activity)),
       address:
         customer.properties.length > 1
@@ -42,7 +42,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Se
   const sort = sortFrom(searchParams, ["name", "activity"], { key: "activity", dir: "desc" });
   const filtered = rows.filter(
     (row) =>
-      (!status || row.status === status) &&
+      (status ? row.status === status : row.status !== "archived") &&
       matchesSearch(q, [
         row.customer.name,
         row.customer.phone,
@@ -95,6 +95,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Se
               { value: "", label: "Leads and Active" },
               { value: "lead", label: "Leads" },
               { value: "active", label: "Active" },
+              { value: "archived", label: "Archived" },
             ],
           },
         ]}
@@ -132,9 +133,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Se
                   <td className="cell-text">{row.address}</td>
                   <td className="nowrap">{customer.phone ?? "—"}</td>
                   <td>
-                    <span className={row.status === "active" ? "badge badge-success" : "badge badge-info"}>
-                      {row.status === "active" ? "Active" : "Lead"}
-                    </span>
+                    <span className={CUSTOMER_STATUSES[row.status].badge}>{CUSTOMER_STATUSES[row.status].label}</span>
                   </td>
                   <td className="nowrap">
                     {businessDateString(row.lastActivity) === today

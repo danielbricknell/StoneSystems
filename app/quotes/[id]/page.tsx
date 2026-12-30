@@ -29,11 +29,10 @@ import {
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const MARK_AS: { status: QuoteStatus; label: string }[] = [
-  { status: "draft", label: "Mark as Draft" },
   { status: "sent", label: "Mark as Awaiting Response" },
+  { status: "changes_requested", label: "Mark as Changes Requested" },
   { status: "accepted", label: "Mark as Approved" },
-  { status: "declined", label: "Mark as Declined" },
-  { status: "expired", label: "Archive" },
+  { status: "expired", label: "Mark as Archived" },
 ];
 
 export default async function QuoteDetailPage({ params }: { params: { id: string } }) {
@@ -65,7 +64,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
   const next: { status: QuoteStatus; label: string } | null =
     quote.status === "draft"
       ? { status: "sent", label: "Mark as Sent" }
-      : quote.status === "sent"
+      : quote.status === "sent" || quote.status === "changes_requested"
         ? { status: "accepted", label: "Mark as Approved" }
         : null;
   const email = quote.customer.email ?? quote.customer.contacts[0]?.email;

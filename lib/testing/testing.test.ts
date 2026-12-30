@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressText, invoiceFacts, jobDiscount, jobStatus, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes, partsOfRate, roundedLines, sharesDiscount, wholeNumber } from "./map";
-import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus, compareQuickBooks, matchByNumber, paymentsToBring } from "./compare";
+import { addressText, invoiceFacts, jobType, quoteStatus, requestStatus, jobDiscount, jobStatus, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes, partsOfRate, roundedLines, sharesDiscount, wholeNumber } from "./map";
+import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus, compareQuickBooks, compareRequestStatus, matchByNumber, paymentsToBring } from "./compare";
 import { nextFinding, type Finding } from "./findings";
 
 const line = (over = {}) => ({ name: "CAM-1", description: "Camera", quantity: 1, unitPrice: 10, unitCost: null, taxable: true, ...over });
@@ -81,7 +81,7 @@ test("which discount rule an invoice was made with", () => {
 test("statuses", () => {
   const now = new Date("2026-12-29T17:00:00Z");
   const visit = (day: string, status = "scheduled") => ({ startTime: new Date(`${day}T14:00:00Z`), endTime: new Date(`${day}T16:00:00Z`), status });
-  const job = (...appointments: ReturnType<typeof visit>[]) => ({ status: "scheduled", scheduledStart: null, scheduledEnd: null, appointments });
+  const job = (...appointments: ReturnType<typeof visit>[]) => ({ type: "one_off", status: "scheduled", scheduledStart: null, scheduledEnd: null, appointments });
   assert.deepEqual(compareJobStatus(job(visit("2026-12-28")), "late", now), []);
   assert.deepEqual(compareJobStatus(job(visit("2026-12-30")), "late", now), [{ field: "Status", theirs: "Late", ours: "Upcoming" }]);
   assert.equal(compareJobStatus(job(visit("2026-12-30")), "on_hold", now)[0]!.theirs, "on hold");
@@ -164,6 +164,17 @@ test("hours: on a job or in a category, and compared in minutes", () => {
   assert.deepEqual(compareHours(ours, 3600), [{ field: "Hours", theirs: "1h 0m", ours: "1h 30m" }]);
 });
 
+test("a request's and a quote's status, and the type of a job", () => {
+  assert.deepEqual(["new", "converted", "archived", "needs_approval", "overdue"].map(requestStatus), ["new", "converted", "archived", "new", "new"]);
+  assert.deepEqual(compareRequestStatus("archived", "archived"), []);
+  assert.deepEqual(compareRequestStatus("new", "archived"), [{ field: "Status", theirs: "Archived", ours: "New" }]);
+  const [assessed] = compareRequestStatus("new", "assessment_completed");
+  assert.equal(assessed!.theirs, "Assessment completed");
+  assert.ok(assessed!.gap);
+  assert.deepEqual(["changes_requested", "archived", "awaiting_response"].map(quoteStatus), ["changes_requested", "expired", "sent"]);
+  assert.deepEqual([jobType("ONE_OFF"), jobType("RECURRING")], ["one_off", "recurring"]);
+});
+
 test("an invoice's balance and status", () => {
   const ours = (over = {}) => ({ status: "sent", total: 100, dueDate: "2026-12-20", payments: [] as { amount: number }[], ...over });
   const theirs = (invoiceStatus: string, invoiceBalance = 100) => ({ invoiceStatus, amounts: { invoiceBalance, total: 100 } });
@@ -179,7 +190,8 @@ test("an invoice's balance and status", () => {
   assert.deepEqual(compareInvoice(ours({ status: "paid", payments: [{ amount: 100 }] }), theirs("paid", 100), today)[0]!.field, "Balance");
   assert.deepEqual(compareInvoice(ours(), theirs("paid", 0), today)[0], { field: "Balance", theirs: "$0.00", ours: "$100.00" });
   assert.deepEqual(compareInvoice(ours(), theirs("awaiting_payment"), today), [{ field: "Status", theirs: "Awaiting payment", ours: "Past due" }]);
-  assert.ok(compareInvoice(ours(), theirs("bad_debt"), today)[0]!.gap);
+  assert.deepEqual(compareInvoice(ours({ status: "bad_debt" }), theirs("bad_debt"), today), []);
+  assert.deepEqual(compareInvoice(ours({ status: "bad_debt", payments: [{ amount: 40 }] }), theirs("bad_debt", 0), today), []);
   // A total that's off by a known cent makes the balance off by the same cent: one row is enough.
   assert.deepEqual(compareInvoice(ours({ total: 100.01 }), theirs("past_due"), today), []);
 });

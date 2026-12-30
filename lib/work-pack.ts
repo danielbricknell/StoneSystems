@@ -23,7 +23,6 @@ export type WorkPackVisit = {
     description: string | null;
     type: string;
     status: string;
-    priority: string | null;
   };
   customer: { name: string; phone: string | null; email: string | null };
   property: { label: string | null; address: string | null; accessNotes: string | null };
@@ -119,7 +118,6 @@ export async function buildWorkPack(
           description: job.description,
           type: job.type,
           status: job.status,
-          priority: job.priority,
         },
         customer: {
           name: job.customer.name,

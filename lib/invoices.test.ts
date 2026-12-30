@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { combineJobs } from "./invoices";
+import { combineJobs, invoiceBalance, invoiceDisplayStatus, invoiceIsOwed, invoicePaid } from "./invoices";
 import { totalsFor } from "./totals";
 
 const line = (lineTotal: number, taxable = true) => ({ lineTotal, taxable });
@@ -50,4 +50,10 @@ test("discounts: the same percent stays one, otherwise they're added up", () => 
 test("jobs that only differ in how parts of the tax are rounded can share an invoice", () => {
   const parts = { taxParts: [4.75, 2, 0.5] };
   assert.equal(total([job([line(102.59)], parts), job([line(4472.71)], parts)]).total, 4907.02); // 4,906.99 apart
+});
+
+test("nothing is owed on bad debt, but what was paid stays", () => {
+  const invoice = { status: "bad_debt", total: 100, dueDate: "2026-01-01", payments: [{ amount: 40 }] };
+  assert.deepEqual([invoiceBalance(invoice), invoicePaid(invoice), invoiceIsOwed(invoice)], [0, 40, false]);
+  assert.equal(invoiceDisplayStatus(invoice, "2026-12-30"), "bad_debt");
 });

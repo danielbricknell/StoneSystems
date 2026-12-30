@@ -23,12 +23,14 @@ import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TES
 import { isCopiedInvoice } from "@/lib/testing/copied"; // TESTING
 import {
   addInvoiceLineItem,
+  closeInvoice,
   deleteInvoice,
   deleteInvoiceLineItem,
   deletePayment,
   markInvoiceDraft,
   markInvoiceSent,
   recordPayment,
+  reopenInvoice,
   retryQuickBooks,
   updateInvoiceLineItem,
   updateInvoicePricing,
@@ -84,7 +86,9 @@ export default async function InvoicePage({
   const status = invoiceDisplayStatus(invoice);
   const paid = invoicePaid(invoice);
   const balance = invoiceBalance(invoice);
-  const canEdit = invoice.status !== "paid" && invoice.status !== "void";
+  const canEdit = !["paid", "bad_debt", "void"].includes(invoice.status);
+  const isOwed = status === "sent" || status === "overdue";
+  const canReopen = invoice.status === "bad_debt" || (invoice.status === "paid" && invoice.payments.length === 0);
   const canPay = canEdit && balance > 0;
   const email = customer.email ?? customer.contacts[0]?.email;
   const error = searchParams.error && ERRORS[searchParams.error];
@@ -114,6 +118,31 @@ export default async function InvoicePage({
               <form action={markInvoiceDraft.bind(null, invoice.id)}>
                 <button type="submit" className="row-menu-item">
                   Mark as Draft
+                </button>
+              </form>
+            )}
+            {isOwed && (
+              <ConfirmButton
+                action={closeInvoice.bind(null, invoice.id, "bad_debt")}
+                label="Close as Bad Debt"
+                confirmLabel="Close Invoice"
+                question={`Close this invoice as bad debt? ${money(balance)} won't be owed any more.`}
+                className="row-menu-item"
+              />
+            )}
+            {isOwed && invoice.payments.length === 0 && (
+              <ConfirmButton
+                action={closeInvoice.bind(null, invoice.id, "paid")}
+                label="Close without a Payment"
+                confirmLabel="Close Invoice"
+                question="Close this invoice without a payment? It counts as paid in full."
+                className="row-menu-item"
+              />
+            )}
+            {canReopen && (
+              <form action={reopenInvoice.bind(null, invoice.id)}>
+                <button type="submit" className="row-menu-item">
+                  Reopen Invoice
                 </button>
               </form>
             )}

@@ -145,3 +145,7 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - Invoices that are only in QuickBooks aren't listed.
 - **2026-12-30** #71 is live. Connor: the same payment methods as Jobber. Jobber has no card brands, only "Credit card"; it also has Cash App, PayPal,
   Venmo and Zelle, now in our default list. A Visa or MasterCard payment from QuickBooks becomes "Credit card". Built in `claude/payment-methods-like-jobber`.
+
+## December 30: lists
+
+Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-lists.md` (what changed, what is still open).

@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { canBeChosen } from "@/lib/customers";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { updateServiceRequest } from "../../actions";
 import { RequestForm } from "../../RequestForm";
@@ -15,6 +16,7 @@ export default async function EditRequestPage({
   const [request, customers] = await Promise.all([
     prisma.serviceRequest.findUnique({ where: { id: params.id } }).catch(() => null),
     prisma.customer.findMany({
+      where: { OR: [canBeChosen(), { serviceRequests: { some: { id: params.id } } }] },
       orderBy: { name: "asc" },
       select: {
         id: true,

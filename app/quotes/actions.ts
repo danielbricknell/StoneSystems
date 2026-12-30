@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { JobType, Prisma, QuoteStatus } from "@prisma/client";
+import { Prisma, QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { dateOrNull, str } from "@/lib/form-data";
@@ -85,7 +85,7 @@ export async function deleteQuote(quoteId: string) {
     // The request it came from goes back to how it was before converting.
     prisma.serviceRequest.updateMany({
       where: { convertedQuoteId: quoteId },
-      data: { convertedQuoteId: null, status: "reviewed" },
+      data: { convertedQuoteId: null, status: "new" },
     }),
     prisma.quoteLineItem.deleteMany({ where: { quoteId } }),
     prisma.quote.delete({ where: { id: quoteId } }),
@@ -176,8 +176,9 @@ export async function updateQuotePricing(quoteId: string, formData: FormData) {
   refreshQuote(quoteId);
 }
 
-// "Mark as…" in the More menu. Converting has its own action.
-const MARKABLE: QuoteStatus[] = ["draft", "sent", "accepted", "declined", "expired"];
+// "Mark as…" in the More menu. Converting has its own action, and as in Jobber
+// a quote doesn't go back to draft.
+const MARKABLE: QuoteStatus[] = ["sent", "changes_requested", "accepted", "expired"];
 
 export async function markQuote(quoteId: string, status: QuoteStatus) {
   await requirePermission("view_financials");
@@ -211,7 +212,6 @@ export async function convertQuoteToJob(quoteId: string) {
       data: {
         customerId: quote.customerId,
         propertyId,
-        type: JobType.small_job,
         // Jobber carries the quote's title over to the job.
         title: quote.title ?? `Job for ${quote.customer.name}`,
         ...pricingOf(quote),

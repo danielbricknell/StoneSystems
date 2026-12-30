@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { JobType, Prisma, ServiceRequestStatus } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
@@ -23,27 +23,11 @@ async function requireOpenRequest(requestId: string, tx: Prisma.TransactionClien
   return request;
 }
 
-export async function markServiceRequestReviewed(requestId: string) {
+/** Not going ahead (or, with false, looked at again). */
+export async function archiveServiceRequest(requestId: string, archived: boolean) {
   await requirePermission("edit_jobs");
   await requireOpenRequest(requestId);
-
-  await prisma.serviceRequest.update({
-    where: { id: requestId },
-    data: { status: ServiceRequestStatus.reviewed },
-  });
-
-  refreshRequest(requestId);
-}
-
-export async function markServiceRequestSpam(requestId: string) {
-  await requirePermission("edit_jobs");
-  await requireOpenRequest(requestId);
-
-  await prisma.serviceRequest.update({
-    where: { id: requestId },
-    data: { status: ServiceRequestStatus.spam },
-  });
-
+  await prisma.serviceRequest.update({ where: { id: requestId }, data: { status: archived ? "archived" : "new" } });
   refreshRequest(requestId);
 }
 
@@ -142,14 +126,13 @@ async function customerAndProperty(tx: Prisma.TransactionClient, request: Reques
 export async function convertServiceRequest(requestId: string, formData: FormData) {
   await requirePermission("edit_jobs");
   const title = str(formData, "title");
-  const type = str(formData, "type") as JobType | null;
-  if (!title || !type) throw new Error("Title and type are required");
+  if (!title) throw new Error("A title is required");
 
   const job = await prisma.$transaction(async (tx) => {
     const request = await requireOpenRequest(requestId, tx);
     const { customerId, propertyId } = await customerAndProperty(tx, request, formData);
     const newJob = await tx.job.create({
-      data: { customerId, propertyId, title, type, description: request.description, ...(await taxFor(propertyId, tx)) },
+      data: { customerId, propertyId, title, description: request.description, ...(await taxFor(propertyId, tx)) },
     });
     await tx.serviceRequest.update({
       where: { id: requestId },

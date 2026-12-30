@@ -54,7 +54,8 @@ async function quickBooksMethods(): Promise<QboMethod[]> {
 export async function settleInvoice(invoiceId: string) {
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { payments: true } });
   if (!invoice || invoice.status === "void" || invoice.status === "draft") return;
-  const covered = invoice.payments.length > 0 && invoiceBalance(invoice) <= 0;
+  // One written off as bad debt can still be paid after all.
+  const covered = invoice.payments.length > 0 && invoiceBalance({ ...invoice, status: "sent" }) <= 0;
   if (covered && invoice.status !== "paid") {
     await prisma.invoice.update({ where: { id: invoiceId }, data: { status: "paid" } });
   } else if (!covered && invoice.status === "paid") {

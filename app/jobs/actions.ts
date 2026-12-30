@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { AppointmentStatus, AttachmentCategory, JobPriority, JobStatus, JobType } from "@prisma/client";
+import { JobStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission, requirePermission } from "@/lib/permissions";
@@ -46,10 +46,9 @@ export async function createJob(formData: FormData) {
   const customerId = str(formData, "customerId");
   const propertyId = str(formData, "propertyId");
   const title = str(formData, "title");
-  const type = str(formData, "type") as JobType | null;
 
-  if (!customerId || !propertyId || !title || !type) {
-    throw new Error("Customer, property, title, and type are required");
+  if (!customerId || !propertyId || !title) {
+    throw new Error("Customer, property and title are required");
   }
   await requireOwnProperty(customerId, propertyId);
 
@@ -70,8 +69,6 @@ export async function createJob(formData: FormData) {
         customerId,
         propertyId,
         title,
-        type,
-        priority: (str(formData, "priority") as JobPriority | null) ?? undefined,
         description: str(formData, "description"),
         ...tax,
       },
@@ -91,8 +88,7 @@ export async function updateJob(jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
   const propertyId = str(formData, "propertyId");
   const title = str(formData, "title");
-  const type = str(formData, "type") as JobType | null;
-  if (!propertyId || !title || !type) throw new Error("Property, title, and type are required");
+  if (!propertyId || !title) throw new Error("Property and title are required");
 
   const job = await prisma.job.findUniqueOrThrow({
     where: { id: jobId },
@@ -107,8 +103,6 @@ export async function updateJob(jobId: string, formData: FormData) {
       data: {
         propertyId,
         title,
-        type,
-        priority: str(formData, "priority") as JobPriority | null,
         description: str(formData, "description"),
         ...tax,
       },
@@ -138,7 +132,6 @@ export async function createSimilarJob(jobId: string) {
       type: job.type,
       title: job.title,
       description: job.description,
-      priority: job.priority,
       ...pricingOf(job),
       lineItems: {
         create: job.lineItems.map((item) => ({
@@ -177,7 +170,7 @@ export async function deleteJob(jobId: string) {
     await tx.quote.updateMany({ where: { jobId }, data: { jobId: null, status: "accepted" } });
     await tx.serviceRequest.updateMany({
       where: { convertedJobId: jobId },
-      data: { convertedJobId: null, status: "reviewed" },
+      data: { convertedJobId: null, status: "new" },
     });
     await tx.appointment.deleteMany({ where: { jobId } });
     await tx.jobLineItem.deleteMany({ where: { jobId } });
@@ -228,7 +221,8 @@ export async function deleteJobLineItem(jobId: string, itemId: string) {
 }
 
 // Invoiced is set by creating an invoice, never by hand.
-const SETTABLE: JobStatus[] = ["in_progress", "completed", "closed"];
+// "scheduled" reopens it.
+const SETTABLE: JobStatus[] = ["scheduled", "completed", "closed"];
 
 export async function setJobStatus(jobId: string, status: JobStatus) {
   await requirePermission("edit_jobs");
@@ -274,8 +268,7 @@ export async function scheduleJob(jobId: string, formData: FormData) {
 export async function updateAppointment(appointmentId: string, jobId: string, formData: FormData) {
   await requirePermission("edit_jobs");
   const times = visitTimesFrom(formData);
-  const status = str(formData, "status") as AppointmentStatus | null;
-  if (typeof times === "string" || !status) {
+  if (typeof times === "string") {
     redirect(`/jobs/${jobId}/visits/${appointmentId}?error=1`);
   }
   await prisma.$transaction(async (tx) => {
@@ -283,7 +276,7 @@ export async function updateAppointment(appointmentId: string, jobId: string, fo
       where: { id: appointmentId, jobId },
       data: {
         ...times,
-        status,
+        status: formData.get("completed") ? "done" : "scheduled",
         instructions: str(formData, "instructions"),
         team: { deleteMany: {}, ...teamFrom(formData) },
       },
@@ -362,7 +355,6 @@ export async function deleteJobAttachment(attachmentId: string) {
 export async function addJobAttachment(jobId: string, formData: FormData) {
   const session = await requireSession();
   const file = formData.get("file");
-  const category = str(formData, "category") as AttachmentCategory | null;
 
   if (!(file instanceof File) || file.size === 0) {
     throw new Error("A file is required");
@@ -375,7 +367,6 @@ export async function addJobAttachment(jobId: string, formData: FormData) {
       jobId,
       fileUrl,
       uploadedBy: session.userId,
-      category,
     },
   });
 

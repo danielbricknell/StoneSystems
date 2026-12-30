@@ -12,10 +12,10 @@ import { countedLines, totalsFor } from "../totals";
 import { visitStart } from "../visits";
 import { invoiceStatusLabel } from "../work-status";
 import { getPaymentSyncSummary } from "../qbo-payments";
-import { compareHours, compareInvoice, compareJobStatus, compareQuickBooks, compareTotals, compareVisitStatus, GAPS, isVoided, type Difference } from "./compare";
+import { compareHours, compareInvoice, compareJobStatus, compareQuickBooks, compareRequestStatus, compareTotals, compareVisitStatus, GAPS, isVoided, type Difference } from "./compare";
 import { REAL_INVOICE } from "./bring-payments";
 import { nextFinding } from "./findings";
-import { mapVisitTimes, roundedLines, type JobberInvoice, type JobberJob, type JobberQuote, type JobberTime, type JobberVisit } from "./map";
+import { mapVisitTimes, roundedLines, type JobberInvoice, type JobberJob, type JobberQuote, type JobberRequest, type JobberTime, type JobberVisit } from "./map";
 import type { RealInvoice } from "./quickbooks";
 
 export const APP_AUTHOR = "Stone Systems";
@@ -66,6 +66,13 @@ async function differences(kinds: string[]): Promise<Row[]> {
   const live = links.filter((l) => l.localId && !l.removedAt && !l.problem && kinds.includes(l.kind));
   const of = (kind: string) => new Map(live.filter((l) => l.kind === kind).map((l) => [l.localId!, l]));
 
+  if (kinds.includes("request")) {
+    const byId = of("request");
+    for (const request of await prisma.serviceRequest.findMany({ where: { id: { in: [...byId.keys()] } }, select: { id: true, status: true } })) {
+      const link = byId.get(request.id)!;
+      add(link, compareRequestStatus(request.status, (link.data as unknown as JobberRequest).requestStatus));
+    }
+  }
   if (kinds.includes("quote")) {
     const byId = of("quote");
     for (const quote of await prisma.quote.findMany({ where: { id: { in: [...byId.keys()] } }, include: { lineItems: true } })) {
