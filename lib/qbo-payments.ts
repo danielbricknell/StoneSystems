@@ -27,7 +27,7 @@ const OVERLAP_MS = 5 * 60 * 1000;
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 500);
 
-type QboPayment = {
+export type QboPayment = {
   Id: string;
   SyncToken?: string;
   status?: string; // "Deleted" in the change feed
@@ -54,7 +54,7 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 // ---- Invoice status ----------------------------------------------------------------
 
 /** Paid once payments cover it; back to Sent if they no longer do. */
-async function settleInvoice(invoiceId: string) {
+export async function settleInvoice(invoiceId: string) {
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { payments: true } });
   if (!invoice || invoice.status === "void" || invoice.status === "draft") return;
   const covered = invoice.payments.length > 0 && invoiceBalance(invoice) <= 0;
@@ -168,6 +168,84 @@ async function changedPayments(since: Date): Promise<QboPayment[]> {
   return (data.CDCResponse ?? []).flatMap((r) => r.QueryResponse ?? []).flatMap((q) => q.Payment ?? []);
 }
 
+type Applied = { added: number; updated: number; removed: number; touched: Set<string> };
+
+/** Brings one QuickBooks payment here as it is now. `invoiceFor`: our invoice for one of QuickBooks'. */
+export async function applyQuickBooksPayment(
+  qbo: QboPayment,
+  { realmId, methodsHere, methodNames, invoiceFor }: { realmId: string; methodsHere: string[]; methodNames: Map<string, string>; invoiceFor: (qboInvoiceId: string) => Promise<string | null> },
+): Promise<Applied> {
+  const result: Applied = { added: 0, updated: 0, removed: 0, touched: new Set() };
+  const existing = await prisma.payment.findMany({ where: { qboRealmId: realmId, qboPaymentId: qbo.Id } });
+
+  if (qbo.status === "Deleted") {
+    for (const row of existing) {
+      await prisma.payment.delete({ where: { id: row.id } });
+      result.touched.add(row.invoiceId);
+      result.removed++;
+    }
+    return result;
+  }
+
+  // Our invoices this payment is applied to, and how much to each.
+  const applied = new Map<string, number>();
+  for (const line of qbo.Line ?? []) {
+    for (const link of line.LinkedTxn ?? []) {
+      if (link.TxnType !== "Invoice" || !link.TxnId) continue;
+      const invoiceId = await invoiceFor(link.TxnId);
+      if (invoiceId) applied.set(invoiceId, (applied.get(invoiceId) ?? 0) + (line.Amount ?? 0));
+    }
+  }
+
+  const methodName = qbo.PaymentMethodRef?.name ?? methodNames.get(qbo.PaymentMethodRef?.value ?? "") ?? "";
+  const method = methodsHere.find((m) => methodName && sameName(m, methodName)) ?? (methodsHere.includes("Other") ? "Other" : methodsHere[0]);
+  const pushedId = qbo.PrivateNote?.startsWith(PUSH_MEMO) ? qbo.PrivateNote.slice(PUSH_MEMO.length, PUSH_MEMO.length + 36) : null;
+
+  for (const [invoiceId, amount] of applied) {
+    const fields = {
+      amount: Math.round(amount * 100) / 100,
+      paidOn: qbo.TxnDate ?? businessDateString(),
+      reference: qbo.PaymentRefNum || null,
+    };
+    let row = existing.find((r) => r.invoiceId === invoiceId);
+    // Our own push, seen before its QuickBooks id was saved.
+    if (!row && pushedId) {
+      row = (await prisma.payment.findFirst({ where: { id: pushedId, invoiceId } })) ?? undefined;
+    }
+    if (row) {
+      const changed =
+        row.amount.toNumber() !== fields.amount || row.paidOn !== fields.paidOn || row.qboPaymentId !== qbo.Id;
+      // Keep what was typed here (method, notes) for our own payments.
+      await prisma.payment.update({
+        where: { id: row.id },
+        data: {
+          ...fields,
+          reference: row.recordedBy ? row.reference : fields.reference,
+          ...(row.recordedBy ? {} : { method }),
+          qboPaymentId: qbo.Id,
+          qboRealmId: realmId,
+          qboSyncError: null,
+        },
+      });
+      if (changed) result.updated++;
+    } else {
+      await prisma.payment.create({
+        data: { invoiceId, method, ...fields, qboPaymentId: qbo.Id, qboRealmId: realmId, recordedBy: null },
+      });
+      result.added++;
+    }
+    result.touched.add(invoiceId);
+  }
+
+  // Taken off an invoice in QuickBooks.
+  for (const row of existing.filter((r) => !applied.has(r.invoiceId))) {
+    await prisma.payment.delete({ where: { id: row.id } });
+    result.touched.add(row.invoiceId);
+    result.removed++;
+  }
+  return result;
+}
+
 /**
  * Brings payments made or changed in QuickBooks since the last check into
  * the app. Safe to run at any time and more than once.
@@ -188,77 +266,17 @@ export async function syncPaymentsFromQuickBooks(): Promise<PaymentSyncSummary> 
     const methodsHere = await getSetting("billing.paymentMethods");
     const touched = new Set<string>();
 
+    // Payments only carry the number of their method.
+    const methodNames = changes.some((c) => c.PaymentMethodRef?.value) ? new Map((await quickBooksMethods()).map((m) => [m.Id, m.Name])) : new Map<string, string>();
+    const invoiceFor = async (qboInvoiceId: string) =>
+      (await prisma.invoice.findFirst({ where: { qboRealmId: realmId, qboInvoiceId }, select: { id: true } }))?.id ?? null;
+
     for (const qbo of changes) {
-      const existing = await prisma.payment.findMany({ where: { qboRealmId: realmId, qboPaymentId: qbo.Id } });
-
-      if (qbo.status === "Deleted") {
-        for (const row of existing) {
-          await prisma.payment.delete({ where: { id: row.id } });
-          touched.add(row.invoiceId);
-          summary.removed++;
-        }
-        continue;
-      }
-
-      // Our invoices this payment is applied to, and how much to each.
-      const applied = new Map<string, number>();
-      for (const line of qbo.Line ?? []) {
-        for (const link of line.LinkedTxn ?? []) {
-          if (link.TxnType !== "Invoice" || !link.TxnId) continue;
-          const invoice = await prisma.invoice.findFirst({
-            where: { qboRealmId: realmId, qboInvoiceId: link.TxnId },
-            select: { id: true },
-          });
-          if (invoice) applied.set(invoice.id, (applied.get(invoice.id) ?? 0) + (line.Amount ?? 0));
-        }
-      }
-
-      const methodName = qbo.PaymentMethodRef?.name ?? "";
-      const method = methodsHere.find((m) => methodName && sameName(m, methodName)) ?? (methodsHere.includes("Other") ? "Other" : methodsHere[0]);
-      const pushedId = qbo.PrivateNote?.startsWith(PUSH_MEMO) ? qbo.PrivateNote.slice(PUSH_MEMO.length, PUSH_MEMO.length + 36) : null;
-
-      for (const [invoiceId, amount] of applied) {
-        const fields = {
-          amount: Math.round(amount * 100) / 100,
-          paidOn: qbo.TxnDate ?? businessDateString(),
-          reference: qbo.PaymentRefNum || null,
-        };
-        let row = existing.find((r) => r.invoiceId === invoiceId);
-        // Our own push, seen before its QuickBooks id was saved.
-        if (!row && pushedId) {
-          row = (await prisma.payment.findFirst({ where: { id: pushedId, invoiceId } })) ?? undefined;
-        }
-        if (row) {
-          const changed =
-            row.amount.toNumber() !== fields.amount || row.paidOn !== fields.paidOn || row.qboPaymentId !== qbo.Id;
-          // Keep what was typed here (method, notes) for our own payments.
-          await prisma.payment.update({
-            where: { id: row.id },
-            data: {
-              ...fields,
-              reference: row.recordedBy ? row.reference : fields.reference,
-              ...(row.recordedBy ? {} : { method }),
-              qboPaymentId: qbo.Id,
-              qboRealmId: realmId,
-              qboSyncError: null,
-            },
-          });
-          if (changed) summary.updated++;
-        } else {
-          await prisma.payment.create({
-            data: { invoiceId, method, ...fields, qboPaymentId: qbo.Id, qboRealmId: realmId, recordedBy: null },
-          });
-          summary.added++;
-        }
-        touched.add(invoiceId);
-      }
-
-      // Taken off an invoice in QuickBooks.
-      for (const row of existing.filter((r) => !applied.has(r.invoiceId))) {
-        await prisma.payment.delete({ where: { id: row.id } });
-        touched.add(row.invoiceId);
-        summary.removed++;
-      }
+      const result = await applyQuickBooksPayment(qbo, { realmId, methodsHere, methodNames, invoiceFor });
+      summary.added += result.added;
+      summary.updated += result.updated;
+      summary.removed += result.removed;
+      for (const id of result.touched) touched.add(id);
     }
 
     for (const invoiceId of touched) await settleInvoice(invoiceId);

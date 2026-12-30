@@ -19,6 +19,7 @@ export const KINDS = [
   { value: "visit", label: "Visits" },
   { value: "invoice", label: "Invoices" },
   { value: "time", label: "Hours" },
+  { value: "quickbooks", label: "QuickBooks" },
   { value: "other", label: "Other records" },
   { value: "error", label: "Errors" },
   { value: "report", label: "Reported problems" },

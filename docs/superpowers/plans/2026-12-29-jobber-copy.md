@@ -39,8 +39,10 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
       `pushPayment`.
 
 ## PR 3: real QuickBooks, read only
-- [ ] Second connection that can only fetch, invoices matched by number, payments through the app's own code.
-- [ ] Paid, balance and status compared; "Waiting to be marked in Jobber".
+- [x] Second connection that can only fetch, invoices matched by number, payments through the app's own code.
+- [x] Total, paid and void compared; "Paid in QuickBooks. Waiting to be marked in Jobber."
+- [ ] Live keys and connection (Connor): `QBO_LIVE_CLIENT_ID`, `QBO_LIVE_CLIENT_SECRET` (the Intuit app's production keys) and `QBO_LIVE_REDIRECT_URI`
+      (`https://stone-systems.vercel.app/api/testing/quickbooks/callback`) in Vercel, the same address on the Intuit app, then Connect on the Testing page.
 
 ## Log
 - **2026-12-29** First version had a separate test site; Connor asked for one page in the site as it is. Rewritten.
@@ -132,3 +134,12 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   Can't be copied 0, Fixed 207.
 - **2026-12-30** The daily copy skipped a night because of a manual copy less than 20 hours before. Connor: run it around 4 AM anyway. It's now due
   when there has been no copy since the last 4 AM Eastern. Built in `claude/daily-copy-at-4am`.
+- **2026-12-30** The 4 AM copy is live (#70). First run by itself expected Dec 31.
+- **2026-12-30** Reading the real QuickBooks built in `claude/real-quickbooks-read-only`. It's read at the end of each copy.
+  - One way in: a GET with a SELECT (`lib/testing/quickbooks.ts`). Intuit has no read-only permission, so our code is what guarantees it; tested.
+  - A payment in QuickBooks that Jobber doesn't have comes here only if the invoice's number and total match and Jobber's payments all fit. If
+    Jobber gets it later, Jobber's takes its place, so it's never counted twice.
+  - If QuickBooks doesn't answer, the copy of Jobber still finishes and the list of QuickBooks differences stays as it was.
+  - Found on the way, also in the app's own payment sync: QuickBooks sends only the number of a payment method, so every payment came in as "Other".
+    Its name is now looked up. Card brands (Visa, ...) aren't in our list of methods and still become "Other".
+  - Invoices that are only in QuickBooks aren't listed.

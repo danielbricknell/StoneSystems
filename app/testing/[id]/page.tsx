@@ -51,7 +51,7 @@ export default async function FindingPage({ params, searchParams }: { params: { 
             <thead>
               <tr>
                 <th></th>
-                <th>Jobber</th>
+                <th>{finding.kind === "quickbooks" ? "QuickBooks" : "Jobber"}</th>
                 <th>Stone Systems</th>
               </tr>
             </thead>

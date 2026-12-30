@@ -162,6 +162,7 @@ export const TESTING_KINDS = [
   { value: "visit", label: "Visits" },
   { value: "invoice", label: "Invoices" },
   { value: "time", label: "Hours" },
+  { value: "quickbooks", label: "Invoices with QuickBooks" },
 ] as const;
 // `known`: what there was to choose from when it was saved. Anything newer is on.
 export type TestingSettings = { daily: boolean; kinds: string[]; known: string[] };

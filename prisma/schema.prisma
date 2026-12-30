@@ -970,7 +970,8 @@ model QboConnection {
 // ---------------------------------------------------------------------------
 
 model TestingConnection {
-  system               String   @id // "jobber"
+  system               String   @id // "jobber", "quickbooks" (the real one, read only)
+  accountId            String?  @map("account_id") // QuickBooks' company number
   accountName          String?  @map("account_name")
   accessTokenEnc       String   @map("access_token_enc")
   refreshTokenEnc      String   @map("refresh_token_enc")

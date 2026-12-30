@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertReadOnly } from "./read-only";
+import { assertReadOnly, assertSelect } from "./read-only";
 
 test("reading is allowed", () => {
   assertReadOnly("{ account { name } }");
@@ -42,4 +42,9 @@ test("a refused request never leaves the app", async () => {
     globalThis.fetch = original;
   }
   assert.equal(calls, 0);
+});
+
+test("only a SELECT goes to the real QuickBooks", () => {
+  assertSelect("SELECT Id, DocNumber FROM Invoice WHERE TxnDate >= '2026-01-01' ORDERBY Id STARTPOSITION 1 MAXRESULTS 1000");
+  for (const source of ["", "DELETE FROM Invoice", "UPDATE Invoice SET x = 1", "SELECT * FROM Invoice; DELETE", "x SELECT * FROM Invoice"]) assert.throws(() => assertSelect(source), /only reading/, source);
 });

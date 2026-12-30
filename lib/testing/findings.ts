@@ -28,17 +28,18 @@ export function nextFinding(existing: Finding | null, difference: Difference | n
     if (!existing || !complete || existing.status === "fixed") return null;
     return { ...pick(existing), status: "fixed", note: "No longer different." };
   }
-  const { theirs, ours, cause, gap } = difference;
+  const { theirs, ours, cause, gap, waiting } = difference;
   const explained = { theirs, ours, explainedTheirs: theirs, explainedOurs: ours };
   if (!existing) {
     return cause
       ? { ...explained, status: "explained", note: cause }
-      : { status: "new", theirs, ours, explainedTheirs: null, explainedOurs: null, note: gap };
+      : { status: waiting ? "waiting" : "new", theirs, ours, explainedTheirs: null, explainedOurs: null, note: waiting ?? gap };
   }
   const same = existing.theirs === theirs && existing.ours === ours;
   const kept = existing.explainedTheirs === theirs && existing.explainedOurs === ours;
   if (existing.status === "explained" && kept) return null;
   if (cause) return { ...explained, status: "explained", note: cause };
+  if (waiting && ["new", "fixed", "explained"].includes(existing.status)) return { ...pick(existing), theirs, ours, status: "waiting", note: waiting };
   if (existing.status === "explained") {
     return { ...pick(existing), theirs, ours, status: "new", note: "The numbers changed since this was explained." };
   }

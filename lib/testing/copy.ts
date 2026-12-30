@@ -18,6 +18,7 @@ import {
   type JobberClient, type JobberExpense, type JobberInvoice, type JobberJob, type JobberPricing, type JobberProperty, type JobberQuote, type JobberRequest, type JobberTaxRate, type JobberTime,
   type JobberUser, type JobberVisit,
 } from "./map";
+import { readRealQuickBooks } from "./bring-payments";
 import { compareEverything, reportProblem, settleError } from "./check";
 
 type Tx = Prisma.TransactionClient;
@@ -390,8 +391,9 @@ const invoices: Stage<JobberInvoice> = {
     });
     await saveLines(tx.invoiceLineItem, { invoiceId: id }, lines, invoice.createdAt);
 
-    // Those we copied before; one recorded here by someone stays.
-    await tx.payment.deleteMany({ where: { invoiceId: id, recordedBy: null, qboPaymentId: null } });
+    // Those we copied before; one recorded here by someone stays. One brought from
+    // the real QuickBooks may be among Jobber's now; if not, it's brought back at the end.
+    await tx.payment.deleteMany({ where: { invoiceId: id, recordedBy: null } });
     await tx.payment.createMany({ data: mapPayments(invoice.paymentRecords.nodes).map(({ amount, paidOn }) => ({ invoiceId: id, amount, paidOn, method: COPIED_METHOD })) });
     // Paid once it covers what the customer was billed.
     // Jobber can also mark an invoice as paid without a payment; that counts here too.
@@ -538,6 +540,20 @@ async function savePage(kind: Kind, records: { id: string }[], context: Context,
   if (unchanged.length) await tx.testingLink.updateMany({ where: { id: { in: unchanged } }, data: { seenRunId: context.runId, removedAt: null } });
 }
 
+/** Reads the real QuickBooks, if it's connected and compared. A problem there doesn't stop the copy of Jobber. */
+async function quickBooksRead(runId: string): Promise<boolean> {
+  if (!(await getSetting("testing.jobber")).kinds.includes("quickbooks")) return false;
+  try {
+    const read = await readRealQuickBooks(runId);
+    if (read) await settleError("quickbooks");
+    return read;
+  } catch (err) {
+    console.error("Reading the real QuickBooks failed:", err);
+    await reportProblem("quickbooks", "Reading the real QuickBooks", (err instanceof Error ? err.message : String(err)).slice(0, 500));
+    return false;
+  }
+}
+
 /** Moves a copy on until it's done or `until` is reached. */
 export async function continueCopy(runId: string, until: Date): Promise<CopyProgress> {
   let run = await prisma.testingRun.findUniqueOrThrow({ where: { id: runId } });
@@ -584,7 +600,7 @@ export async function continueCopy(runId: string, until: Date): Promise<CopyProg
     if (mine.count === 0) return progress("busy");
     await prisma.testingLink.updateMany({ where: { kind: { in: ORDER }, seenRunId: { not: runId }, removedAt: null }, data: { removedAt: new Date() } });
     await carryOnNumbers();
-    await compareEverything();
+    await compareEverything({ quickBooks: await quickBooksRead(runId) });
     await settleError("copy");
     run = await prisma.testingRun.update({ where: { id: runId }, data: { status: "complete", finishedAt: new Date(), progressAt: new Date() } });
     return progress("complete");

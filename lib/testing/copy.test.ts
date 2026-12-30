@@ -11,6 +11,7 @@ if (url) {
   process.env.SESSION_SECRET ??= "only-for-this-test-only-for-this-test";
   Object.assign(process.env, { JOBBER_CLIENT_ID: "id", JOBBER_CLIENT_SECRET: "secret", JOBBER_REDIRECT_URI: "http://localhost/cb" });
   Object.assign(process.env, { QBO_CLIENT_ID: "id", QBO_CLIENT_SECRET: "secret", QBO_REDIRECT_URI: "http://localhost/qbo", QBO_ENVIRONMENT: "sandbox" });
+  Object.assign(process.env, { QBO_LIVE_CLIENT_ID: "id", QBO_LIVE_CLIENT_SECRET: "secret", QBO_LIVE_REDIRECT_URI: "http://localhost/real" });
 }
 const it = (name: string, fn: () => Promise<void>) => test(name, { skip: !url }, fn);
 
@@ -67,6 +68,8 @@ Object.assign(jobber, {
 
 /** What was sent to QuickBooks: "POST /invoice". */
 const toQuickBooks: string[] = [];
+/** The real QuickBooks: what it holds, and every request to it. */
+const real = { Invoice: [] as object[], Payment: [] as object[], PaymentMethod: [{ Id: "2", Name: "Check" }], down: false, requests: [] as string[] };
 let failOn: string | null = null;
 let tokenRequests = 0;
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -95,6 +98,13 @@ before(async () => {
       tokenRequests++;
       await new Promise((r) => setTimeout(r, 50));
       return json({ access_token: "fresh", refresh_token: `next-${tokenRequests}`, expires_in: 3600 });
+    }
+    if (String(target).startsWith("https://quickbooks.api.intuit.com/")) {
+      const query = new URL(String(target)).searchParams.get("query")!;
+      real.requests.push(`${init.method} ${query.split(" ")[0]}`);
+      if (real.down) return new Response("{}", { status: 500 });
+      const entity = /FROM (\w+)/.exec(query)![1] as "Invoice";
+      return json({ QueryResponse: { [entity]: real[entity] } });
     }
     const qbo = /quickbooks\.api\.intuit\.com\/v3\/company\/\w+(\/\w+)/.exec(String(target));
     if (qbo) {
@@ -403,4 +413,61 @@ it("the daily copy is due at 4 AM Eastern, also after a copy the day before", as
   assert.equal(await due("2026-12-30T09:12:00Z", "2026-12-30T15:00:00Z"), false, "once a day");
   assert.equal(await due("2026-12-30T09:12:00Z", "2026-12-30T15:00:00Z", "failed"), false, "a failed one isn't tried over and over");
   assert.equal(await due("2027-06-30T20:00:00Z", "2027-07-01T09:00:10Z"), true, "in summer the nightly job comes at 5 AM");
+});
+
+it("payments in the real QuickBooks come here, wait for Jobber, and are never doubled", async () => {
+  const { prisma, encryptToken } = await load();
+  const inQuickBooks = (Id: string, DocNumber: string, TotalAmt: number, Balance: number) => ({ Id, DocNumber, TxnDate: "2026-12-01", TotalAmt, Balance });
+  const paid = (Id: string, amount: number) => ({ Id, TxnDate: "2026-12-20", PaymentRefNum: "1001", PaymentMethodRef: { value: "2" }, Line: [{ Amount: amount, LinkedTxn: [{ TxnId: "Q31", TxnType: "Invoice" }] }] });
+  // In Jobber: 5 paid of 30. In QuickBooks: that 5 and another 25.
+  real.Invoice = [inQuickBooks("Q31", "31", 30, 0), inQuickBooks("Q32", "32", 30, 0), inQuickBooks("Q34", "34", 32.1, 32.1), inQuickBooks("Q35", "35", 31, 31)]; // 35 is 30 here; 36 isn't there
+  real.Payment = [paid("P1", 5), paid("P2", 25)];
+  await prisma.testingConnection.create({ data: { system: "quickbooks", accountId: "88", accountName: "Real", accessTokenEnc: encryptToken("a"), refreshTokenEnc: encryptToken("r"), accessTokenExpiresAt: new Date(Date.now() + 3_600_000) } });
+  const i = jobber.invoices!.findIndex((x) => x.id === "I1");
+  const was = jobber.invoices![i]!;
+  const withPayments = (...payments: object[]) => (jobber.invoices![i] = { ...was, paymentRecords: { nodes: payments }, amounts: { ...was.amounts, invoiceBalance: 25 } });
+  const now = async () => {
+    const invoice = await prisma.invoice.findUniqueOrThrow({ where: { number: 31 }, include: { payments: { where: { recordedBy: null }, orderBy: { amount: "asc" } } } });
+    return [invoice.status, ...invoice.payments.map((p) => `${Number(p.amount)} ${p.method} ${p.qboPaymentId ?? "Jobber"}`)];
+  };
+  const finding = (kind: string, externalId: string, field: string) => prisma.testingFinding.findUnique({ where: { kind_externalId_field: { kind, externalId, field } } });
+  const ids = new Map((await prisma.invoice.findMany()).map((x) => [x.number, x.id]));
+  await prisma.payment.deleteMany({ where: { invoiceId: ids.get(31)!, recordedBy: { not: null } } });
+
+  withPayments(payment("M3", 5));
+  for (const again of [false, true]) {
+    await copyAll();
+    assert.deepEqual(await now(), ["paid", "5 Other Jobber", "25 Check P2"], again ? "a second time" : "");
+  }
+  const row = await finding("invoice", "I1", "Balance");
+  assert.deepEqual([row?.status, row?.theirs, row?.ours], ["waiting", "$25.00", "$0.00"]);
+  const listed = await prisma.testingFinding.findMany({ where: { kind: "quickbooks", externalId: { in: [31, 34, 35, 36].map((n) => ids.get(n)!) } }, orderBy: { label: "asc" } });
+  assert.deepEqual(listed.map((f) => [f.label, f.field, f.theirs, f.ours]), [["Invoice #35", "Total", "$31.00", "$30.00"], ["Invoice #36", "Not in QuickBooks", "Not found", "Paid"]]);
+
+  // QuickBooks doesn't answer: Jobber's copy still finishes, and the list stays.
+  real.down = true;
+  assert.equal((await copyAll()).state, "complete");
+  assert.equal((await finding("error", "quickbooks", "Error"))?.status, "new");
+  assert.equal((await finding("quickbooks", ids.get(35)!, "Total"))?.status, "new");
+  assert.deepEqual(await now(), ["paid", "5 Other Jobber", "25 Check P2"]);
+  real.down = false;
+
+  // Taken out of QuickBooks again.
+  real.Payment = [paid("P1", 5)];
+  real.Invoice[0] = inQuickBooks("Q31", "31", 30, 25);
+  await copyAll();
+  assert.deepEqual(await now(), ["sent", "5 Other Jobber"]);
+  assert.equal((await finding("error", "quickbooks", "Error"))?.status, "fixed");
+
+  // Back, and then marked in Jobber too: Jobber's takes its place.
+  real.Payment = [paid("P1", 5), paid("P2", 25)];
+  real.Invoice[0] = inQuickBooks("Q31", "31", 30, 0);
+  await copyAll();
+  assert.deepEqual(await now(), ["paid", "5 Other Jobber", "25 Check P2"]);
+  jobber.invoices![i] = { ...was, invoiceStatus: "paid", paymentRecords: { nodes: [payment("M3", 5), payment("M4", 25)] }, amounts: { ...was.amounts, invoiceBalance: 0 } };
+  await copyAll();
+  assert.deepEqual(await now(), ["paid", "5 Other Jobber", "25 Other Jobber"]);
+  assert.equal((await finding("invoice", "I1", "Balance"))?.status, "fixed");
+
+  assert.deepEqual([...new Set(real.requests)], ["GET SELECT"], "the real QuickBooks is only read");
 });
