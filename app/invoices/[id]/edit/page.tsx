@@ -15,7 +15,7 @@ export default async function EditInvoicePage({
   await requirePermissionOrRedirect("view_financials", "/");
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id } }).catch(() => null);
   if (!invoice) notFound();
-  if (invoice.status === "paid" || invoice.status === "void") redirect(`/invoices/${invoice.id}`);
+  if (["paid", "bad_debt", "void"].includes(invoice.status)) redirect(`/invoices/${invoice.id}`);
   const isDraft = invoice.status === "draft";
 
   return (

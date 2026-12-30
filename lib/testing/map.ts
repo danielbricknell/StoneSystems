@@ -29,7 +29,7 @@ type Address = { street1?: string | null; street2?: string | null; city?: string
 
 export type JobberUser = { id: string; name: { full: string }; email: { raw: string }; phone: { friendly: string | null } | null; status: string };
 export type JobberClient = {
-  id: string; name: string; phone: string | null; email: string | null; createdAt: string; jobberWebUri: string; billingAddress: Address;
+  id: string; name: string; phone: string | null; email: string | null; createdAt: string; jobberWebUri: string; billingAddress: Address; isArchived: boolean;
   contacts: { nodes: { name: string | null; role: string | null; isBillingContact: boolean; phones: { nodes: { friendly: string }[] }; emails: { nodes: { address: string }[] } }[] };
 };
 export type JobberTaxRate = { id: string; name: string; tax: number; default: boolean; components: { tax: number }[] | null };
@@ -156,18 +156,20 @@ export function jobDiscount(lines: { lineTotal: number; taxable: boolean }[], jo
   return { discountType: "amount" as const, discountValue: off };
 }
 
-const QUOTE_STATUS: Record<string, "draft" | "sent" | "accepted" | "expired" | "converted"> = {
+const QUOTE_STATUS: Record<string, "draft" | "sent" | "changes_requested" | "accepted" | "expired" | "converted"> = {
   draft: "draft",
   awaiting_response: "sent",
-  changes_requested: "sent",
+  changes_requested: "changes_requested",
   approved: "accepted",
   converted: "converted",
   archived: "expired",
 };
 export const quoteStatus = (status: string) => QUOTE_STATUS[status] ?? "draft";
 
-export const requestStatus = (status: string): "new" | "reviewed" | "converted" =>
-  status === "converted" ? "converted" : ["new", "needs_approval"].includes(status) ? "new" : "reviewed";
+/** Those about an assessment we don't have: they count as new, and are listed as a difference. */
+export const requestStatus = (status: string): "new" | "converted" | "archived" => (status === "converted" || status === "archived" ? status : "new");
+
+export const jobType = (type: string): "one_off" | "recurring" => (type === "RECURRING" ? "recurring" : "one_off");
 
 /** Only whether the job is finished. Late, today and so on are for us to work out. */
 export function jobStatus(job: Pick<JobberJob, "completedAt" | "jobStatus" | "startAt">): "new" | "scheduled" | "completed" | "closed" {
@@ -202,13 +204,15 @@ export const invoiceJobs = (invoice: Pick<JobberInvoice, "jobs" | "archivedJobs"
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayOf = (at: string | null) => (at ? businessDateString(new Date(at)) : null);
 
+const INVOICE_STATUS: Record<string, "draft" | "sent" | "void" | "bad_debt"> = { draft: "draft", voided: "void", bad_debt: "bad_debt" };
+
 /** Past due isn't taken over: it follows from the due date. Paid is set once the payments are saved. */
 export function invoiceFacts(invoice: Pick<JobberInvoice, "invoiceStatus" | "issuedDate" | "dueDate" | "subject" | "message">) {
   const issueDate = dayOf(invoice.issuedDate);
   const dueDate = dayOf(invoice.dueDate);
   const days = issueDate && dueDate ? Math.round((Date.parse(dueDate) - Date.parse(issueDate)) / DAY_MS) : null;
   return {
-    status: invoice.invoiceStatus === "draft" ? ("draft" as const) : invoice.invoiceStatus === "voided" ? ("void" as const) : ("sent" as const),
+    status: INVOICE_STATUS[invoice.invoiceStatus] ?? "sent",
     issueDate,
     dueDate,
     termsDays: days !== null && days >= 0 ? days : null,

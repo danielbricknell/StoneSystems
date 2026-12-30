@@ -42,10 +42,12 @@ export function jobStatusLabel(status: JobListStatus): string {
   return JOB_LIST_STATUSES.find((s) => s.value === status)!.label;
 }
 
-/** A visit that still has to happen (not completed, and not a no-show). */
+/** A visit that still has to happen. */
 export function visitIsOpen(visit: { status: string }): boolean {
-  return visit.status !== "done" && visit.status !== "no_show";
+  return visit.status !== "done";
 }
+
+export const visitStatusLabel = (status: string): string => (status === "done" ? "Completed" : "Scheduled");
 
 /** As in Jobber an open visit is late once its end has passed. */
 export function visitIsLate(visit: VisitLike, now = new Date()): boolean {
@@ -81,6 +83,20 @@ export function jobListStatus(job: JobLike, now = new Date()): JobListStatus {
   return dated.some((v) => v.startTime < tomorrow) ? "today" : "upcoming";
 }
 
+/** Jobber's "Ending within 30 days": a recurring job that's about to run out. */
+export function jobEndsSoon(job: { type: string; status: string; scheduledEnd: Date | null }, now = new Date()): boolean {
+  if (job.type !== "recurring" || !job.scheduledEnd || job.status === "invoiced" || job.status === "closed") return false;
+  const today = businessDateString(now);
+  return job.scheduledEnd >= startOfBusinessDay(today) && job.scheduledEnd < startOfBusinessDay(addCalendarDays(today, 31));
+}
+
+export const JOB_TYPES = [
+  { value: "one_off", label: "One-off" },
+  { value: "recurring", label: "Recurring" },
+] as const;
+
+export const jobTypeLabel = (type: string): string => (type === "recurring" ? "Recurring job" : "One-off job");
+
 /** The date to show in the list: the next open visit, else the last one. */
 export function jobListDate(job: JobLike): Date | null {
   const dated = job.appointments.filter(hasDate);
@@ -96,10 +112,10 @@ export function jobListDate(job: JobLike): Date | null {
 export const QUOTE_STATUS_LABELS: Record<string, string> = {
   draft: "Draft",
   sent: "Awaiting response",
+  changes_requested: "Changes requested",
   accepted: "Approved",
-  declined: "Declined",
-  expired: "Archived",
   converted: "Converted",
+  expired: "Archived",
 };
 
 export function quoteStatusLabel(status: string): string {
@@ -108,8 +124,15 @@ export function quoteStatusLabel(status: string): string {
 
 // ---- Customers --------------------------------------------------------------
 
+export const CUSTOMER_STATUSES = {
+  lead: { label: "Lead", badge: "badge badge-info" },
+  active: { label: "Active", badge: "badge badge-success" },
+  archived: { label: "Archived", badge: "badge" },
+} as const;
+
 /** As in Jobber, a lead becomes an active customer with their first job. */
-export function customerStatus(jobCount: number): "lead" | "active" {
+export function customerStatus(customer: { archivedAt: Date | null }, jobCount: number): keyof typeof CUSTOMER_STATUSES {
+  if (customer.archivedAt) return "archived";
   return jobCount > 0 ? "active" : "lead";
 }
 
@@ -120,7 +143,8 @@ const INVOICE_STATUS_LABELS: Record<string, string> = {
   sent: "Awaiting payment",
   paid: "Paid",
   overdue: "Past due",
-  void: "Void",
+  bad_debt: "Bad debt",
+  void: "Voided",
 };
 
 export function invoiceStatusLabel(status: string): string {

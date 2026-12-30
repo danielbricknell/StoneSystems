@@ -11,14 +11,6 @@ import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { removeAppointment, updateAppointment } from "../../../actions";
 
-const STATUSES = [
-  { value: "scheduled", label: "Scheduled" },
-  { value: "confirmed", label: "Confirmed" },
-  { value: "en_route", label: "On the way" },
-  { value: "done", label: "Completed" },
-  { value: "no_show", label: "No show" },
-];
-
 export default async function EditVisitPage({
   params,
   searchParams,
@@ -70,18 +62,9 @@ export default async function EditVisitPage({
             <label htmlFor="instructions">Visit instructions</label>
             <textarea id="instructions" name="instructions" rows={3} defaultValue={visit.instructions ?? ""} />
           </div>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="status">Status</label>
-              <select id="status" name="status" defaultValue={visit.status}>
-                {STATUSES.map((status) => (
-                  <option key={status.value} value={status.value}>
-                    {status.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <label className="field-inline">
+            <input type="checkbox" name="completed" defaultChecked={visit.status === "done"} /> Completed
+          </label>
         </div>
         <div className="form-footer">
           <Link href={`/jobs/${visit.jobId}`} className="btn btn-secondary">

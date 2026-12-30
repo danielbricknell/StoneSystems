@@ -40,7 +40,7 @@ import { editStartHref } from "@/lib/time-back";
 import { APPROVAL_LABELS, isGeneral, workTitle } from "@/lib/time-work";
 import { isActive, scheduleState } from "@/lib/payment-schedule";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
-import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate, visitIsUnscheduled } from "@/lib/work-status";
+import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, jobTypeLabel, visitIsLate, visitIsUnscheduled } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, formatCalendarDate, formatDateTime, formatTime } from "@/lib/time";
@@ -49,13 +49,6 @@ import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { LiveTimer } from "@/components/LiveTimer";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
-
-const ATTACHMENT_CATEGORIES = [
-  "before_photo",
-  "after_photo",
-  "signature",
-  "document",
-] as const;
 
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
 
@@ -155,10 +148,7 @@ export default async function JobDetailPage({
     <main>
       <div className="record-header">
         <span>
-          <span className={JOB_STATUS_TONES[listStatus]}>{jobStatusLabel(listStatus)}</span>{" "}
-          {(isArchived || job.status === "in_progress") && (
-            <span className={statusBadgeClass(job.status)}>{formatEnum(job.status)}</span>
-          )}
+          <span className={JOB_STATUS_TONES[listStatus]}>{jobStatusLabel(listStatus)}</span>
         </span>
         {canEditJobs && (
           <div className="record-actions no-print">
@@ -166,10 +156,10 @@ export default async function JobDetailPage({
               Edit
             </Link>
             <MoreMenu>
-              {!isArchived && job.status !== "in_progress" && (
-                <form action={setJobStatus.bind(null, job.id, "in_progress")}>
+              {(job.status === "completed" || job.status === "closed") && (
+                <form action={setJobStatus.bind(null, job.id, "scheduled")}>
                   <button type="submit" className="row-menu-item">
-                    Mark as In Progress
+                    Reopen Job
                   </button>
                 </form>
               )}
@@ -264,9 +254,7 @@ export default async function JobDetailPage({
           <p className="detail-label">Job details</p>
           <dl className="detail-list">
             <dt>Job type</dt>
-            <dd>{formatEnum(job.type)}</dd>
-            <dt>Priority</dt>
-            <dd>{job.priority ? formatEnum(job.priority) : "—"}</dd>
+            <dd>{jobTypeLabel(job.type)}</dd>
             <dt>Starts</dt>
             <dd>{job.appointments[0]
                 ? visitStart(job.appointments[0])
@@ -734,17 +722,6 @@ export default async function JobDetailPage({
           <div className="field">
             <label htmlFor="file">File</label>
             <input id="file" name="file" type="file" required />
-          </div>
-          <div className="field">
-            <label htmlFor="category">Category</label>
-            <select id="category" name="category" defaultValue="">
-              <option value="">—</option>
-              {ATTACHMENT_CATEGORIES.map((category) => (
-                <option key={category} value={category}>
-                  {formatEnum(category)}
-                </option>
-              ))}
-            </select>
           </div>
           <button type="submit" className="btn btn-secondary">
             Upload

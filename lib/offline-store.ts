@@ -142,7 +142,7 @@ export type PhotoChange = {
   type: "photo";
   jobId: string;
   at: string;
-  category: "before_photo" | "after_photo" | "document";
+  category?: "before_photo" | "after_photo" | "document"; // only on photos queued by an older version
 };
 export type OutboxItem = (FieldChange | PhotoChange) & { error?: string };
 type NewChange =
@@ -218,14 +218,13 @@ export async function shrinkPhoto(file: File): Promise<Blob> {
 }
 
 /** Saves a photo on the device and tries to send it. */
-export async function queuePhoto(jobId: string, category: PhotoChange["category"], file: File) {
+export async function queuePhoto(jobId: string, file: File) {
   if (!currentUserId) throw new Error("Not signed in");
   const item: PhotoChange = {
     id: crypto.randomUUID(),
     userId: currentUserId,
     type: "photo",
     jobId,
-    category,
     at: new Date().toISOString(),
   };
   const image = await shrinkPhoto(file);
@@ -251,7 +250,7 @@ async function uploadPhoto(item: PhotoChange): Promise<ChangeResult | "offline" 
   form.set("id", item.id);
   form.set("jobId", item.jobId);
   form.set("at", item.at);
-  form.set("category", item.category);
+  if (item.category) form.set("category", item.category);
   form.set("file", image, `${item.id}.${image.type === "image/png" ? "png" : "jpg"}`);
   let res: Response;
   try {

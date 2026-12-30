@@ -21,7 +21,7 @@ import { addCalendarDays, businessDateString, formatDate, startOfBusinessDay } f
 
 const PATH = "/quotes";
 // Jobber lists the ones that need something done first.
-const STATUS_ORDER = ["draft", "sent", "accepted", "declined", "converted", "expired"];
+const STATUS_ORDER = ["draft", "sent", "changes_requested", "accepted", "converted", "expired"];
 
 export default async function QuotesPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePermissionOrRedirect("view_financials", "/");
@@ -77,7 +77,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Searc
       </div>
 
       <ListOverview
-        items={["draft", "sent", "declined", "accepted"].map((value) => ({
+        items={["draft", "sent", "changes_requested", "accepted"].map((value) => ({
           label: quoteStatusLabel(value),
           count: count(value),
           href: listHref(PATH, {}, { status: value }),

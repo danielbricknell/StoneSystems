@@ -25,7 +25,7 @@ const visit = (id: string, team: string[]) => ({
 
 const jobber: Record<string, any[]> = { // eslint-disable-line @typescript-eslint/no-explicit-any
   users: [person("U1", "OWNER@example.com"), person("U2", "new@example.com")],
-  clients: ["C1", "C2", "C3"].map((id) => ({ id, name: `Customer ${id}`, phone: null, email: null, createdAt: at, jobberWebUri: "https://example.com", billingAddress: null, contacts: { nodes: [] } })),
+  clients: ["C1", "C2", "C3"].map((id) => ({ id, name: `Customer ${id}`, phone: null, email: null, createdAt: at, jobberWebUri: "https://example.com", billingAddress: null, isArchived: id === "C3", contacts: { nodes: [] } })),
   properties: [{ id: "P1", name: null, jobberWebUri: "", client: { id: "C1" }, address: { street1: "1 Main St" }, taxRate: { id: "TR1", name: "NC", tax: 7.25, default: true, components: [{ tax: 4.75 }, { tax: 2 }, { tax: 0.5 }] } }],
   requests: [{ id: "R1", title: "Camera", requestStatus: "converted", source: "", createdAt: at, jobberWebUri: "", client: { id: "C1" }, property: { id: "P1" }, contactName: null, email: null, phone: null }],
   quotes: [{
@@ -130,7 +130,7 @@ before(async () => {
   // A record made while testing that already uses Jobber's number.
   const customer = await prisma.customer.create({ data: { name: "Test customer" } });
   const property = await prisma.property.create({ data: { customerId: customer.id } });
-  await prisma.job.create({ data: { number: 7, title: "Test job", type: "small_job", customerId: customer.id, propertyId: property.id } });
+  await prisma.job.create({ data: { number: 7, title: "Test job", customerId: customer.id, propertyId: property.id } });
   assert.ok(owner);
 });
 
@@ -334,6 +334,7 @@ it("falling due in Jobber doesn't undo what was changed here; voiding it there d
     return [subject, status];
   };
   assert.deepEqual(await now("awaiting_payment"), ["Changed here", "sent"]);
+  assert.deepEqual(await now("bad_debt"), ["Cameras", "bad_debt"]);
   assert.deepEqual(await now("voided"), ["Cameras", "void"]);
   assert.deepEqual(await now("past_due"), ["Cameras", "sent"]);
 });

@@ -160,13 +160,13 @@ export default async function HomePage() {
     });
 
     cards = [
-      { title: "Requests", lines: [requestLine("New", "new"), requestLine("Reviewed", "reviewed")] },
+      { title: "Requests", lines: [requestLine("New", "new")] },
       {
         title: "Quotes",
         lines: [
           quoteLine("Approved", "accepted"),
           quoteLine("Draft", "draft"),
-          quoteLine("Awaiting response", "sent"),
+          quoteLine("Changes requested", "changes_requested"),
         ],
       },
       {
@@ -174,7 +174,6 @@ export default async function HomePage() {
         lines: [
           jobLine("Requires invoicing", "requires_invoicing"),
           jobLine("Active", "active"),
-          jobLine("Late", "late"),
           jobLine("Action required", "action_required"),
         ],
       },

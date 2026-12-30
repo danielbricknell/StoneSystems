@@ -22,7 +22,7 @@ import { formatCalendarDate, startOfBusinessDay } from "@/lib/time";
 import { countCustomersToReview } from "@/lib/qbo-invoices";
 
 const PATH = "/invoices";
-const STATUS_ORDER = ["overdue", "sent", "draft", "paid", "void"];
+const STATUS_ORDER = ["overdue", "sent", "draft", "paid", "bad_debt", "void"];
 
 export default async function InvoicesPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePermissionOrRedirect("view_financials", "/");

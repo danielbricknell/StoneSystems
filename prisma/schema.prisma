@@ -26,10 +26,14 @@ enum QboSyncStatus {
   error
 }
 
+// Jobber's two. The others are from before and no longer used; they stay so an
+// older backup can still be restored (the same goes for the enums below).
 enum JobType {
   service_call
   small_job
   large_project
+  one_off
+  recurring
 }
 
 enum JobStatus {
@@ -58,9 +62,10 @@ enum QuoteStatus {
   draft
   sent
   accepted
-  declined
-  expired
+  declined // no longer used
+  expired // "Archived"
   converted
+  changes_requested
 }
 
 enum ServiceRequestSource {
@@ -71,17 +76,18 @@ enum ServiceRequestSource {
 
 enum ServiceRequestStatus {
   new
-  reviewed
+  reviewed // no longer used
   converted
-  spam
+  spam // no longer used
+  archived
 }
 
 enum AppointmentStatus {
   scheduled
-  confirmed
-  en_route
+  confirmed // no longer used
+  en_route // no longer used
   done
-  no_show
+  no_show // no longer used
 }
 
 enum TimeEntryApprovalStatus {
@@ -96,6 +102,7 @@ enum InvoiceStatus {
   paid
   overdue
   void
+  bad_debt
 }
 
 enum DiscountType {
@@ -218,6 +225,8 @@ model Customer {
   // has there (checked by someone on Invoices → QuickBooks review).
   qboRealmId     String?        @map("qbo_realm_id")
   qboName        String?        @map("qbo_name")
+  // Out of the lists, but kept with everything on it.
+  archivedAt     DateTime?      @map("archived_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -297,11 +306,11 @@ model Job {
   number          Int           @unique @default(autoincrement())
   customerId      String        @map("customer_id") @db.Uuid
   propertyId      String        @map("property_id") @db.Uuid
-  type            JobType
+  type            JobType       @default(one_off)
   status          JobStatus     @default(new)
   title           String
   description     String?
-  priority        JobPriority?
+  priority        JobPriority? // no longer used: Jobber has none
   assignedUserIds String[]      @default([]) @map("assigned_user_ids") @db.Uuid
   parentJobId     String?       @map("parent_job_id") @db.Uuid
   scheduledStart  DateTime?     @map("scheduled_start")

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { canBeChosen } from "@/lib/customers";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { money } from "@/lib/money";
 import { withInvoices } from "@/lib/job-billing";
@@ -41,7 +42,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: {
 }
 
 async function ChooseCustomer() {
-  const customers = await prisma.customer.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+  const customers = await prisma.customer.findMany({ where: canBeChosen(), orderBy: { name: "asc" }, select: { id: true, name: true } });
   if (customers.length === 0) {
     return (
       <p className="empty">

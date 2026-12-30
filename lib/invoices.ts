@@ -21,11 +21,12 @@ export function invoicePaid(invoice: InvoiceLike): number {
   return round(invoice.payments.reduce((sum, payment) => sum + toNumber(payment.amount), 0));
 }
 
+/** Nothing is expected any more on a void invoice or one written off as bad debt. */
 export function invoiceBalance(invoice: InvoiceLike): number {
-  return invoice.status === "void" ? 0 : round(toNumber(invoice.total) - invoicePaid(invoice));
+  return invoice.status === "void" || invoice.status === "bad_debt" ? 0 : round(toNumber(invoice.total) - invoicePaid(invoice));
 }
 
-export type InvoiceDisplayStatus = "draft" | "sent" | "overdue" | "paid" | "void";
+export type InvoiceDisplayStatus = "draft" | "sent" | "overdue" | "paid" | "bad_debt" | "void";
 
 /** "overdue" comes from the due date; older invoices without one keep what was set by hand. */
 export function invoiceDisplayStatus(invoice: InvoiceLike, today = businessDateString()): InvoiceDisplayStatus {

@@ -109,7 +109,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
     }),
     // Visits that still have to be given a date.
     prisma.appointment.findMany({
-      where: { startTime: null, status: { notIn: ["done", "no_show"] }, job: { status: { in: ["new", "scheduled", "in_progress"] } } },
+      where: { startTime: null, status: { not: "done" }, job: { status: { in: ["new", "scheduled", "in_progress"] } } },
       orderBy: { createdAt: "asc" },
       include: { ...WITH_TEAM, job: { include: { customer: true } } },
     }),

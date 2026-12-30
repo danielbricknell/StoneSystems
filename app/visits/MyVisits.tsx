@@ -4,6 +4,7 @@ import Link from "next/link";
 import { LiveTimer } from "@/components/LiveTimer";
 import { useCallback, useEffect, useState } from "react";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
+import { jobTypeLabel, visitStatusLabel } from "@/lib/work-status";
 import {
   discardChange,
   loadOutbox,
@@ -309,7 +310,7 @@ export function MyVisits() {
                         </span>
                       )}
                     </span>
-                    <span className={statusBadgeClass(v.status)}>{formatEnum(v.status)}</span>
+                    <span className={statusBadgeClass(v.status)}>{visitStatusLabel(v.status)}</span>
                   </a>
                 </li>
               ))}
@@ -389,7 +390,6 @@ function VisitDetail({
   const pendingPhotos = outbox.filter(
     (item): item is PhotoChange & { error?: string } => item.type === "photo" && item.jobId === job.id && !item.error,
   );
-  const [photoCategory, setPhotoCategory] = useState<PhotoChange["category"]>("before_photo");
   const [photoError, setPhotoError] = useState("");
 
   async function run(action: () => Promise<unknown>) {
@@ -422,7 +422,7 @@ function VisitDetail({
     await run(async () => {
       for (const file of files) {
         try {
-          await queuePhoto(job.id, photoCategory, file);
+          await queuePhoto(job.id, file);
         } catch {
           setPhotoError("A photo couldn't be saved on this device. Try again.");
         }
@@ -449,7 +449,7 @@ function VisitDetail({
       </a>
       <div className="page-header">
         <h1>{job.title}</h1>
-        <span className={statusBadgeClass(visitStatus)}>{formatEnum(visitStatus)}</span>
+        <span className={statusBadgeClass(visitStatus)}>{visitStatusLabel(visitStatus)}</span>
       </div>
       {status}
 
@@ -551,8 +551,7 @@ function VisitDetail({
         )}
         {!visit.instructions && <p className="visit-text">{job.description || "No instructions."}</p>}
         <p className="meta">
-          {formatEnum(job.type)}
-          {job.priority ? ` · ${formatEnum(job.priority)} priority` : ""} · Job {formatEnum(job.status)}
+          {jobTypeLabel(job.type)}
         </p>
       </div>
 
@@ -609,17 +608,6 @@ function VisitDetail({
       <div className="card">
         <p className="section-title">Photos</p>
         <div className="visit-photo-form">
-          <label htmlFor="photoCategory" className="sr-only">
-            Photo type
-          </label>
-          <select
-            id="photoCategory"
-            value={photoCategory}
-            onChange={(e) => setPhotoCategory(e.target.value as PhotoChange["category"])}
-          >
-            <option value="before_photo">Before photo</option>
-            <option value="after_photo">After photo</option>
-          </select>
           <label className={`btn${busy ? " is-disabled" : ""}`}>
             Add Photos
             <input
@@ -641,7 +629,7 @@ function VisitDetail({
               <li key={p.id}>
                 <PendingPhoto id={p.id} />
                 <span className="meta">
-                  {formatEnum(p.category)} <span className="badge badge-warning">Waiting to sync</span>
+                  {p.category ? formatEnum(p.category) : "Photo"} <span className="badge badge-warning">Waiting to sync</span>
                 </span>
               </li>
             ))}

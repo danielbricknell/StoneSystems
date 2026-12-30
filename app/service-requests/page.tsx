@@ -17,7 +17,7 @@ import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
 import { formatShortDate } from "@/lib/time";
 
 const PATH = "/service-requests";
-const STATUS_ORDER = ["new", "reviewed", "converted", "spam"];
+const STATUS_ORDER = ["new", "converted", "archived"];
 
 export default async function ServiceRequestsPage({ searchParams }: { searchParams: SearchParams }) {
   const requests = await prisma.serviceRequest.findMany({
@@ -44,7 +44,7 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
   );
   const shown = sorted.slice(0, rowsToShow(searchParams));
 
-  const recent = requests.filter((r) => r.status !== "spam" && inDateFilter(r.receivedAt, "last30"));
+  const recent = requests.filter((r) => inDateFilter(r.receivedAt, "last30"));
   const converted = recent.filter((r) => r.status === "converted").length;
 
   return (
@@ -57,7 +57,7 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
       </div>
 
       <ListOverview
-        items={["new", "reviewed"].map((value) => ({
+        items={["new"].map((value) => ({
           label: formatEnum(value),
           count: requests.filter((r) => r.status === value).length,
           href: listHref(PATH, {}, { status: value }),

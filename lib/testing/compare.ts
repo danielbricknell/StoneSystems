@@ -1,11 +1,12 @@
 // Compares what our app works out with what Jobber says. Pure; it uses the
 // same functions as the app's own pages.
 
+import { formatEnum } from "../format";
 import { formatHoursMinutes, workedMinutes } from "../hours";
 import { invoiceBalance, invoiceDisplayStatus, type InvoiceLike } from "../invoices";
 import { money } from "../money";
 import { totalsFor, toNumber, type Pricing } from "../totals";
-import { invoiceStatusLabel, jobListStatus, jobStatusLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "../work-status";
+import { invoiceStatusLabel, jobEndsSoon, jobListStatus, jobStatusLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "../work-status";
 import { businessDateString } from "../time";
 
 type Num = number | { toNumber(): number } | null;
@@ -16,7 +17,7 @@ export type Difference = { field: string; theirs: string; ours: string; cause?: 
 
 export const GAPS = {
   decimals: "Jobber keeps more decimals than Stone Systems does (2 for a quantity, 4 for a price).",
-  badDebt: "Stone Systems has no \"bad debt\" yet: the invoice stays owed.",
+  assessments: "Stone Systems has no assessments yet, so the request stays new.",
 };
 
 const cents = (value: Num) => Math.round(toNumber(value) * 100);
@@ -45,10 +46,12 @@ type Visit = { startTime: Date | null; endTime: Date | null; status: string };
 const JOB_STATUSES = ["late", "today", "upcoming", "action_required", "unscheduled", "requires_invoicing", "archived"];
 
 export function compareJobStatus(
-  job: { status: string; scheduledStart: Date | null; scheduledEnd: Date | null; appointments: Visit[] },
+  job: { type: string; status: string; scheduledStart: Date | null; scheduledEnd: Date | null; appointments: Visit[] },
   theirs: string,
   now = new Date(),
 ): Difference[] {
+  // Jobber may say this instead of what else it is.
+  if (theirs === "expiring_within_30_days" && jobEndsSoon(job, now)) return [];
   const ours = jobListStatus(job, now);
   if (ours === (theirs === "active" ? "ongoing" : theirs)) return [];
   const label = JOB_STATUSES.includes(theirs) ? jobStatusLabel(theirs as typeof ours) : theirs.replaceAll("_", " ");
@@ -77,11 +80,12 @@ export function compareVisitStatus(visit: Visit, theirs: string, now = new Date(
 export type TheirInvoice = { invoiceStatus: string; amounts: { invoiceBalance: number; total: number } };
 
 /** Jobber has two names for sent and not due yet. */
-const INVOICE_STATUSES: Record<string, string> = { draft: "draft", awaiting_payment: "sent", sent_not_due: "sent", past_due: "overdue", paid: "paid", voided: "void" };
+const INVOICE_STATUSES: Record<string, string> = { draft: "draft", awaiting_payment: "sent", sent_not_due: "sent", past_due: "overdue", paid: "paid", bad_debt: "bad_debt", voided: "void" };
 
 /** What was paid and the status. The amounts themselves are compareTotals' business. */
 export function compareInvoice(invoice: InvoiceLike, theirs: TheirInvoice, today = businessDateString()): Difference[] {
-  if (theirs.invoiceStatus === "bad_debt") return [{ field: "Status", theirs: "Bad debt", ours: invoiceStatusLabel(invoiceDisplayStatus(invoice, today)), gap: GAPS.badDebt }];
+  // Neither expects the rest any more; Jobber may still show what it was.
+  if (theirs.invoiceStatus === "bad_debt" && invoice.status === "bad_debt") return [];
   const balance = invoiceBalance(invoice);
   if (invoice.status !== "void" && theirs.invoiceStatus !== "voided") {
     // Marked as paid without a payment: Jobber leaves the amount open, here it counts as paid in full.
@@ -95,6 +99,13 @@ export function compareInvoice(invoice: InvoiceLike, theirs: TheirInvoice, today
   const ours = invoiceDisplayStatus(invoice, today);
   const their = INVOICE_STATUSES[theirs.invoiceStatus] ?? theirs.invoiceStatus;
   return ours === their ? [] : [{ field: "Status", theirs: invoiceStatusLabel(their), ours: invoiceStatusLabel(ours) }];
+}
+
+export function compareRequestStatus(status: string, theirs: string): Difference[] {
+  if (status === theirs) return [];
+  const known = ["new", "converted", "archived"].includes(theirs);
+  const words = theirs.replaceAll("_", " ");
+  return [{ field: "Status", theirs: words[0]!.toUpperCase() + words.slice(1), ours: formatEnum(status), ...(known ? {} : { gap: GAPS.assessments }) }];
 }
 
 /** `seconds`: how long Jobber says it was. */

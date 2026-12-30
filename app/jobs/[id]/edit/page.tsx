@@ -33,8 +33,6 @@ export default async function EditJobPage({ params }: { params: { id: string } }
           customerId: job.customerId,
           propertyId: job.propertyId,
           title: job.title,
-          type: job.type,
-          priority: job.priority,
           description: job.description,
         }}
         action={updateJob.bind(null, job.id)}

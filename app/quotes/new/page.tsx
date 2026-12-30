@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { canBeChosen } from "@/lib/customers";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { createQuote } from "../actions";
 import { QuoteForm } from "./QuoteForm";
@@ -8,6 +9,7 @@ export default async function NewQuotePage({ searchParams }: { searchParams: { c
   await requirePermissionOrRedirect("view_financials", "/quotes");
 
   const customers = await prisma.customer.findMany({
+    where: canBeChosen(),
     orderBy: { name: "asc" },
     select: {
       id: true,

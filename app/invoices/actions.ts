@@ -61,11 +61,11 @@ async function lockInvoice(tx: Tx, invoiceId: string) {
   return { ...invoice, jobIds: jobs.map((job) => job.id) };
 }
 
-// A paid or void invoice is a record of what happened, so it stays as it is.
+// A closed invoice is a record of what happened, so it stays as it is.
 async function lockEditable(tx: Tx, invoiceId: string) {
   const invoice = await lockInvoice(tx, invoiceId);
-  if (invoice.status === "paid" || invoice.status === "void") {
-    throw new Error("A paid or void invoice can't be changed");
+  if (["paid", "bad_debt", "void"].includes(invoice.status)) {
+    throw new Error("A closed invoice can't be changed");
   }
   return invoice;
 }
@@ -383,6 +383,38 @@ export async function voidInvoice(invoiceId: string) {
   if (!result.error) await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, result.jobIds);
   if (result.error) redirect(`/invoices/${invoiceId}?error=${result.error}`);
+}
+
+/**
+ * Jobber's "Close Invoice", other than with a payment: written off as bad debt,
+ * or marked as paid without one. QuickBooks isn't told; it's settled there by hand.
+ */
+export async function closeInvoice(invoiceId: string, as: "bad_debt" | "paid") {
+  await requirePermission("view_financials");
+  if (as !== "bad_debt" && as !== "paid") throw new Error("Unknown way to close an invoice");
+  const invoice = await prisma.$transaction(async (tx) => {
+    const locked = await lockInvoice(tx, invoiceId);
+    if (locked.status !== "sent" && locked.status !== "overdue") throw new Error("Only an invoice that's owed can be closed");
+    // Paid in full without a payment only makes sense when there is none.
+    if (as === "paid" && locked.payments.length > 0) throw new Error("This invoice has payments. Record the rest as a payment.");
+    await tx.invoice.update({ where: { id: invoiceId }, data: { status: as } });
+    return locked;
+  });
+  refreshInvoice(invoiceId, invoice.jobIds);
+}
+
+/** Owed again: one closed as bad debt or without a payment. */
+export async function reopenInvoice(invoiceId: string) {
+  await requirePermission("view_financials");
+  const invoice = await prisma.$transaction(async (tx) => {
+    const locked = await lockInvoice(tx, invoiceId);
+    if (locked.status !== "bad_debt" && !(locked.status === "paid" && locked.payments.length === 0)) {
+      throw new Error("Only an invoice closed without a payment can be reopened");
+    }
+    await tx.invoice.update({ where: { id: invoiceId }, data: { status: "sent" } });
+    return locked;
+  });
+  refreshInvoice(invoiceId, invoice.jobIds);
 }
 
 // Only a draft: once it's been sent, it's voided instead, so it stays on record.

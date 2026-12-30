@@ -70,15 +70,6 @@ export function ConvertServiceRequestForm({
         <input id="title" name="title" required defaultValue={defaultTitle} />
       </div>
 
-      <div className="field">
-        <label htmlFor="type">Job type (for a job) *</label>
-        <select id="type" name="type" required defaultValue="service_call">
-          <option value="service_call">Service call</option>
-          <option value="small_job">Small job</option>
-          <option value="large_project">Large project</option>
-        </select>
-      </div>
-
       <div className="button-row">
         {canQuote && (
           <button type="submit" className="btn" formAction={convertServiceRequestToQuote.bind(null, requestId)}>

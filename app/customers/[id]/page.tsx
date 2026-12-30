@@ -11,6 +11,7 @@ import { totalsFor } from "@/lib/totals";
 import { formatDate, formatDateTime } from "@/lib/time";
 import {
   JOB_STATUS_TONES,
+  CUSTOMER_STATUSES,
   customerStatus,
   invoiceStatusLabel,
   jobListDate,
@@ -23,7 +24,7 @@ import {
 import { TaxRateField } from "@/components/TaxRateField";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { MoreMenu } from "@/components/MoreMenu";
-import { addContact, addProperty, deleteCustomer } from "../actions";
+import { addContact, addProperty, archiveCustomer, deleteCustomer } from "../actions";
 import { ContactFields } from "../ContactFields";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
@@ -81,7 +82,7 @@ export default async function CustomerDetailPage({
     .catch(() => null);
   if (!customer) notFound();
 
-  const status = customerStatus(customer.jobs.length);
+  const status = customerStatus(customer, customer.jobs.length);
   const { invoices } = customer;
   const paid = invoices.reduce((sum, invoice) => sum + invoicePaid(invoice), 0);
   const owed = invoices
@@ -156,24 +157,27 @@ export default async function CustomerDetailPage({
   return (
     <main>
       <div className="record-header">
-        <span className={status === "active" ? "badge badge-success" : "badge badge-info"}>
-          {status === "active" ? "Active" : "Lead"}
-        </span>
+        <span className={CUSTOMER_STATUSES[status].badge}>{CUSTOMER_STATUSES[status].label}</span>
         <div className="record-actions no-print">
           <Link href={`/customers/${customer.id}/edit`} className="btn btn-secondary">
             Edit
           </Link>
-          {canDelete && (
-            <MoreMenu>
+          <MoreMenu>
+            <form action={archiveCustomer.bind(null, customer.id, !customer.archivedAt)}>
+              <button type="submit" className="row-menu-item">
+                {customer.archivedAt ? "Unarchive" : "Archive"}
+              </button>
+            </form>
+            {canDelete && (
               <ConfirmButton
                 action={deleteCustomer.bind(null, customer.id)}
                 label="Delete"
                 question={`Delete ${customer.name}?`}
                 className="row-menu-item danger"
               />
-            </MoreMenu>
-          )}
-          <MoreMenu label="Create">
+            )}
+          </MoreMenu>
+          {!customer.archivedAt && <MoreMenu label="Create">
             <Link href={`/service-requests/new?customer=${customer.id}`} className="row-menu-item">
               Request
             </Link>
@@ -190,7 +194,7 @@ export default async function CustomerDetailPage({
                 Invoice
               </Link>
             )}
-          </MoreMenu>
+          </MoreMenu>}
         </div>
       </div>
       <h1 className="record-title">{customer.name}</h1>

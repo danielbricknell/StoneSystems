@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { canBeChosen } from "@/lib/customers";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { MoreMenu } from "@/components/MoreMenu";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
-import { markServiceRequestReviewed, markServiceRequestSpam } from "../actions";
+import { archiveServiceRequest } from "../actions";
 import { ConvertServiceRequestForm } from "./ConvertServiceRequestForm";
 import { formatDateTime } from "@/lib/time";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
@@ -24,6 +25,7 @@ export default async function ServiceRequestDetailPage({
       include: { matchedCustomer: true, convertedJob: true, convertedQuote: true, creator: true },
     }),
     prisma.customer.findMany({
+      where: { OR: [canBeChosen(), { serviceRequests: { some: { id: params.id } } }] },
       orderBy: { name: "asc" },
       include: { properties: { orderBy: { createdAt: "asc" } } },
     }),
@@ -32,9 +34,7 @@ export default async function ServiceRequestDetailPage({
 
   if (!request) notFound();
 
-  const markReviewed = markServiceRequestReviewed.bind(null, request.id);
-  const markSpam = markServiceRequestSpam.bind(null, request.id);
-  const isOpen = request.status !== "converted" && request.status !== "spam";
+  const isOpen = request.status !== "converted" && request.status !== "archived";
 
   return (
     <main>
@@ -46,25 +46,18 @@ export default async function ServiceRequestDetailPage({
               Edit
             </Link>
             <MoreMenu>
-              {request.status === "new" && (
-                <form action={markReviewed}>
-                  <button type="submit" className="row-menu-item">
-                    Mark as Reviewed
-                  </button>
-                </form>
-              )}
-              <form action={markSpam}>
-                <button type="submit" className="row-menu-item danger">
-                  Mark as Spam
+              <form action={archiveServiceRequest.bind(null, request.id, true)}>
+                <button type="submit" className="row-menu-item">
+                  Archive
                 </button>
               </form>
             </MoreMenu>
           </div>
         )}
-        {request.status === "spam" && (
-          <form action={markReviewed}>
+        {request.status === "archived" && (
+          <form action={archiveServiceRequest.bind(null, request.id, false)}>
             <button type="submit" className="btn btn-secondary">
-              Not Spam
+              Unarchive
             </button>
           </form>
         )}
