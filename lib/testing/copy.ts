@@ -5,6 +5,7 @@
 // Only a copy that read everything marks records as gone from Jobber, and
 // then deletes them here (remove.ts).
 
+import { matchRecurring } from "./recurring";
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
@@ -14,7 +15,7 @@ import { countedLines, totalsFor } from "../totals";
 import { getSetting, lockTaxRates, setSetting } from "../settings";
 import { jobberConnection, jobberRead } from "./jobber";
 import {
-  addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, jobType, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapSchedule, mapTime, mapVisitTimes,
+  addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, jobType, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapBilling, mapSchedule, mapTime, mapVisitTimes,
   partsOfRate, quoteStatus, requestStatus, sharesDiscount, wholeNumber,
   type JobberClient, type JobberExpense, type JobberInvoice, type JobberJob, type JobberPricing, type JobberProperty, type JobberQuote, type JobberRequest, type JobberTaxRate, type JobberTime,
   type JobberUser, type JobberVisit,
@@ -307,7 +308,7 @@ const quotes: Stage<JobberQuote> = {
   },
 };
 
-// `schedule` is asked for only while Jobber knows it.
+// `schedule` (of its visits and its invoices) is asked for only while Jobber gives it.
 const jobFields = (schedule: string) =>
   `jobNumber title instructions jobStatus jobType billingType startAt endAt completedAt createdAt jobberWebUri total ${schedule}
    client { id } quote { id } request { id } ${TAX} ${LINES.replace("OPTIONAL", "")}`;
@@ -315,11 +316,11 @@ const jobFields = (schedule: string) =>
 const jobs: Stage<JobberJob> = {
   label: "jobs",
   page: 10,
-  query: list("jobs", jobFields("visitSchedule { startDate startTime endDate endTime recurrenceSchedule { calendarRule } }")),
+  query: list("jobs", jobFields("visitSchedule { startDate startTime endDate endTime recurrenceSchedule { calendarRule } } invoiceSchedule { billingFrequency recurrenceSchedule { calendarRule } }")),
   fallback: list("jobs", jobFields("")),
   // Its hours come with today's date, so they'd look changed every day.
-  answers: ["visitSchedule"],
-  answerAs: (job) => ({ schedule: mapSchedule(job) }),
+  answers: ["visitSchedule", "invoiceSchedule"],
+  answerAs: (job) => ({ schedule: mapSchedule(job), billing: mapBilling(job) }),
   async save(tx, job, localId) {
     const full = tooManyLines(job);
     if (full) return full;
@@ -336,6 +337,7 @@ const jobs: Stage<JobberJob> = {
     const data = {
       number: job.jobNumber, customerId, propertyId, type: jobType(job.jobType), status: jobStatus(job), title: job.title?.trim() || `Job #${job.jobNumber}`,
       description: job.instructions, ...(job.visitSchedule === undefined ? {} : { visitSchedule: mapSchedule(job) ?? Prisma.DbNull }), scheduledStart: job.startAt ? new Date(job.startAt) : null, scheduledEnd: job.endAt ? new Date(job.endAt) : null,
+      billing: mapBilling(job), // undefined leaves it as it is
       actualEnd: job.completedAt ? new Date(job.completedAt) : null, ...pricing, ...exactTax(lines, pricing, job.taxDetails?.totalTaxAmount ?? 0),
     };
     await tx.job.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(job.createdAt) }, update: data });
@@ -349,11 +351,14 @@ const jobs: Stage<JobberJob> = {
   },
 };
 
+const VISIT = "allDay startAt endAt isComplete visitStatus instructions createdAt job { id jobNumber } assignedUsers(first: 15) { nodes { id } }";
+
 const visits: Stage<JobberVisit> = {
   label: "visits",
   page: 100,
-  query: list("visits", "allDay startAt endAt isComplete visitStatus instructions createdAt job { id jobNumber } assignedUsers(first: 15) { nodes { id } }"),
-  answers: ["visitStatus"],
+  query: list("visits", `${VISIT} invoice { id }`),
+  fallback: list("visits", VISIT),
+  answers: ["visitStatus", "invoice"], // its invoice is matched at the end (recurring.ts)
   async save(tx, visit, localId) {
     const jobId = await ours(tx, "job", visit.job);
     if (!jobId) return { problem: "Its job couldn't be found." };
@@ -595,6 +600,9 @@ async function quickBooksRead(runId: string): Promise<boolean> {
   }
 }
 
+// A field Jobber doesn't have, or doesn't let us see.
+const FIELD_PROBLEM = /doesn't exist on type|hidden due to permission|non-nullable field/i;
+
 async function readPage(stage: Stage, after: string | null) {
   const variables = { first: stage.page, after };
   try {
@@ -602,7 +610,7 @@ async function readPage(stage: Stage, after: string | null) {
     if (stage.fallback) await settleError(`fields: ${stage.label}`);
     return answer;
   } catch (err) {
-    if (!stage.fallback || !(err instanceof Error) || !/doesn't exist on type/.test(err.message)) throw err;
+    if (!stage.fallback || !(err instanceof Error) || !FIELD_PROBLEM.test(err.message)) throw err;
     console.error(`Reading ${stage.label} without a field Jobber doesn't have:`, err.message);
     await reportProblem(`fields: ${stage.label}`, `Copying ${stage.label}`, err.message);
     return jobberRead<Record<string, Page<{ id: string }>>>(stage.fallback, variables);
@@ -655,6 +663,7 @@ export async function continueCopy(runId: string, until: Date): Promise<CopyProg
     if (mine.count === 0) return progress("busy");
     await prisma.testingLink.updateMany({ where: { kind: { in: ORDER }, seenRunId: { not: runId }, removedAt: null }, data: { removedAt: new Date(), problem: null } });
     await removeDeleted();
+    await matchRecurring();
     await carryOnNumbers();
     await compareEverything({ quickBooks: await quickBooksRead(runId) });
     await settleError("copy");

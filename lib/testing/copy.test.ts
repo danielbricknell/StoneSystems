@@ -3,7 +3,9 @@
 
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
+import { reminderIsOpen } from "../recurring-billing";
 import { totalsFor } from "../totals";
+import { jobListStatus } from "../work-status";
 
 const url = process.env.TEST_DATABASE_URL;
 if (url) {
@@ -235,6 +237,44 @@ it("a recurring job brings its schedule, and today's date in its hours isn't a c
   Object.assign(theirs, { jobType: "ONE_OFF", visitSchedule: null });
   await copyAll();
   assert.equal((await find()).visitSchedule, null);
+});
+
+it("a recurring job brings its billing, its invoiced visits and whether it requires invoicing", async () => {
+  const { prisma } = await load();
+  const theirs = jobber.jobs!.find((j) => j.id === "J2");
+  const before = { ...theirs };
+  const invoiceSchedule = (billingFrequency: string, calendarRule?: string) => ({ billingFrequency, recurrenceSchedule: calendarRule ? { calendarRule } : null });
+  const find = () => prisma.job.findFirstOrThrow({ where: { number: 8 }, include: { appointments: { include: { invoices: true } }, invoiceReminders: true } });
+  Object.assign(theirs, { jobType: "RECURRING", billingType: "VISIT_BASED", jobStatus: "requires_invoicing", completedAt: null, invoiceSchedule: invoiceSchedule("PERIODIC", "FREQ=MONTHLY;BYMONTHDAY=-1") });
+  jobber.visits!.push({ ...visit("V4", []), job: J2, invoice: { id: "I4" } }, { ...visit("V5", []), job: J2, invoice: null });
+  await copyAll();
+  const first = await find();
+  assert.deepEqual(first.billing, { type: "visit", frequency: "month_end", repeat: null });
+  assert.deepEqual(first.appointments.map((v) => v.invoices.map((i) => i.number)).sort(), [[], [34]]);
+  assert.equal(jobListStatus(first), "requires_invoicing");
+  await copyAll();
+  assert.equal((await find()).invoiceReminders.length, first.invoiceReminders.length, "the same again");
+
+  // Invoiced in Jobber since; and billed another way.
+  Object.assign(theirs, { jobStatus: "late", billingType: "FIXED_PRICE", invoiceSchedule: invoiceSchedule("AFTER_EACH_VISIT") });
+  jobber.visits!.at(-1).invoice = { id: "I4" };
+  await copyAll();
+  const second = await find();
+  assert.deepEqual(second.billing, { type: "fixed", frequency: "visit", repeat: null });
+  assert.deepEqual(second.appointments.map((v) => v.invoices.length), [1, 1]);
+  assert.ok(!second.invoiceReminders.some(reminderIsOpen as never));
+
+  // Finished, with something left to invoice.
+  Object.assign(theirs, { jobStatus: "requires_invoicing", completedAt: at });
+  await copyAll();
+  assert.equal(jobListStatus({ ...(await find()) }), "requires_invoicing");
+
+  jobber.visits!.splice(-2);
+  Object.assign(theirs, before);
+  delete theirs.invoiceSchedule;
+  await copyAll();
+  await prisma.testingLink.deleteMany({ where: { kind: "visit", externalId: { in: ["V4", "V5"] } } });
+  await prisma.appointment.deleteMany({ where: { job: { number: 8 } } });
 });
 
 it("an existing user is left alone; a new one can't sign in", async () => {

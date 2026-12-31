@@ -44,7 +44,7 @@ type Visit = { startTime: Date | null; endTime: Date | null; status: string };
 const JOB_STATUSES = ["late", "today", "upcoming", "action_required", "unscheduled", "requires_invoicing", "archived"];
 
 export function compareJobStatus(
-  job: { type: string; status: string; scheduledStart: Date | null; scheduledEnd: Date | null; appointments: Visit[] },
+  job: { type: string; status: string; scheduledStart: Date | null; scheduledEnd: Date | null; appointments: Visit[]; invoiceReminders?: { dueOn: string }[] },
   theirs: string,
   now = new Date(),
 ): Difference[] {

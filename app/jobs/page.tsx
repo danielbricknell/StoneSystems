@@ -19,6 +19,7 @@ import { totalsFor } from "@/lib/totals";
 import { hasDate } from "@/lib/visits";
 import { JOB_LIST_STATUSES, JOB_STATUS_TONES, JOB_TYPES, jobEndsSoon, jobListDate, jobListStatus, jobStatusLabel } from "@/lib/work-status";
 import { addCalendarDays, businessDateString, formatDate, startOfBusinessDay } from "@/lib/time";
+import { OPEN_REMINDERS } from "@/lib/recurring-billing";
 
 const PATH = "/jobs";
 const STATUS_ORDER = JOB_LIST_STATUSES.map((s) => s.value as string);
@@ -34,6 +35,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
         property: true,
         lineItems: { select: { lineTotal: true, taxable: true } },
         appointments: { select: { startTime: true, endTime: true, status: true } },
+        invoiceReminders: OPEN_REMINDERS,
       },
     }),
     hasPermission(session.userId, "edit_jobs"),

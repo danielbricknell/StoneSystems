@@ -19,6 +19,7 @@ import { waitingForApproval } from "@/lib/time-approval";
 import { clockInGeneral } from "@/app/time/actions";
 import { assessmentStatus, jobListStatus, requestListStatus, visitIsOpen, type RequestListStatus } from "@/lib/work-status";
 import { WITH_TEAM, hasDate, teamNames, visitHours } from "@/lib/visits";
+import { OPEN_REMINDERS } from "@/lib/recurring-billing";
 
 // Home, laid out like Jobber's: a greeting, the Workflow cards (requests,
 // quotes, jobs, invoices that need attention) and today's visits.
@@ -133,6 +134,7 @@ export default async function HomePage() {
           scheduledStart: true,
           scheduledEnd: true,
           appointments: { select: { startTime: true, endTime: true, status: true } },
+          invoiceReminders: OPEN_REMINDERS,
           discountType: true,
           discountValue: true,
           taxName: true,

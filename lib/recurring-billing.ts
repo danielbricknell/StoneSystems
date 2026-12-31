@@ -3,7 +3,7 @@
 
 import { RECURRENCE_LIMITS, REPEAT_UNITS, describeRepeat, visitDays, type VisitSchedule } from "./recurrence";
 import { addCalendarDays, addCalendarMonths, businessDateString, isDateString } from "./time";
-import { lineAmount, toNumber, type Pricing } from "./totals";
+import { lineAmount, toNumber, totalsFor, type Pricing } from "./totals";
 
 export const BILLING_TYPES = [
   { value: "visit", label: "Visit based", about: "Visits will be listed as a billable item and grouped on one invoice." },
@@ -73,6 +73,12 @@ export function jobTerm(schedule: VisitSchedule | null, job: { scheduledStart: D
 
 // ---- Reminders ---------------------------------------------------------------------
 
+/** Total, first and last invoice, as shown while choosing; null when that isn't known beforehand. */
+export function invoicePlan(billing: JobBilling, term: Term | null): { count: number; first: string; last: string } | null {
+  const days = term ? reminderDays(billing, term) : [];
+  return days.length > 0 ? { count: days.length, first: days[0]!, last: days.at(-1)! } : null;
+}
+
 type ReminderLike = { dismissedAt: Date | null; invoice: { status: string } | null };
 
 /** Still to do: not dismissed, and not on an invoice (or only on a void one). */
@@ -108,4 +114,10 @@ export function perVisit<L extends { quantity: unknown }, P extends Pricing>(lin
       taxAmount: null, // that of one visit
     },
   };
+}
+
+/** What an invoice for this many visits comes to. */
+export function visitsTotal(lines: (Parameters<typeof totalsFor>[0][number] & { quantity: unknown })[], pricing: Pricing, visits: number): number {
+  const all = perVisit(lines, pricing, Array<null>(visits).fill(null));
+  return totalsFor(all.lines, { ...all.pricing, sharedDiscount: true }).total;
 }

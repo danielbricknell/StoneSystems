@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { money, unitMoney } from "@/lib/money";
+import { formatCalendarDate } from "@/lib/time";
 import { ConfirmButton } from "./ConfirmButton";
 import { OptionalFields } from "./OptionalFields";
 
@@ -13,6 +14,7 @@ export type LineItemRow = {
   lineTotal: number;
   taxable: boolean;
   unitCost?: number | null; // left out for people who may not see costs
+  serviceDate?: string | null; // on an invoice for visits
   option?: { optional: boolean; selected: boolean }; // on quotes
   update: (formData: FormData) => Promise<void>;
   remove: () => Promise<void>;
@@ -113,6 +115,7 @@ export function LineItemsTable({
               <tr key={item.id} className={item.option && !item.option.selected ? "line-left-out" : undefined}>
                 <td className="cell-text pre-line">
                   {item.description}
+                  {item.serviceDate && <div className="row-sub">Service date: {formatCalendarDate(item.serviceDate, { dateStyle: "medium" })}</div>}
                   {item.option?.optional && (
                     <div className="row-sub">{item.option.selected ? "Optional" : "Not included"}</div>
                   )}

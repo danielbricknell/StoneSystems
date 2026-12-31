@@ -12,7 +12,7 @@ import { JobForm } from "./JobForm";
 export default async function NewJobPage({ searchParams }: { searchParams: { customer?: string } }) {
   await requirePermissionOrRedirect("edit_jobs", "/jobs");
 
-  const [customers, team, settings] = await Promise.all([
+  const [customers, team, settings, recurringBilling] = await Promise.all([
     prisma.customer.findMany({
       where: canBeChosen(),
       orderBy: { name: "asc" },
@@ -28,6 +28,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: { cus
       select: { id: true, fullName: true },
     }),
     getSetting("schedule.view"),
+    getSetting("billing.recurring"),
   ]);
   const initial = customers.find((customer) => customer.id === searchParams.customer)?.id;
 
@@ -47,6 +48,7 @@ export default async function NewJobPage({ searchParams }: { searchParams: { cus
           team={team}
           usual={usualHours(settings)}
           recurringMonths={settings.recurringMonths}
+          recurringBilling={recurringBilling}
           today={businessDateString()}
           initialCustomerId={initial}
           action={createJob}

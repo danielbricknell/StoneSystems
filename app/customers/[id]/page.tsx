@@ -28,6 +28,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { MoreMenu } from "@/components/MoreMenu";
 import { addContact, addProperty, archiveCustomer, deleteCustomer } from "../actions";
 import { ContactFields } from "../ContactFields";
+import { OPEN_REMINDERS } from "@/lib/recurring-billing";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const WORK_TABS = [
@@ -77,6 +78,7 @@ export default async function CustomerDetailPage({
           include: {
             lineItems: true,
             appointments: { orderBy: { startTime: "asc" }, include: WITH_TEAM },
+            invoiceReminders: OPEN_REMINDERS,
           },
         },
       },
