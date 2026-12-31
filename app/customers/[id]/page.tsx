@@ -20,6 +20,8 @@ import {
   quoteStatusLabel,
   visitIsLate, visitIsUnscheduled,
   visitIsOpen,
+  requestListStatus,
+  requestStatusOf,
 } from "@/lib/work-status";
 import { TaxRateField } from "@/components/TaxRateField";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -67,7 +69,7 @@ export default async function CustomerDetailPage({
           orderBy: { createdAt: "asc" },
           include: { contactProperties: { include: { property: true } } },
         },
-        serviceRequests: { orderBy: { receivedAt: "desc" } },
+        serviceRequests: { orderBy: { receivedAt: "desc" }, include: { assessment: true } },
         quotes: { orderBy: { createdAt: "desc" } },
         invoices: { orderBy: { createdAt: "desc" }, include: { payments: true, jobs: true } },
         jobs: {
@@ -90,16 +92,19 @@ export default async function CustomerDetailPage({
     .reduce((sum, invoice) => sum + invoiceBalance(invoice), 0);
 
   const work: WorkRow[] = [
-    ...customer.serviceRequests.map((r) => ({
+    ...customer.serviceRequests.map((r) => {
+      const requestStatus = requestStatusOf(requestListStatus(r));
+      return {
       key: r.id,
       kind: "requests",
       title: `Request: ${(r.title ?? r.description ?? "No details").slice(0, 80)}`,
       href: `/service-requests/${r.id}`,
       date: r.receivedAt,
-      status: formatEnum(r.status),
-      badge: statusBadgeClass(r.status),
+      status: requestStatus.label,
+      badge: requestStatus.badge,
       amount: null,
-    })),
+      };
+    }),
     ...(canViewFinancials
       ? customer.quotes.map((quote) => ({
           key: quote.id,

@@ -95,7 +95,7 @@ export async function setUserActive(userId: string, active: boolean) {
   if (userId === session.userId) redirect(`/users/${userId}?error=self`);
 
   if (!active) {
-    const [visits, clockedIn] = await Promise.all([
+    const [visits, assessments, clockedIn] = await Promise.all([
       prisma.appointment.count({
         where: {
           team: { some: { userId } },
@@ -103,9 +103,12 @@ export async function setUserActive(userId: string, active: boolean) {
           status: { not: "done" },
         },
       }),
+      prisma.assessment.count({
+        where: { team: { some: { userId } }, completedAt: null, OR: [{ endTime: { gte: new Date() } }, { endTime: null }] },
+      }),
       prisma.timeEntry.count({ where: { userId, clockOut: null } }),
     ]);
-    if (visits > 0) redirect(`/users/${userId}?error=visits`);
+    if (visits + assessments > 0) redirect(`/users/${userId}?error=visits`);
     if (clockedIn > 0) redirect(`/users/${userId}?error=clock`);
   }
 

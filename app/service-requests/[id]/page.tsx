@@ -5,8 +5,10 @@ import { canBeChosen } from "@/lib/customers";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { MoreMenu } from "@/components/MoreMenu";
-import { formatEnum, statusBadgeClass } from "@/lib/format";
-import { archiveServiceRequest } from "../actions";
+import { statusBadgeClass } from "@/lib/format";
+import { WITH_TEAM, teamNames, visitWhen } from "@/lib/visits";
+import { assessmentStatus, requestListStatus, requestStatusOf, visitStatusLabel } from "@/lib/work-status";
+import { archiveServiceRequest, setAssessmentDone } from "../actions";
 import { ConvertServiceRequestForm } from "./ConvertServiceRequestForm";
 import { formatDateTime } from "@/lib/time";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
@@ -19,10 +21,10 @@ export default async function ServiceRequestDetailPage({
   params: { id: string };
 }) {
   const session = await requireSession();
-  const [request, customers, canQuote] = await Promise.all([
+  const [request, customers, canQuote, canEdit] = await Promise.all([
     prisma.serviceRequest.findUnique({
       where: { id: params.id },
-      include: { matchedCustomer: true, convertedJob: true, convertedQuote: true, creator: true },
+      include: { matchedCustomer: true, convertedJob: true, convertedQuote: true, creator: true, assessment: { include: WITH_TEAM } },
     }),
     prisma.customer.findMany({
       where: { OR: [canBeChosen(), { serviceRequests: { some: { id: params.id } } }] },
@@ -30,16 +32,20 @@ export default async function ServiceRequestDetailPage({
       include: { properties: { orderBy: { createdAt: "asc" } } },
     }),
     hasPermission(session.userId, "view_financials"),
+    hasPermission(session.userId, "edit_jobs"),
   ]);
 
   if (!request) notFound();
 
   const isOpen = request.status !== "converted" && request.status !== "archived";
+  const status = requestStatusOf(requestListStatus(request));
+  const { assessment } = request;
+  const canComplete = canEdit || assessment?.team.some((member) => member.userId === session.userId);
 
   return (
     <main>
       <div className="record-header">
-        <span className={statusBadgeClass(request.status)}>{formatEnum(request.status)}</span>
+        <span className={status.badge}>{status.label}</span>
         {isOpen && (
           <div className="record-actions">
             <Link href={`/service-requests/${request.id}/edit`} className="btn btn-secondary">
@@ -103,6 +109,12 @@ export default async function ServiceRequestDetailPage({
               {SOURCES[request.source]}
               {request.creator && ` (${request.creator.fullName})`}
             </dd>
+            {assessment && (
+              <>
+                <dt>Assessment</dt>
+                <dd>{visitWhen(assessment)}</dd>
+              </>
+            )}
             {request.convertedQuote && (
               <>
                 <dt>Quote</dt>
@@ -131,6 +143,33 @@ export default async function ServiceRequestDetailPage({
         <div className="card">
           <p className="section-title">Details</p>
           <p className="pre-line">{request.description}</p>
+        </div>
+      )}
+
+      {assessment && (
+        <div className="card stack">
+          <p className="section-title">On-site assessment</p>
+          <dl className="detail-list">
+            <dt>Status</dt>
+            <dd>
+              <span className={statusBadgeClass(assessmentStatus(assessment))}>
+                {visitStatusLabel(assessmentStatus(assessment))}
+              </span>
+            </dd>
+            <dt>Schedule</dt>
+            <dd>{visitWhen(assessment)}</dd>
+            <dt>Team</dt>
+            <dd>{teamNames(assessment.team)}</dd>
+            <dt>Instructions</dt>
+            <dd className="pre-line">{assessment.instructions ?? "—"}</dd>
+          </dl>
+          {isOpen && canComplete && (
+            <form action={setAssessmentDone.bind(null, request.id, !assessment.completedAt)}>
+              <button type="submit" className={assessment.completedAt ? "btn btn-secondary" : "btn"}>
+                {assessment.completedAt ? "Mark Incomplete" : "Complete Assessment"}
+              </button>
+            </form>
+          )}
         </div>
       )}
 

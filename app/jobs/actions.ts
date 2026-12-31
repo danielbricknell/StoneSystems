@@ -12,7 +12,7 @@ import { syncJobBilling } from "@/lib/job-billing";
 import { syncJobSchedule } from "@/lib/job-schedule";
 import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
 import { pricingOf, readPricing, taxAfterMove, taxFor } from "@/lib/pricing";
-import { NO_DATE, readVisitTimes } from "@/lib/visits";
+import { teamFrom, userIdsFrom, visitTimesFrom } from "@/lib/visit-form";
 
 function refreshJob(jobId: string) {
   revalidatePath(`/jobs/${jobId}`);
@@ -24,20 +24,6 @@ function refreshJob(jobId: string) {
 async function requireOwnProperty(customerId: string, propertyId: string) {
   const property = await prisma.property.findFirst({ where: { id: propertyId, customerId } });
   if (!property) throw new Error("That property belongs to another customer");
-}
-
-function userIdsFrom(formData: FormData): string[] {
-  const ids = formData.getAll("userIds").filter((v): v is string => typeof v === "string");
-  return Array.from(new Set(ids));
-}
-
-function visitTimesFrom(formData: FormData) {
-  if (formData.get("later") !== null) return NO_DATE;
-  return readVisitTimes(str(formData, "startTime"), str(formData, "endTime"), formData.get("anytime") !== null);
-}
-
-function teamFrom(formData: FormData) {
-  return { create: userIdsFrom(formData).map((userId) => ({ userId })) };
 }
 
 export async function createJob(formData: FormData) {

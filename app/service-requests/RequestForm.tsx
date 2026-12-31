@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { TeamPicker } from "@/components/TeamPicker";
+import { VisitTimeFields } from "@/components/VisitTimeFields";
 
 type Property = { id: string; label: string | null; address: string | null };
 type Customer = { id: string; name: string; properties: Property[] };
@@ -15,23 +17,32 @@ type RequestValues = {
   customerEmail: string | null;
   propertyAddress: string | null;
 };
+// Eastern, "YYYY-MM-DDTHH:MM"; empty when it has no date yet.
+export type AssessmentValues = { start: string; end: string; anytime: boolean; instructions: string; userIds: string[] };
 
 // New and Edit Request. For someone who isn't a customer yet, their details
 // stay on the request; converting it makes the customer.
 export function RequestForm({
   customers,
   values,
+  assessment: savedAssessment = null,
+  team,
+  usual,
   initialCustomerId = "",
   action,
   cancelHref,
 }: {
   customers: Customer[];
   values?: RequestValues;
+  assessment?: AssessmentValues | null;
+  team: { id: string; fullName: string }[];
+  usual: { start: string; end: string };
   initialCustomerId?: string;
   action: (formData: FormData) => Promise<void>;
   cancelHref: string;
 }) {
   const [customerId, setCustomerId] = useState(values ? (values.customerId ?? "") : initialCustomerId);
+  const [assessing, setAssessing] = useState(savedAssessment !== null);
   const properties = customers.find((customer) => customer.id === customerId)?.properties ?? [];
   const defaultProperty =
     values && values.customerId === customerId
@@ -112,6 +123,41 @@ export function RequestForm({
             defaultValue={values?.description ?? ""}
           />
         </div>
+      </div>
+      <div className="card stack">
+        <p className="section-title">On-site assessment</p>
+        {assessing ? (
+          <>
+            <input type="hidden" name="assessment" value="1" />
+            <div className="field">
+              <label htmlFor="instructions">Instructions</label>
+              <textarea id="instructions" name="instructions" rows={3} defaultValue={savedAssessment?.instructions} />
+            </div>
+            <VisitTimeFields
+              what="assessment"
+              start={savedAssessment?.start}
+              end={savedAssessment?.end}
+              anytime={savedAssessment?.anytime}
+              later={savedAssessment !== null && !savedAssessment.start}
+              usual={usual}
+            />
+            <TeamPicker what="assessment" team={team} selected={savedAssessment?.userIds} />
+            <div>
+              <button type="button" className="btn btn-secondary" onClick={() => setAssessing(false)}>
+                Remove Assessment
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="meta">Visit the property to assess the job before you do the work.</p>
+            <div>
+              <button type="button" className="btn btn-secondary" onClick={() => setAssessing(true)}>
+                Add Assessment
+              </button>
+            </div>
+          </>
+        )}
       </div>
       <div className="form-footer">
         <Link href={cancelHref} className="btn btn-secondary">

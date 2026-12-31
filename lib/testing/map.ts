@@ -37,6 +37,10 @@ export type JobberProperty = { id: string; name: string | null; jobberWebUri: st
 export type JobberRequest = {
   id: string; title: string | null; requestStatus: string; source: string; createdAt: string; jobberWebUri: string; client: Ref; property: Ref;
   contactName: string | null; email: string | null; phone: string | null;
+  assessment: {
+    id: string; allDay: boolean; startAt: string | null; endAt: string | null; instructions: string | null; isComplete: boolean; completedAt: string | null;
+    assignedUsers?: { nodes: { id: string }[] } | null;
+  } | null;
 };
 export type JobberQuote = JobberPricing & {
   id: string; quoteNumber: string; title: string | null; message: string | null; quoteStatus: string; sentAt: string | null; createdAt: string;
@@ -166,7 +170,7 @@ const QUOTE_STATUS: Record<string, "draft" | "sent" | "changes_requested" | "acc
 };
 export const quoteStatus = (status: string) => QUOTE_STATUS[status] ?? "draft";
 
-/** Those about an assessment we don't have: they count as new, and are listed as a difference. */
+/** Those about an assessment follow from the assessment itself. */
 export const requestStatus = (status: string): "new" | "converted" | "archived" => (status === "converted" || status === "archived" ? status : "new");
 
 export const jobType = (type: string): "one_off" | "recurring" => (type === "RECURRING" ? "recurring" : "one_off");

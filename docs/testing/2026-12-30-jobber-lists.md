@@ -31,12 +31,25 @@ Payment methods were done in PR #72.
 
 ## Not built yet
 
-- Assessments (a visit before the quote). Jobber's other request statuses all come from them: Unscheduled, Today,
-  Upcoming, Overdue, Assessment complete, and Needs approval from online booking. No request in Jobber had one of these on December 29.
-  The Testing page now compares request statuses, so one that does will be listed there.
+- Time tracked on a request. In Jobber the crew can clock in on an assessment, and its hours are on the request under
+  Labor. Here time is on a job or a category only, so copied hours like that arrive as General.
+- A request's salesperson, checklists and line items. "Needs approval", which comes from online booking.
 - Making a recurring job here. The copied ones are shown, with their visits.
 - Reasons for archiving a quote or voiding an invoice; lead source, title and tags on a customer.
 
-## Still to check in the account
+## Assessments (built December 30)
 
-Timesheet labels, invoice payment terms, how a request's source is shown, and expense accounting codes.
+A request can have an on-site assessment, as in Jobber: instructions, date and times (or Anytime, or Schedule later) and
+a team. It's on the Schedule (new filter: Type), in My Visits and among today's visits on Home. The request's status follows from it:
+Unscheduled, Today, Upcoming, Overdue, Assessment complete. Converting or archiving a request completes it.
+Several requests in Jobber turned out to have had one (all completed), so the copy brings them too.
+
+## Read in the account
+
+- Payment terms: Due upon receipt, Net 7, Net 15, Net 30, Net 45, Net 60, End of the month, End of next month, and your own.
+  Different defaults for residential and commercial clients, and per client. Ours is only a number of days: **still to do**.
+- Accounting codes: none set up. Custom fields: none seen.
+- Recurring job: repeats daily, weekly, every 2 weeks, monthly, as needed, or custom (every N days, weeks, months or years, on chosen weekdays);
+  ends after a time or on a date. Billing is per visit or a fixed price, with invoice reminders monthly, after each visit, as needed, when the job
+  is closed, or custom.
+- Still to read: timesheet labels, and how a request's source is shown.

@@ -7,8 +7,9 @@ import { bookJob, moveVisit, scheduleVisit, unscheduleVisit, type DropResult, ty
 export type BoardDay = { key: string; href: string; label: string; title: string; isToday: boolean; isWeekend: boolean };
 export type BoardGroup = { id: string; name: string; people: { id: string; name: string }[] };
 export type BoardVisit = {
+  kind: "visit" | "assessment";
   id: string;
-  jobId: string;
+  href: string;
   userIds: string[]; // everyone on it; nobody: "Unassigned"
   team: string; // their names
   days: string[]; // every shown day it covers
@@ -21,12 +22,12 @@ export type BoardVisit = {
   from: number;
   to: number;
 };
-// In the side panel: a visit without a date, or a job without a visit.
-export type BoardUnscheduled = { kind: "undated" | "job"; id: string; href: string; title: string; customer: string; note: string };
+// In the side panel: a visit or assessment without a date, or a job without a visit.
+export type BoardUnscheduled = { kind: "visit" | "assessment" | "job"; id: string; href: string; title: string; customer: string; note: string };
 
 type Dragged =
-  | { kind: "visit"; id: string; from: { userId: string | null; day: string }; grab: number }
-  | { kind: "undated" | "job"; id: string };
+  | { on: "calendar"; kind: "visit" | "assessment"; id: string; from: { userId: string | null; day: string }; grab: number }
+  | { on: "panel"; kind: "visit" | "assessment" | "job"; id: string };
 
 const SNAP_MINUTES = 15; // dropping on the timeline lands on a quarter hour
 
@@ -95,17 +96,17 @@ export function ScheduleBoard({
     const item = dragged;
     setDragged(null);
     setOver(null);
-    if (!item || (!target && item.kind !== "visit")) return;
+    if (!item || (!target && item.on !== "calendar")) return;
     startTransition(async () => {
       try {
         setResult(
-          !target
-            ? await unscheduleVisit(item.id)
-            : item.kind === "visit"
-              ? await moveVisit(item.id, item.from, target)
-              : item.kind === "undated"
-                ? await scheduleVisit(item.id, target)
-                : await bookJob(item.id, target),
+          item.on === "calendar"
+            ? target
+              ? await moveVisit({ kind: item.kind, id: item.id }, item.from, target)
+              : await unscheduleVisit({ kind: item.kind, id: item.id })
+            : item.kind === "job"
+              ? await bookJob(item.id, target!)
+              : await scheduleVisit({ kind: item.kind, id: item.id }, target!),
         );
       } catch {
         setResult({ ok: false, message: "That didn't save. Check your connection and try again." });
@@ -133,7 +134,7 @@ export function ScheduleBoard({
 
   function minutesAt(event: DragEvent<HTMLElement>): number {
     const rect = event.currentTarget.getBoundingClientRect();
-    const grab = dragged?.kind === "visit" ? dragged.grab : 0;
+    const grab = dragged?.on === "calendar" ? dragged.grab : 0;
     const raw = firstMinute + ((event.clientX - rect.left) / rect.width) * span - grab;
     const snapped = Math.round(raw / SNAP_MINUTES) * SNAP_MINUTES;
     return Math.min(Math.max(snapped, 0), 24 * 60 - SNAP_MINUTES);
@@ -143,15 +144,15 @@ export function ScheduleBoard({
     return (
       <Link
         key={visit.id}
-        href={`/jobs/${visit.jobId}`}
-        className={`visit-chip visit-chip-${visit.state}`}
+        href={visit.href}
+        className={`visit-chip visit-chip-${visit.state}${visit.kind === "assessment" ? " visit-chip-assessment" : ""}`}
         style={style}
-        title={`${visit.time}\n${visit.title}\n${visit.customer}\n${visit.team}`}
+        title={`${visit.kind === "assessment" ? "Assessment\n" : ""}${visit.time}\n${visit.title}\n${visit.customer}\n${visit.team}`}
         draggable={canEdit}
         onDragStart={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           const grab = ((event.clientX - rect.left) / rect.width) * (visit.to - visit.from);
-          pickUp(event, { kind: "visit", id: visit.id, from: { userId, day }, grab: view === "day" ? grab : 0 });
+          pickUp(event, { on: "calendar", kind: visit.kind, id: visit.id, from: { userId, day }, grab: view === "day" ? grab : 0 });
         }}
         onDragEnd={() => {
           setDragged(null);
@@ -160,6 +161,12 @@ export function ScheduleBoard({
       >
         {view !== "month" && <span className="visit-chip-time">{visit.time}</span>}
         <span className="visit-chip-title">{visit.customer}</span>
+        {visit.kind === "assessment" &&
+          (view === "month" ? (
+            <span className="visually-hidden">Assessment</span>
+          ) : (
+            <span className="visit-chip-sub">Assessment</span>
+          ))}
         {view !== "month" && <span className="visit-chip-sub">{visit.title}</span>}
         {view === "week" && visit.userIds.length > 1 && (
           <span className="visit-chip-sub">{visit.userIds.length} people</span>
@@ -284,7 +291,7 @@ export function ScheduleBoard({
 
       {unscheduled && (
         <aside
-          className={`unscheduled-panel card${over === "unscheduled" && dragged?.kind === "visit" ? " drop-target" : ""}`}
+          className={`unscheduled-panel card${over === "unscheduled" && dragged?.on === "calendar" ? " drop-target" : ""}`}
           aria-label="Unscheduled"
           {...dropZone("unscheduled", () => null)}
         >
@@ -293,7 +300,7 @@ export function ScheduleBoard({
             <p className="meta">Drag one onto someone&apos;s day, or open it. Drag a visit here to take its date off.</p>
           )}
           {unscheduled.length === 0 ? (
-            <p className="empty">Every open job has a visit with a date.</p>
+            <p className="empty">Nothing is waiting for a date.</p>
           ) : (
             <>
               <ul>
@@ -303,7 +310,7 @@ export function ScheduleBoard({
                       href={item.href}
                       className="unscheduled-job"
                       draggable={canEdit}
-                      onDragStart={(event) => pickUp(event, { kind: item.kind, id: item.id })}
+                      onDragStart={(event) => pickUp(event, { on: "panel", kind: item.kind, id: item.id })}
                       onDragEnd={() => {
                         setDragged(null);
                         setOver(null);

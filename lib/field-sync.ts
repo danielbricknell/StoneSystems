@@ -24,6 +24,16 @@ export type FieldChange =
       appointmentId: string;
       status: "done" | "scheduled";
     }
+  // The same for a request's assessment.
+  | {
+      id: string;
+      userId: string;
+      type: "assessment-status";
+      jobId?: null;
+      at: string;
+      assessmentId: string;
+      status: "done" | "scheduled";
+    }
   | {
       id: string;
       userId: string;
@@ -58,8 +68,9 @@ function parseChange(raw: unknown): FieldChange | null {
   const c = raw as Record<string, unknown>;
   const ok = (v: unknown) => typeof v === "string" && UUID.test(v);
   if (!ok(c.id) || !ok(c.userId) || typeof c.at !== "string") return null;
-  // Everything is about a job, except timers for General or a category.
-  if (!ok(c.jobId) && !((c.type === "clock-in" || c.type === "clock-out") && c.jobId == null)) return null;
+  // Everything is about a job, except timers for General or a category, and assessments.
+  const without = c.type === "clock-in" || c.type === "clock-out" || c.type === "assessment-status";
+  if (!ok(c.jobId) && !(without && c.jobId == null)) return null;
   if (Number.isNaN(Date.parse(c.at))) return null;
   if (c.type === "note") {
     return typeof c.body === "string" && c.body.trim() ? (c as FieldChange) : null;
@@ -67,6 +78,9 @@ function parseChange(raw: unknown): FieldChange | null {
   if (c.type === "clock-in") return c as FieldChange;
   if (c.type === "visit-status") {
     return ok(c.appointmentId) && (c.status === "done" || c.status === "scheduled") ? (c as FieldChange) : null;
+  }
+  if (c.type === "assessment-status") {
+    return c.jobId == null && ok(c.assessmentId) && (c.status === "done" || c.status === "scheduled") ? (c as FieldChange) : null;
   }
   if (c.type === "clock-out") {
     if (c.timeEntryId !== undefined && !ok(c.timeEntryId)) return null;
@@ -123,6 +137,24 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
     if (visit.status !== change.status) {
       await prisma.appointment.update({ where: { id: visit.id }, data: { status: change.status } });
     }
+    return { id, status: "applied" };
+  }
+
+  if (change.type === "assessment-status") {
+    const done = change.status === "done";
+    const assessment = await prisma.assessment.findUnique({
+      where: { id: change.assessmentId },
+      include: { request: true, team: { where: { userId } } },
+    });
+    if (!assessment || assessment.team.length === 0) {
+      return { id, status: "rejected", message: "The assessment wasn't found (it may have been removed)." };
+    }
+    if (done === (assessment.completedAt !== null)) return { id, status: "applied" };
+    if (!done && assessment.request.status !== "new") {
+      return { id, status: "rejected", message: "The request has already been converted or archived." };
+    }
+    const { time } = changeTime(change.at, now);
+    await prisma.assessment.update({ where: { id: assessment.id }, data: { completedAt: done ? time : null } });
     return { id, status: "applied" };
   }
 

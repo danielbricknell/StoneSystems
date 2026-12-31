@@ -13,6 +13,7 @@ export function VisitTimeFields({
   later: savedLater = false,
   usual,
   required = true,
+  what = "visit",
 }: {
   start?: string;
   end?: string;
@@ -20,6 +21,7 @@ export function VisitTimeFields({
   later?: boolean;
   usual: { start: string; end: string }; // times given to a date that has none
   required?: boolean;
+  what?: "visit" | "assessment";
 }) {
   const [start, setStart] = useState(savedStart);
   const [end, setEnd] = useState(savedEnd);
@@ -47,7 +49,7 @@ export function VisitTimeFields({
     return (
       <>
         {laterField}
-        <p className="meta">The visit is added without a date. It waits under Unscheduled on the Schedule.</p>
+        <p className="meta">The {what} is added without a date. It waits under Unscheduled on the Schedule.</p>
       </>
     );
   }

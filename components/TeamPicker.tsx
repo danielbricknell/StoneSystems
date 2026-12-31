@@ -3,10 +3,12 @@ export function TeamPicker({
   team,
   selected = [],
   onChange,
+  what = "visit",
 }: {
   team: { id: string; fullName: string }[];
   selected?: string[];
   onChange?: (id: string, on: boolean) => void;
+  what?: "visit" | "assessment";
 }) {
   return (
     <fieldset className="field plain-fieldset">
@@ -25,7 +27,7 @@ export function TeamPicker({
           </label>
         ))}
       </div>
-      <p className="meta">Pick nobody to leave the visit unassigned.</p>
+      <p className="meta">Pick nobody to leave the {what} unassigned.</p>
     </fieldset>
   );
 }

@@ -29,6 +29,8 @@ type Saved = { localId: string } | { problem: string } | { wait: true };
 type Stage<T extends { id: string } = { id: string }> = {
   label: string;
   query: string;
+  /** Asked for instead when Jobber doesn't know a field in the query. */
+  fallback?: string;
   page: number; // records a page, kept under Jobber's cost limit
   /** Jobber's own answers: they may change without the record having changed. */
   answers?: (keyof T)[];
@@ -204,10 +206,14 @@ const properties: Stage<JobberProperty> = {
   },
 };
 
+const REQUEST = `title requestStatus source createdAt jobberWebUri contactName email phone client { id } property { id }
+  assessment { id allDay startAt endAt instructions isComplete completedAt TEAM }`;
+
 const requests: Stage<JobberRequest> = {
   label: "requests",
   page: 50,
-  query: list("requests", "title requestStatus source createdAt jobberWebUri contactName email phone client { id } property { id }"),
+  query: list("requests", REQUEST.replace("TEAM", "assignedUsers(first: 15) { nodes { id } }")),
+  fallback: list("requests", REQUEST.replace("TEAM", "")),
   answers: ["requestStatus"],
   answerAs: (request) => ({ status: requestStatus(request.requestStatus) }),
   async save(tx, request, localId, { adminId }) {
@@ -223,9 +229,38 @@ const requests: Stage<JobberRequest> = {
       create: { id, ...data, source: "office", createdBy: adminId, receivedAt: new Date(request.createdAt), createdAt: new Date(request.createdAt) },
       update: data,
     });
+    await saveAssessment(tx, id, request);
     return { localId: id };
   },
 };
+
+async function saveAssessment(tx: Tx, requestId: string, { assessment }: JobberRequest) {
+  if (!assessment) {
+    await tx.assessment.deleteMany({ where: { requestId } });
+    return;
+  }
+  const done = assessment.completedAt ?? assessment.endAt ?? assessment.startAt;
+  const data = {
+    ...mapVisitTimes(assessment),
+    instructions: assessment.instructions,
+    completedAt: assessment.isComplete ? (done ? new Date(done) : new Date()) : null,
+  };
+  const { id } = await tx.assessment.upsert({ where: { requestId }, create: { requestId, ...data }, update: data });
+  if (!assessment.assignedUsers) return;
+  const team = await teamOf(tx, assessment.assignedUsers.nodes);
+  await tx.assessmentMember.deleteMany({ where: { assessmentId: id } });
+  await tx.assessmentMember.createMany({ data: team.map((userId) => ({ assessmentId: id, userId })) });
+}
+
+/** Our people for those Jobber has on a visit or assessment. */
+async function teamOf(tx: Tx, members: { id: string }[]): Promise<string[]> {
+  const team = new Set<string>();
+  for (const member of members) {
+    const userId = await ours(tx, "user", member);
+    if (userId) team.add(userId);
+  }
+  return [...team];
+}
 
 /** Jobber's tax, when ours would come out different: a copied record has the same figures as in Jobber. */
 const exactTax = (lines: Parameters<typeof totalsFor>[0], pricing: Parameters<typeof totalsFor>[1], tax: number) => ({
@@ -319,13 +354,9 @@ const visits: Stage<JobberVisit> = {
     const id = localId ?? randomUUID();
     const data = { jobId, ...times, instructions: visit.instructions, status: visit.isComplete ? ("done" as const) : ("scheduled" as const) };
     await tx.appointment.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(visit.createdAt) }, update: data });
-    const team = new Set<string>();
-    for (const member of visit.assignedUsers?.nodes ?? []) {
-      const userId = await ours(tx, "user", member);
-      if (userId) team.add(userId);
-    }
+    const team = await teamOf(tx, visit.assignedUsers?.nodes ?? []);
     await tx.appointmentMember.deleteMany({ where: { appointmentId: id } });
-    await tx.appointmentMember.createMany({ data: [...team].map((userId) => ({ appointmentId: id, userId })) });
+    await tx.appointmentMember.createMany({ data: team.map((userId) => ({ appointmentId: id, userId })) });
     return { localId: id };
   },
 };
@@ -557,6 +588,20 @@ async function quickBooksRead(runId: string): Promise<boolean> {
   }
 }
 
+async function readPage(stage: Stage, after: string | null) {
+  const variables = { first: stage.page, after };
+  try {
+    const answer = await jobberRead<Record<string, Page<{ id: string }>>>(stage.query, variables);
+    if (stage.fallback) await settleError("fields");
+    return answer;
+  } catch (err) {
+    if (!stage.fallback || !(err instanceof Error) || !/doesn't exist on type/.test(err.message)) throw err;
+    console.error(`Reading ${stage.label} without a field Jobber doesn't have:`, err.message);
+    await reportProblem("fields", `Copying ${stage.label}`, err.message);
+    return jobberRead<Record<string, Page<{ id: string }>>>(stage.fallback, variables);
+  }
+}
+
 /** Moves a copy on until it's done or `until` is reached. */
 export async function continueCopy(runId: string, until: Date): Promise<CopyProgress> {
   let run = await prisma.testingRun.findUniqueOrThrow({ where: { id: runId } });
@@ -571,7 +616,7 @@ export async function continueCopy(runId: string, until: Date): Promise<CopyProg
     while (run.stage in STAGES) {
       if (new Date() >= until) return progress("more");
       const kind = run.stage as Kind;
-      const answer = await jobberRead<Record<string, Page<{ id: string }>>>(STAGES[kind].query, { first: STAGES[kind].page, after: run.cursor });
+      const answer = await readPage(STAGES[kind] as unknown as Stage, run.cursor);
       const { nodes, pageInfo } = answer[ROOTS[kind]]!;
       const next = pageInfo.hasNextPage ? { stage: kind, cursor: pageInfo.endCursor } : { stage: ORDER[ORDER.indexOf(kind) + 1] ?? CHECK, cursor: null };
       const counts = { ...(run.counts as Record<string, number>) };

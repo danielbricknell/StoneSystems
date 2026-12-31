@@ -68,9 +68,9 @@ async function differences(kinds: string[]): Promise<Row[]> {
 
   if (kinds.includes("request")) {
     const byId = of("request");
-    for (const request of await prisma.serviceRequest.findMany({ where: { id: { in: [...byId.keys()] } }, select: { id: true, status: true } })) {
+    for (const request of await prisma.serviceRequest.findMany({ where: { id: { in: [...byId.keys()] } }, select: { id: true, status: true, assessment: true } })) {
       const link = byId.get(request.id)!;
-      add(link, compareRequestStatus(request.status, (link.data as unknown as JobberRequest).requestStatus));
+      add(link, compareRequestStatus(request, (link.data as unknown as JobberRequest).requestStatus));
     }
   }
   if (kinds.includes("quote")) {

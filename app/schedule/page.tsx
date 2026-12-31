@@ -6,7 +6,7 @@ import { getSetting } from "@/lib/settings";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { ListFilters } from "@/components/ListFilters";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
-import { visitIsLate } from "@/lib/work-status";
+import { assessmentStatus, visitIsLate } from "@/lib/work-status";
 import { WITH_TEAM, hasDate, teamNames, visitHours } from "@/lib/visits";
 import {
   addCalendarDays,
@@ -32,6 +32,12 @@ const VIEWS = [
   { key: "day", label: "Day" },
 ] as const;
 type View = (typeof VIEWS)[number]["key"];
+
+const TYPE_FILTERS = [
+  { value: "", label: "All" },
+  { value: "visits", label: "Visits" },
+  { value: "requests", label: "Requests" },
+];
 
 const STATUS_FILTERS = [
   { value: "", label: "All" },
@@ -79,6 +85,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
   const depotId = param(searchParams, "office");
   const personId = param(searchParams, "person");
   const status = param(searchParams, "status");
+  const type = param(searchParams, "type");
   const showUnscheduled = param(searchParams, "unscheduled") === "1";
 
   const team = await prisma.user.findMany({
@@ -88,17 +95,18 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
   });
   const people = team.filter((u) => (!depotId || u.depotId === depotId) && (!personId || u.id === personId));
 
-  const [found, unscheduledJobs, unscheduledVisits] = await Promise.all([
+  const inView = {
+    // Visits nobody is on yet show too, unless looking at one person.
+    OR: [
+      { team: { some: { userId: { in: people.map((u) => u.id) } } } },
+      ...(personId ? [] : [{ team: { none: {} } }]),
+    ],
+    startTime: { lt: startOfBusinessDay(addCalendarDays(first, dayCount)) },
+    endTime: { gt: startOfBusinessDay(first) },
+  };
+  const [found, jobsWithoutVisits, undatedVisits, foundAssessments, undatedAssessments] = await Promise.all([
     prisma.appointment.findMany({
-      where: {
-        // Visits nobody is on yet show too, unless looking at one person.
-        OR: [
-          { team: { some: { userId: { in: people.map((u) => u.id) } } } },
-          ...(personId ? [] : [{ team: { none: {} } }]),
-        ],
-        startTime: { lt: startOfBusinessDay(addCalendarDays(first, dayCount)) },
-        endTime: { gt: startOfBusinessDay(first) },
-      },
+      where: inView,
       orderBy: { startTime: "asc" },
       include: { ...WITH_TEAM, job: { include: { customer: true } } },
     }),
@@ -113,8 +121,47 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
       orderBy: { createdAt: "asc" },
       include: { ...WITH_TEAM, job: { include: { customer: true } } },
     }),
+    prisma.assessment.findMany({
+      where: inView,
+      orderBy: { startTime: "asc" },
+      include: { ...WITH_TEAM, request: { include: { matchedCustomer: true } } },
+    }),
+    prisma.assessment.findMany({
+      where: { startTime: null, completedAt: null, request: { status: "new" } },
+      orderBy: { createdAt: "asc" },
+      include: { ...WITH_TEAM, request: { include: { matchedCustomer: true } } },
+    }),
   ]);
-  const visits = found.filter(hasDate);
+  const unscheduledJobs = type === "requests" ? [] : jobsWithoutVisits;
+  const unscheduledVisits = type === "requests" ? [] : undatedVisits;
+  const unscheduledAssessments = type === "visits" ? [] : undatedAssessments;
+  // Assessments are booked like visits, but belong to a request.
+  const ofRequest = ({ request }: (typeof foundAssessments)[number]) => ({
+    href: `/service-requests/${request.id}`,
+    title: request.title ?? "Request",
+    customer: request.matchedCustomer?.name ?? request.customerName ?? "No name",
+  });
+  const visits = [
+    ...(type === "requests"
+      ? []
+      : found.map((visit) => ({
+          ...visit,
+          kind: "visit" as const,
+          href: `/jobs/${visit.jobId}`,
+          title: visit.job.title,
+          customer: visit.job.customer.name,
+        }))),
+    ...(type === "visits"
+      ? []
+      : foundAssessments.map((assessment) => ({
+          ...assessment,
+          ...ofRequest(assessment),
+          kind: "assessment" as const,
+          status: assessmentStatus(assessment),
+        }))),
+  ]
+    .filter(hasDate)
+    .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
 
   // Grouped by depot, which is how the crews are set up.
   const groups: BoardGroup[] = [];
@@ -134,16 +181,17 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
     .map((visit): BoardVisit => {
       const sameDay = businessDateString(visit.startTime) === businessDateString(visit.endTime);
       return {
+        kind: visit.kind,
         id: visit.id,
-        jobId: visit.jobId,
+        href: visit.href,
         userIds: visit.team.map((member) => member.userId),
         team: teamNames(visit.team),
         days: dayOf.filter((d) => visit.startTime < d.end && visit.endTime > d.start).map((d) => d.day),
         time: sameDay
           ? visitHours(visit)
           : `${formatShortDate(visit.startTime)} – ${formatShortDate(visit.endTime)}${visit.allDay ? ", Anytime" : ""}`,
-        title: visit.job.title,
-        customer: visit.job.customer.name,
+        title: visit.title,
+        customer: visit.customer,
         state: visit.status === "done" ? "done" : visitIsLate(visit) ? "late" : "open",
         anytime: visit.allDay,
         from: visit.startTime <= dayOf[0].start ? 0 : minutesOf(visit.startTime),
@@ -206,7 +254,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
             aria-pressed={showUnscheduled}
             role="button"
           >
-            Unscheduled ({unscheduledJobs.length + unscheduledVisits.length})
+            Unscheduled ({unscheduledJobs.length + unscheduledVisits.length + unscheduledAssessments.length})
           </Link>
           <nav className="segmented" aria-label="Calendar view">
             {VIEWS.map((v) => (
@@ -239,6 +287,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
             value: personId,
             options: [{ value: "", label: "All" }, ...team.map((u) => ({ value: u.id, label: u.fullName }))],
           },
+          { name: "type", label: "Type", value: type, options: TYPE_FILTERS },
           { name: "status", label: "Status", value: status, options: STATUS_FILTERS },
         ]}
       />
@@ -267,8 +316,14 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
           unscheduled={
             showUnscheduled
               ? [
+                  ...unscheduledAssessments.map((assessment) => ({
+                    ...ofRequest(assessment),
+                    kind: "assessment" as const,
+                    id: assessment.id,
+                    note: ["Assessment", teamNames(assessment.team), assessment.instructions].filter(Boolean).join(" · "),
+                  })),
                   ...unscheduledVisits.map((visit) => ({
-                    kind: "undated" as const,
+                    kind: "visit" as const,
                     id: visit.id,
                     href: canEdit ? `/jobs/${visit.jobId}/visits/${visit.id}` : `/jobs/${visit.jobId}`,
                     title: visit.job.title,

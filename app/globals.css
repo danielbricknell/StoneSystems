@@ -2945,6 +2945,11 @@ div.workflow-card:hover {
   color: var(--text-muted);
 }
 
+.visit-chip-assessment {
+  border-left-style: double;
+  border-left-width: 5px;
+}
+
 .visit-chip-late {
   border-left-color: var(--bad);
   background: var(--bad-bg);

@@ -106,6 +106,42 @@ export function jobListDate(job: JobLike): Date | null {
   return all.length > 0 ? new Date(Math.max(...all)) : job.scheduledStart;
 }
 
+// ---- Requests ---------------------------------------------------------------
+
+// In the order Jobber lists them (it also has "Needs approval", for online bookings).
+export const REQUEST_LIST_STATUSES = [
+  { value: "new", label: "New", badge: "badge badge-warning" },
+  { value: "assessment_completed", label: "Assessment complete", badge: "badge badge-warning" },
+  { value: "overdue", label: "Overdue", badge: "badge badge-danger" },
+  { value: "unscheduled", label: "Unscheduled", badge: "badge badge-warning" },
+  { value: "today", label: "Today", badge: "badge badge-success" },
+  { value: "upcoming", label: "Upcoming", badge: "badge badge-info" },
+  { value: "converted", label: "Converted", badge: "badge badge-success" },
+  { value: "archived", label: "Archived", badge: "badge" },
+] as const;
+
+export type RequestListStatus = (typeof REQUEST_LIST_STATUSES)[number]["value"];
+
+export const requestStatusOf = (status: RequestListStatus) => REQUEST_LIST_STATUSES.find((s) => s.value === status)!;
+
+type AssessmentLike = { startTime: Date | null; endTime: Date | null; completedAt: Date | null };
+
+/** An assessment has the time it was completed where a visit has a status. */
+export const assessmentStatus = (assessment: { completedAt: Date | null }) => (assessment.completedAt ? "done" : "scheduled");
+
+/** Where a request stands, which follows from its assessment until it's converted or archived. */
+export function requestListStatus(request: { status: string; assessment: AssessmentLike | null }, now = new Date()): RequestListStatus {
+  if (request.status === "converted" || request.status === "archived") return request.status;
+  const { assessment } = request;
+  if (!assessment) return "new";
+  if (assessment.completedAt) return "assessment_completed";
+  if (!hasDate(assessment)) return "unscheduled";
+  // As for a job: late from the next day.
+  const today = businessDateString(now);
+  if (assessment.endTime < startOfBusinessDay(today)) return "overdue";
+  return assessment.startTime < startOfBusinessDay(addCalendarDays(today, 1)) ? "today" : "upcoming";
+}
+
 // ---- Quotes -----------------------------------------------------------------
 
 // Jobber's names for the stored quote statuses.
