@@ -266,6 +266,7 @@ export async function saveScheduleSettings(formData: FormData) {
         dayEndHour: formData.get("dayEndHour"),
         visitStart: formData.get("visitStart"),
         visitMinutes: formData.get("visitMinutes"),
+        recurringMonths: formData.get("recurringMonths"),
       },
       session.userId,
     );

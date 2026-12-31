@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { RecurringFields } from "@/components/RecurringFields";
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
 
@@ -21,6 +22,8 @@ export function JobForm({
   customers,
   team = [],
   usual,
+  recurringMonths = 6,
+  today = "",
   job,
   initialCustomerId,
   action,
@@ -29,12 +32,16 @@ export function JobForm({
   customers: Customer[];
   team?: { id: string; fullName: string }[];
   usual?: { start: string; end: string }; // a visit's usual hours; new jobs only
+  recurringMonths?: number; // how long a new recurring job runs
+  today?: string;
   job?: JobValues;
   initialCustomerId?: string;
   action: (formData: FormData) => Promise<void>;
   cancelHref: string;
 }) {
   const [customerId, setCustomerId] = useState(job?.customerId ?? initialCustomerId ?? "");
+  const [recurring, setRecurring] = useState(false);
+  const [scheduleOk, setScheduleOk] = useState(true);
   const [people, setPeople] = useState<string[]>([]);
   const [instructions, setInstructions] = useState("");
   const properties = customers.find((c) => c.id === customerId)?.properties ?? [];
@@ -95,7 +102,26 @@ export function JobForm({
       {!job && usual && (
         <div className="card stack">
           <p className="section-title">Schedule</p>
-          <VisitTimeFields usual={usual} required={people.length > 0 || instructions.trim() !== ""} />
+          <fieldset className="choice-row">
+            <legend>Job type</legend>
+            {[false, true].map((value) => (
+              <label key={String(value)} className="field-inline">
+                <input
+                  type="radio"
+                  name="type"
+                  value={value ? "recurring" : "one_off"}
+                  checked={recurring === value}
+                  onChange={() => setRecurring(value)}
+                />{" "}
+                {value ? "Recurring" : "One-off"}
+              </label>
+            ))}
+          </fieldset>
+          {recurring ? (
+            <RecurringFields usual={usual} today={today} months={recurringMonths} onValid={setScheduleOk} />
+          ) : (
+            <VisitTimeFields usual={usual} required={people.length > 0 || instructions.trim() !== ""} />
+          )}
           {team.length > 0 && (
             <TeamPicker
               team={team}
@@ -112,7 +138,7 @@ export function JobForm({
               onChange={(event) => setInstructions(event.target.value)}
             />
           </div>
-          <p className="meta">Leave this empty to add the job without a visit.</p>
+          {!recurring && <p className="meta">Leave this empty to add the job without a visit.</p>}
         </div>
       )}
 
@@ -120,7 +146,7 @@ export function JobForm({
         <Link href={cancelHref} className="btn btn-secondary">
           Cancel
         </Link>
-        <button type="submit" className="btn" disabled={!!customerId && !hasProperties}>
+        <button type="submit" className="btn" disabled={(!!customerId && !hasProperties) || (recurring && !scheduleOk)}>
           Save Job
         </button>
       </div>

@@ -3274,7 +3274,8 @@ div.workflow-card:hover {
   font-weight: 600;
 }
 
-.schedule-split {
+.schedule-split,
+.choice-row {
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -3283,7 +3284,8 @@ div.workflow-card:hover {
   border: 0;
 }
 
-.schedule-split legend {
+.schedule-split legend,
+.choice-row legend {
   float: left;
   padding: 0;
 }

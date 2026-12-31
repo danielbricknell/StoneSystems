@@ -128,6 +128,7 @@ export default async function HomePage() {
       prisma.job.findMany({
         where: { status: { notIn: ["invoiced", "closed"] } },
         select: {
+          type: true,
           status: true,
           scheduledStart: true,
           scheduledEnd: true,

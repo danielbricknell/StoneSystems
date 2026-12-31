@@ -3,9 +3,10 @@
 // statuses are left for the app to work out, so they can be compared.
 
 import { NO_DATE } from "../visits";
-import { startOfBusinessDay, businessDateString, addCalendarDays } from "../time";
+import { startOfBusinessDay, businessDateString, addCalendarDays, toBusinessDateTimeInput } from "../time";
 import { lineAmount, totalsFor, type Pricing } from "../totals";
 import { GENERAL } from "../time-work";
+import { REPEAT_UNITS, storedSchedule, type VisitSchedule } from "../recurrence";
 
 export type JobberLine = {
   name: string;
@@ -50,8 +51,11 @@ export type JobberQuote = JobberPricing & {
 export type JobberJob = {
   id: string; jobNumber: number; title: string | null; instructions: string | null; jobStatus: string; jobType: string; billingType: string;
   startAt: string | null; endAt: string | null; completedAt: string | null; createdAt: string; jobberWebUri: string; total: number;
-  client: Ref; quote: Ref; request: Ref; lineItems: { nodes: JobberLine[] };
+  client: Ref; quote: Ref; request: Ref; visitSchedule?: JobberSchedule | null; lineItems: { nodes: JobberLine[] };
   taxDetails: { totalTaxAmount: number; totalTaxRate: Rate } | null; property: JobberPricing["property"];
+};
+export type JobberSchedule = {
+  startDate: string | null; startTime: string | null; endDate: string | null; endTime: string | null; recurrenceSchedule: { calendarRule: string | null } | null;
 };
 export type JobberVisit = {
   id: string; allDay: boolean; startAt: string | null; endAt: string | null; isComplete: boolean; visitStatus: string; instructions: string | null;
@@ -174,6 +178,33 @@ export const quoteStatus = (status: string) => QUOTE_STATUS[status] ?? "draft";
 export const requestStatus = (status: string): "new" | "converted" | "archived" => (status === "converted" || status === "archived" ? status : "new");
 
 export const jobType = (type: string): "one_off" | "recurring" => (type === "RECURRING" ? "recurring" : "one_off");
+
+const RULE_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+/**
+ * How a recurring job's visits repeat. Jobber gives the rule as in a calendar
+ * file ("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR"), and none for "As needed". Null
+ * for a rule we can't follow: its visits are copied all the same.
+ */
+export function mapSchedule(job: Pick<JobberJob, "jobType" | "visitSchedule">): VisitSchedule | null {
+  const theirs = job.visitSchedule;
+  if (jobType(job.jobType) !== "recurring" || !theirs?.startDate || !theirs.endDate) return null;
+  const start = businessDateString(new Date(theirs.startDate));
+  // The hours come with today's date, or any other.
+  const clock = (time: string) => toBusinessDateTimeInput(new Date(time)).slice(11);
+  const times = theirs.startTime && theirs.endTime ? { start: clock(theirs.startTime), end: clock(theirs.endTime) } : null;
+  let repeat: VisitSchedule["repeat"] = null;
+  if (theirs.recurrenceSchedule?.calendarRule) {
+    const rule = Object.fromEntries(theirs.recurrenceSchedule.calendarRule.replace(/^RRULE:/, "").split(";").map((part) => part.split("=") as [string, string]));
+    const { FREQ, INTERVAL = "1", BYDAY, BYMONTHDAY, WKST: _, ...other } = rule;
+    const unit = REPEAT_UNITS.find((u) => ({ day: "DAILY", week: "WEEKLY", month: "MONTHLY", year: "YEARLY" })[u] === FREQ);
+    const weekdays = (BYDAY ? BYDAY.split(",") : []).map((day) => RULE_DAYS.indexOf(day));
+    if (!unit || Object.keys(other).length > 0 || weekdays.includes(-1) || (weekdays.length > 0 && unit !== "week")) return null;
+    if (BYMONTHDAY && (unit !== "month" || Number(BYMONTHDAY) !== Number(start.slice(8)))) return null;
+    repeat = { every: Number(INTERVAL), unit, weekdays };
+  }
+  return storedSchedule({ start, last: businessDateString(new Date(theirs.endDate)), times, repeat });
+}
 
 /** Only whether the job is finished. Late, today and so on are for us to work out. */
 export function jobStatus(job: Pick<JobberJob, "completedAt" | "jobStatus" | "startAt">): "new" | "scheduled" | "completed" | "closed" {

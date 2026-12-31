@@ -190,7 +190,7 @@ it("a request brings its assessment, also when Jobber doesn't say who's on it", 
   assert.equal((await copyAll()).state, "complete");
   const second = await find();
   assert.deepEqual([second.id, second.instructions, second.team.length], [assessment.id, "Changed", 1], "the team stays");
-  const problem = () => prisma.testingFinding.findFirstOrThrow({ where: { kind: "error", externalId: "fields" } });
+  const problem = () => prisma.testingFinding.findFirstOrThrow({ where: { kind: "error", externalId: "fields: requests" } });
   assert.equal((await problem()).status, "new");
 
   noSuchField = null;
@@ -201,6 +201,29 @@ it("a request brings its assessment, also when Jobber doesn't say who's on it", 
   jobber.requests![0].assessment = copied;
   await copyAll();
   assert.equal(await prisma.assessment.count(), 1);
+});
+
+it("a recurring job brings its schedule, and today's date in its hours isn't a change", async () => {
+  const { prisma } = await load();
+  const theirs = jobber.jobs!.find((j) => j.id === "J2");
+  const schedule = (today: string, calendarRule = "FREQ=WEEKLY;BYDAY=WE") => ({
+    startDate: "2026-12-02T05:00:00Z", startTime: `${today}T14:00:00Z`, endDate: "2026-12-24T04:59:59Z", endTime: `${today}T16:00:00Z`, recurrenceSchedule: { calendarRule },
+  });
+  const find = () => prisma.job.findFirstOrThrow({ where: { number: 8 } });
+  Object.assign(theirs, { jobType: "RECURRING", visitSchedule: schedule("2026-12-30") });
+  await copyAll();
+  const saved = { start: "2026-12-02", last: "2026-12-23", times: { start: "09:00", end: "11:00" }, repeat: { every: 1, unit: "week", weekdays: [3] } };
+  const first = await find();
+  assert.deepEqual([first.type, first.visitSchedule], ["recurring", saved]);
+  theirs.visitSchedule = schedule("2026-12-31");
+  await copyAll();
+  assert.equal(+(await find()).updatedAt, +first.updatedAt, "nothing to save");
+  theirs.visitSchedule = schedule("2026-12-31", "FREQ=DAILY");
+  await copyAll();
+  assert.deepEqual((await find()).visitSchedule, { ...saved, repeat: { every: 1, unit: "day", weekdays: [] } });
+  Object.assign(theirs, { jobType: "ONE_OFF", visitSchedule: null });
+  await copyAll();
+  assert.equal((await find()).visitSchedule, null);
 });
 
 it("an existing user is left alone; a new one can't sign in", async () => {
