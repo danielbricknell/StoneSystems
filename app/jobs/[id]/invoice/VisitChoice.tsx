@@ -44,41 +44,39 @@ export function VisitChoice({
               />{" "}
               Select all
             </label>
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>
-                      <span className="visually-hidden">Choose</span>
-                    </th>
-                    <th>Visit</th>
-                    <th>Status</th>
+            <table className="table-compact">
+              <thead>
+                <tr>
+                  <th>
+                    <span className="visually-hidden">Choose</span>
+                  </th>
+                  <th>Visit</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visits.map((visit) => (
+                  <tr key={visit.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        id={`visit-${visit.id}`}
+                        name="visitIds"
+                        value={visit.id}
+                        checked={chosen.has(visit.id)}
+                        onChange={(event) => toggle([visit.id], event.target.checked)}
+                      />
+                    </td>
+                    <td className="cell-text">
+                      <label htmlFor={`visit-${visit.id}`}>{visit.when}</label>
+                    </td>
+                    <td>
+                      <span className={visit.done ? "badge badge-success" : "badge"}>{visit.done ? "Completed" : "Not completed"}</span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {visits.map((visit) => (
-                    <tr key={visit.id}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          id={`visit-${visit.id}`}
-                          name="visitIds"
-                          value={visit.id}
-                          checked={chosen.has(visit.id)}
-                          onChange={(event) => toggle([visit.id], event.target.checked)}
-                        />
-                      </td>
-                      <td className="cell-text">
-                        <label htmlFor={`visit-${visit.id}`}>{visit.when}</label>
-                      </td>
-                      <td>
-                        <span className={visit.done ? "badge badge-success" : "badge"}>{visit.done ? "Completed" : "Not completed"}</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
             {completing > 0 && (
               <p className="notice notice-warning" role="status">
                 {completing === 1 ? "1 visit isn't completed yet and" : `${completing} visits aren't completed yet and`} will be marked complete.

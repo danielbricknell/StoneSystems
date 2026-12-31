@@ -65,7 +65,7 @@ export function RecurringBilling({ job, reminders }: { job: Job; reminders: Remi
         )}
       </div>
       {listed.length > 0 && (
-        <div className="table-scroll">
+        <div className="table-scroll add-panel">
           <table>
             <thead>
               <tr>

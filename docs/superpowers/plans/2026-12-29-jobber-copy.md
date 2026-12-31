@@ -162,3 +162,6 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
   or Jobber's answer isn't clear. Team members are never deleted. The deletion is on the Testing page under Fixed.
   **Checked on the live site the same day:** the first copy after merging deleted the 3 hours entries and 2 visits that were
   waiting, and job #781's status then matched. Jobber differences left: none.
+- **2026-12-31** Billing of recurring jobs built in `claude/recurring-billing` (Connor: yes); see the lists document. The copy now also asks
+  Jobber for `invoiceSchedule` on jobs and `invoice` on visits. If Jobber refuses either field the copy goes on without it and says so on
+  the Testing page. After merging: run a copy and check that page.

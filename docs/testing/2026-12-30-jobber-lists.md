@@ -34,7 +34,6 @@ Payment methods were done in PR #72.
 - Time tracked on a request. In Jobber the crew can clock in on an assessment, and its hours are on the request under
   Labor. Here time is on a job or a category only, so copied hours like that arrive as General.
 - A request's salesperson, checklists and line items. "Needs approval", which comes from online booking.
-- Billing a recurring job per visit or at a fixed price, with its invoice reminders. Next, in its own pull request.
 - Reasons for archiving a quote or voiding an invoice; lead source, title and tags on a customer.
 
 ## Assessments (built December 30)
@@ -64,3 +63,15 @@ New Job has One-off and Recurring. A recurring job has a start date, times (or A
   ends after a time or on a date. Billing is per visit or a fixed price, with invoice reminders monthly, after each visit, as needed, when the job
   is closed, or custom.
 - Still to read: timesheet labels, and how a request's source is shown.
+
+### Billing (built December 31)
+
+- A recurring job is billed per visit ("Visit based") or at a fixed price, with a frequency: last day of the month, after each visit,
+  as needed, once closed, or a custom schedule. New jobs start with the choice in Settings > Billing & Taxes.
+- A reminder that's due makes the job "Requires invoicing". Reminders can be added and deleted on the job.
+- Per visit, you select the visits for the invoice; each line shows its service date. An invoice doesn't end the job.
+- Different from Jobber: visits have no line items of their own (edit the draft invoice instead), and reminders aren't on the Schedule.
+- Jobber's help doesn't say, so our choice: a per-visit invoice settles every reminder due by then, a fixed-price one settles one;
+  "Requires invoicing" is shown before "Late".
+- The copy brings the billing and which visits are invoiced. Jobber doesn't share its reminders, only whether a job requires
+  invoicing, so our reminders follow that. Its names for the frequencies aren't published; they're told by the words in them.
