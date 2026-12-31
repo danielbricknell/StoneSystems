@@ -63,7 +63,7 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
   - Visits without a date (2). Prices with more than 2 decimals (1 job). A recurring job without visits shows Late (1).
 - **Not in Jobber's API:** a job's discount (worked out from its total), the tax parts used on older records (worked out
   from the property's rate, or others with the same tax).
-- **Choices made:** nothing is deleted when a record is deleted in Jobber, it's listed; job lines are updated in place
+- **Choices made:** nothing is deleted when a record is deleted in Jobber, it's listed (changed 2026-12-31, see below); job lines are updated in place
   because invoices point at them; settings are on the Testing page itself so it all goes in one PR. The daily copy runs in
   35-second parts that call each other, started by the QuickBooks keep-alive; opening the page also starts or continues it.
 - **2026-12-29** The four gaps are built, in two stacked branches on `claude/testing-page`. After copying again nothing is
@@ -156,3 +156,9 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
 - **2026-12-31** Assessments are live (#74). The 4 AM copy started by itself but stopped after 4 parts, at the visits: each part calls the next, and
   Vercel seems to cut such a chain off (no error is recorded; its Functions page shows exactly 4 runs). Parts now last up to 220 seconds
   instead of 35, so one or two are enough, and a refused call is logged. Built in `claude/finish-daily-copy`. Check on Jan 1 that it finished.
+- **2026-12-31** What's deleted in Jobber is now deleted here too (Connor's decision), in `lib/testing/remove.ts`. Only copied
+  records, only after a copy that read everything, and only once Jobber answers for that one record that it's gone. It stays,
+  listed with the reason, when something made here is on it (notes, files, a payment recorded here, a receipt, a contact)
+  or Jobber's answer isn't clear. Team members are never deleted. The deletion is on the Testing page under Fixed.
+  **To check on the live site:** how Jobber answers about a deleted record isn't documented; "nothing" and "not found" both
+  count as gone, anything else is shown on the row.
