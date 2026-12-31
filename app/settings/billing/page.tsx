@@ -1,10 +1,12 @@
 import { BILLING_LIMITS, getSetting } from "@/lib/settings";
+import { BILLING_FREQUENCIES, BILLING_TYPES } from "@/lib/recurring-billing";
 import { NUMBERED, nextNumber } from "@/lib/record-numbers";
-import { saveInvoiceSettings, saveNextNumbers, savePaymentMethods, saveTaxRates } from "../actions";
+import { saveInvoiceSettings, saveNextNumbers, savePaymentMethods, saveRecurringSettings, saveTaxRates } from "../actions";
 
 const SAVED: Record<string, string> = {
   tax: "Tax rates saved.",
   invoices: "Invoice settings saved.",
+  recurring: "Recurring job settings saved.",
   methods: "Payment methods saved.",
   numbers: "Numbers saved.",
 };
@@ -13,6 +15,7 @@ const ERRORS: Record<string, string> = {
   tax: "Tax rates not saved. Each one needs a name and a rate from 0 to 100.",
   "tax-used": "Tax rates not saved. A rate that properties use can't be removed. Give those properties another rate first.",
   invoices: "Invoice settings not saved. Days until payment is due has to be a whole number from 0 to 365, and the default payment schedule has to add up to 100%.",
+  recurring: "Recurring job settings not saved. Choose one of the options.",
   methods: "Payment methods not saved. Keep at least one.",
   numbers: "Not all numbers were saved. The next number has to be higher than every number already used.",
 };
@@ -25,9 +28,10 @@ export default async function BillingSettingsPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
-  const [{ rates, defaultId }, invoices, methods, numbers] = await Promise.all([
+  const [{ rates, defaultId }, invoices, recurring, methods, numbers] = await Promise.all([
     getSetting("billing.taxRates"),
     getSetting("billing.invoices"),
+    getSetting("billing.recurring"),
     getSetting("billing.paymentMethods"),
     Promise.all(NUMBERED.map(async (kind) => ({ kind, next: await nextNumber(kind) }))),
   ]);
@@ -172,6 +176,41 @@ export default async function BillingSettingsPage({
           <div>
             <button type="submit" className="btn">
               Save Invoice Settings
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="card">
+        <p className="section-title">Recurring jobs</p>
+        <p className="meta">How a new recurring job is billed to start with. It can be changed on each job.</p>
+        <form action={saveRecurringSettings} className="stack" key={JSON.stringify(recurring)}>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="type">Billing type</label>
+              <select id="type" name="type" defaultValue={recurring.type}>
+                {BILLING_TYPES.map(({ value, label }) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="frequency">Invoicing frequency</label>
+              <select id="frequency" name="frequency" defaultValue={recurring.frequency}>
+                {/* A custom schedule is for one job. */}
+                {BILLING_FREQUENCIES.filter(({ value }) => value !== "custom").map(({ value, label }) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <button type="submit" className="btn">
+              Save Recurring Job Settings
             </button>
           </div>
         </form>

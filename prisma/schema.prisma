@@ -319,6 +319,9 @@ model Job {
   // Only a recurring job: how its visits repeat (lib/recurrence.ts). Those
   // copied from Jobber have none, just their visits.
   visitSchedule   Json?         @map("visit_schedule")
+  // Only a recurring job: per visit or a fixed price, and how often
+  // (lib/recurring-billing.ts).
+  billing         Json?
   actualStart     DateTime?     @map("actual_start")
   actualEnd       DateTime?     @map("actual_end")
   // Discount, then tax on what's left of the taxable lines (lib/totals.ts).
@@ -343,16 +346,17 @@ model Job {
   parentJob Job?  @relation("JobPhases", fields: [parentJobId], references: [id])
   subJobs   Job[] @relation("JobPhases")
 
-  lineItems       JobLineItem[]
-  notes           JobNote[]
-  attachments     JobAttachment[]
-  quotes          Quote[]
-  appointments    Appointment[]
-  timeEntries     TimeEntry[]
-  invoices        Invoice[]             @relation("invoice_jobs")
-  expenses        Expense[]
-  serviceRequest  ServiceRequest?
-  paymentSchedule PaymentScheduleItem[]
+  lineItems        JobLineItem[]
+  notes            JobNote[]
+  attachments      JobAttachment[]
+  quotes           Quote[]
+  appointments     Appointment[]
+  timeEntries      TimeEntry[]
+  invoices         Invoice[]             @relation("invoice_jobs")
+  expenses         Expense[]
+  serviceRequest   ServiceRequest?
+  paymentSchedule  PaymentScheduleItem[]
+  invoiceReminders JobInvoiceReminder[]
 
   @@map("jobs")
 }
@@ -398,6 +402,29 @@ model PaymentScheduleItem {
 
   @@index([jobId])
   @@map("payment_schedule_items")
+}
+
+// When to invoice a recurring job, as Jobber's invoice reminders. It's done
+// once it has an invoice that isn't void, or was dismissed; one that's due and
+// not done makes the job "Requires invoicing".
+model JobInvoiceReminder {
+  id            String    @id @default(uuid()) @db.Uuid
+  jobId         String    @map("job_id") @db.Uuid
+  kind          String // schedule, visit (after it's completed), close, manual
+  dueOn         String    @map("due_on") // Eastern "YYYY-MM-DD"
+  appointmentId String?   @unique @map("appointment_id") @db.Uuid // kind "visit"
+  invoiceId     String?   @map("invoice_id") @db.Uuid
+  dismissedAt   DateTime? @map("dismissed_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  job         Job          @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  invoice     Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@index([jobId])
+  @@index([invoiceId])
+  @@map("job_invoice_reminders")
 }
 
 model JobNote {
@@ -567,6 +594,10 @@ model Appointment {
 
   job  Job                 @relation(fields: [jobId], references: [id])
   team AppointmentMember[] // nobody yet: "Unassigned"
+
+  // Those that bill it, on a recurring job billed per visit; at most one isn't void.
+  invoices        Invoice[]           @relation("invoice_visits")
+  invoiceReminder JobInvoiceReminder?
 
   @@map("appointments")
 }
@@ -870,6 +901,8 @@ model Invoice {
   scheduleItem PaymentScheduleItem? @relation(fields: [paymentScheduleItemId], references: [id])
   lineItems    InvoiceLineItem[]
   payments     Payment[]
+  visits       Appointment[]        @relation("invoice_visits")
+  reminders    JobInvoiceReminder[]
 
   @@index([paymentScheduleItemId])
   @@index([customerId])
@@ -886,6 +919,8 @@ model InvoiceLineItem {
   jobLineItemId   String? @map("job_line_item_id") @db.Uuid
   // Bills a price change on what earlier invoices billed: money, no quantity.
   isCatchUp       Boolean @default(false) @map("is_catch_up")
+  // The day of the visit it bills, Eastern "YYYY-MM-DD".
+  serviceDate     String? @map("service_date")
   description     String
   quantity        Decimal @db.Decimal(14, 4)
   unitPrice       Decimal @map("unit_price") @db.Decimal(14, 4)

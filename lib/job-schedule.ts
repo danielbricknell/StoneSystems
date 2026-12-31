@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { JobStatus, Prisma } from "@prisma/client";
 import { planVisits, storedSchedule, timesOn, type VisitSchedule } from "./recurrence";
+import { visitIsBilled } from "./recurring-billing";
 import { businessDateString } from "./time";
 
 // Keeps a job's "Scheduled" dates and status in step with its visits
@@ -50,10 +51,10 @@ export async function setVisitSchedule(
   { instructions, userIds }: { instructions: string | null; userIds: string[] },
 ) {
   await tx.$queryRaw`SELECT 1 FROM jobs WHERE id = ${jobId}::uuid FOR UPDATE`; // a double click makes them once
-  const visits = await tx.appointment.findMany({ where: { jobId }, orderBy: { startTime: "asc" } });
+  const visits = await tx.appointment.findMany({ where: { jobId }, orderBy: { startTime: "asc" }, include: { invoices: { select: { status: true } } } });
   const plan = planVisits(
     schedule,
-    visits.map((v) => ({ id: v.id, day: v.startTime && businessDateString(v.startTime), done: v.status === "done" })),
+    visits.map((v) => ({ id: v.id, day: v.startTime && businessDateString(v.startTime), done: v.status === "done" || visitIsBilled(v) })),
   );
   await tx.appointment.deleteMany({ where: { id: { in: plan.remove } } });
   for (const { id, day } of plan.update) {

@@ -1,6 +1,7 @@
 // Compares everything copied with Jobber and keeps the list on the Testing
 // page. Server-only. The comparing itself is in compare.ts and findings.ts.
 
+import { OPEN_REMINDERS } from "../recurring-billing";
 import type { TestingFinding, TestingLink } from "@prisma/client";
 import { prisma } from "../prisma";
 import { money } from "../money";
@@ -83,7 +84,7 @@ async function differences(kinds: string[]): Promise<Row[]> {
   }
   if (kinds.includes("job")) {
     const byId = of("job");
-    const jobs = await prisma.job.findMany({ where: { id: { in: [...byId.keys()] } }, include: { lineItems: true, appointments: true } });
+    const jobs = await prisma.job.findMany({ where: { id: { in: [...byId.keys()] } }, include: { lineItems: true, appointments: true, invoiceReminders: OPEN_REMINDERS } });
     for (const job of jobs) {
       const link = byId.get(job.id)!;
       const theirs = link.data as unknown as JobberJob;

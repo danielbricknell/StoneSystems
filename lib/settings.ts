@@ -5,6 +5,7 @@
 // A missing or invalid row falls back to the default. Server-only.
 
 import { prisma } from "./prisma";
+import { readBilling, type JobBilling } from "./recurring-billing";
 
 // The phrase an admin must type to delete all inventory. A safety mechanism,
 // not a business value, so it stays in code.
@@ -322,6 +323,11 @@ const DEFINITIONS = {
       };
     },
   } as Definition<InvoiceSettings>,
+  // What a new recurring job starts with, as in Jobber.
+  "billing.recurring": {
+    default: { type: "visit", frequency: "month_end", repeat: null } as JobBilling,
+    parse: readBilling,
+  } as Definition<JobBilling>,
   "billing.paymentMethods": {
     // Jobber's list for a payment that was made outside it.
     default: ["Cash", "Check", "Bank transfer", "Credit card", "Cash App", "PayPal", "Venmo", "Zelle", "Other"],

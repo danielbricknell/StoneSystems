@@ -203,6 +203,16 @@ export async function saveTaxRates(formData: FormData) {
   redirect(`/settings/billing?${problem ? `error=${problem}` : "saved=tax"}`);
 }
 
+export async function saveRecurringSettings(formData: FormData) {
+  const session = await requireAdmin();
+  try {
+    await setSetting("billing.recurring", { type: formData.get("type"), frequency: formData.get("frequency") }, session.userId);
+  } catch {
+    redirect("/settings/billing?error=recurring");
+  }
+  redirect("/settings/billing?saved=recurring");
+}
+
 export async function saveInvoiceSettings(formData: FormData) {
   const session = await requireAdmin();
   try {

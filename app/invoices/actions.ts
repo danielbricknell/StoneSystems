@@ -7,12 +7,13 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissions";
 import { numberOrNull, str } from "@/lib/form-data";
 import { combineJobs, invoiceBalance } from "@/lib/invoices";
-import { lockJobBilling, syncJobBilling } from "@/lib/job-billing";
+import { billedAsRecurring, lockJobBilling, planReminders, remindersSettledBy, syncJobBilling } from "@/lib/job-billing";
 import { pushInvoice, voidInvoiceInQuickBooks } from "@/lib/qbo-invoices";
 import { deletePaymentInQuickBooks } from "@/lib/qbo-payments";
 import { lineItemData, newLineItemsData } from "@/lib/line-items";
 import { SCHEDULE_LIMITS, progressInvoice, scheduleProblem, type ScheduleInput } from "@/lib/payment-schedule";
 import { pricingOf, readPricing, taxFor } from "@/lib/pricing";
+import { perVisit, reminderIsOpen, storedBilling, visitIsBilled, visitsToBill } from "@/lib/recurring-billing";
 import { BILLING_LIMITS, getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString } from "@/lib/time";
 import { toNumber, totalsFor } from "@/lib/totals";
@@ -95,8 +96,30 @@ export async function createInvoice(jobId: string) {
   await createInvoiceForJobs([jobId]);
 }
 
+/** For a recurring job at a fixed price: one period, that of the reminder it's made from. */
+export async function createPeriodInvoice(jobId: string, reminderId: string | null) {
+  await createInvoiceForJobs([jobId], { reminderId });
+}
+
+/** For a recurring job billed per visit: the ticked visits. Ones that weren't completed yet are now. */
+export async function createVisitsInvoice(jobId: string, reminderId: string | null, formData: FormData) {
+  await createInvoiceForJobs([jobId], { reminderId, visitIds: formData.getAll("visitIds").map(String) });
+}
+
+type Locked = Awaited<ReturnType<typeof lockJobBilling>>["job"];
+
+/** What a job puts on an invoice: a recurring one billed per visit its lines for each visit, any other its lines. */
+function billableOf(job: Locked, visitIds?: string[]) {
+  if (!billedAsRecurring(job) || storedBilling(job.billing).type === "fixed") {
+    return { job: { ...job, lineItems: job.lineItems.map((line) => ({ ...line, serviceDate: null as string | null })) }, visits: [] };
+  }
+  const visits = visitIds ? job.appointments.filter((visit) => visitIds.includes(visit.id) && !visitIsBilled(visit)) : visitsToBill(job.appointments);
+  const { lines, pricing } = perVisit(job.lineItems, pricingOf(job), visits.map((visit) => visit.startTime && businessDateString(visit.startTime)));
+  return { job: { ...job, ...pricing, lineItems: lines }, visits };
+}
+
 /** One draft for all of these jobs together. */
-async function createInvoiceForJobs(jobIds: string[]) {
+async function createInvoiceForJobs(jobIds: string[], { visitIds, reminderId = null }: { visitIds?: string[]; reminderId?: string | null } = {}) {
   await requirePermission("view_financials");
   const defaults = await getSetting("billing.invoices");
 
@@ -104,23 +127,38 @@ async function createInvoiceForJobs(jobIds: string[]) {
     // Locks the jobs, so a double click can't make two invoices.
     const billing = [];
     for (const jobId of [...jobIds].sort()) billing.push(await lockJobBilling(tx, jobId));
-    const jobs = billing.map(({ job }) => job).sort((a, b) => a.number - b.number);
+    const billable = billing.map(({ job }) => billableOf(job, visitIds)).sort((a, b) => a.job.number - b.job.number);
+    const jobs = billable.map(({ job }) => job);
     const first = jobs[0]!;
+    const recurring = (job: { type: string; paymentSchedule: unknown[] }) => billedAsRecurring(job);
     if (jobs.length === 1) {
       if (billing[0]!.state.rows.length > 0) return { scheduled: true as const };
-      if (first.invoices[0]) return { id: first.invoices[0].id };
+      if (!recurring(first) && first.invoices[0]) return { id: first.invoices[0].id };
+      // A double click, or someone else was first.
+      const taken = first.invoiceReminders.find((r) => r.id === reminderId && !reminderIsOpen(r))?.invoice
+        ?? first.appointments.find((v) => visitIds?.includes(v.id) && visitIsBilled(v))?.invoices.find((i) => i.status !== "void");
+      if (taken) return { id: taken.id };
     }
     const back = { customerId: first.customerId };
     if (jobs.some((job) => job.customerId !== first.customerId)) return { ...back, error: "customers" };
     if (billing.some(({ state }) => state.rows.length > 0)) return { ...back, error: "schedule" };
-    if (jobs.some((job) => job.invoices.length > 0)) return { ...back, error: "invoiced" };
+    if (jobs.some((job) => !recurring(job) && job.invoices.length > 0)) return { ...back, error: "invoiced" };
+    const nothing = billable.find(({ job, visits }) => recurring(job) && storedBilling(job.billing).type === "visit" && visits.length === 0);
+    if (nothing) return jobs.length === 1 ? { noVisits: true as const } : { ...back, error: "visits" };
     const combined = combineJobs(jobs);
     if (!combined) return { ...back, error: "tax" };
 
     const { lines, pricing } = combined;
     const now = Date.now();
+    const visits = billable.flatMap((part) => part.visits.map(({ id }) => id));
+    const settled = jobs.flatMap((job) => (recurring(job) ? remindersSettledBy(job, visits, reminderId) : []));
+    // At a fixed price a reminder can be for a visit; that's on the invoice too.
+    const theirs = jobs.flatMap((job) => job.invoiceReminders.flatMap((r) => (settled.includes(r.id) && r.appointmentId ? r.appointmentId : [])));
+    await tx.appointment.updateMany({ where: { id: { in: visits } }, data: { status: "done" } });
     const created = await tx.invoice.create({
       data: {
+        visits: { connect: [...new Set([...visits, ...theirs])].map((id) => ({ id })) },
+        reminders: { connect: settled.map((id) => ({ id })) },
         customerId: first.customerId,
         propertyId: jobs.every((job) => job.propertyId === first.propertyId) ? first.propertyId : null,
         jobs: { connect: jobs.map(({ id }) => ({ id })) },
@@ -130,24 +168,28 @@ async function createInvoiceForJobs(jobIds: string[]) {
         ...pricing,
         total: totalsFor(lines, pricing).total,
         lineItems: {
-          create: lines.map((item, i) => ({
+          createMany: { data: lines.map((item, i) => ({
             inventoryItemId: item.inventoryItemId,
             description: item.description,
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             lineTotal: item.lineTotal,
             taxable: item.taxable,
+            serviceDate: item.serviceDate,
             createdAt: new Date(now + i), // keeps them in the same order
-          })),
+          })) },
         },
       },
     });
-    await tx.job.updateMany({ where: { id: { in: jobIds } }, data: { status: JobStatus.invoiced } });
+    // A recurring job goes on until it's completed.
+    await tx.job.updateMany({ where: { id: { in: jobs.filter((job) => !recurring(job)).map((job) => job.id) } }, data: { status: JobStatus.invoiced } });
+    for (const job of jobs.filter(recurring)) await syncJobBilling(tx, job.id);
     return { id: created.id };
-  });
+  }, { timeout: 30_000 }); // many visits, many lines
 
   // Billed in parts: the next payment on its schedule.
   if ("scheduled" in result) return createScheduledInvoice(jobIds[0]!, null);
+  if ("noVisits" in result) redirect(`/jobs/${jobIds[0]}/invoice?error=visits`);
   if ("error" in result) redirect(`/invoices/new?customer=${result.customerId}&error=${result.error}`);
   refreshInvoice(result.id, jobIds);
   redirect(`/invoices/${result.id}`);
@@ -267,6 +309,7 @@ export async function savePaymentSchedule(jobId: string, input: ScheduleInput): 
       if (payment.id) await tx.paymentScheduleItem.update({ where: { id: payment.id, jobId }, data });
       else await tx.paymentScheduleItem.create({ data: { jobId, position: ++position, ...data } });
     }
+    await planReminders(tx, jobId); // a recurring job follows this schedule now
     await syncJobBilling(tx, jobId);
     return null;
   });
@@ -281,6 +324,7 @@ export async function removePaymentSchedule(jobId: string) {
     const { state } = await lockJobBilling(tx, jobId);
     if (state.rows.some((row) => row.invoice)) return false;
     await tx.paymentScheduleItem.deleteMany({ where: { jobId } });
+    await planReminders(tx, jobId);
     return true;
   });
   refreshJobBilling(jobId);
@@ -290,6 +334,11 @@ export async function removePaymentSchedule(jobId: string) {
 /** The jobs ticked on the New Invoice page; none makes an empty invoice. */
 export async function createInvoiceFromForm(customerId: string, formData: FormData) {
   const jobIds = [...new Set(formData.getAll("jobIds").map(String))];
+  if (jobIds.length === 1) {
+    // Billed per visit: first choose which ones.
+    const job = await prisma.job.findUniqueOrThrow({ where: { id: jobIds[0] }, include: { paymentSchedule: true } });
+    if (billedAsRecurring(job) && storedBilling(job.billing).type === "visit") redirect(`/jobs/${job.id}/invoice`);
+  }
   if (jobIds.length > 0) await createInvoiceForJobs(jobIds);
   await createBlankInvoice(customerId, str(formData, "propertyId"));
 }
@@ -347,6 +396,14 @@ export async function markInvoiceDraft(invoiceId: string) {
     const scheduled = new Set<string>();
     for (const jobId of invoice.jobIds) {
       const { state, job } = await lockJobBilling(tx, jobId);
+      if (billedAsRecurring(job)) {
+        // Its visits may have been invoiced again since.
+        const own = (list: { id: string }[]) => list.some((i) => i.id === invoiceId);
+        const taken = job.appointments.some((v) => own(v.invoices) && v.invoices.some((i) => i.id !== invoiceId && i.status !== "void"));
+        if (taken) return { jobIds: invoice.jobIds, error: "visits" };
+        scheduled.add(jobId);
+        continue;
+      }
       if (state.rows.length === 0) {
         if (job.invoices.some((other) => other.id !== invoiceId)) return { jobIds: invoice.jobIds, error: "other" };
         continue;

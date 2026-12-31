@@ -3,8 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { canBeChosen } from "@/lib/customers";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { money } from "@/lib/money";
-import { withInvoices } from "@/lib/job-billing";
+import { billedAsRecurring, withInvoices } from "@/lib/job-billing";
 import { scheduleState } from "@/lib/payment-schedule";
+import { OPEN_REMINDERS, storedBilling, visitsToBill, visitsTotal } from "@/lib/recurring-billing";
 import { totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, jobListStatus, jobStatusLabel } from "@/lib/work-status";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -14,6 +15,7 @@ const ERRORS: Record<string, string> = {
   customers: "Those jobs belong to different customers. An invoice is for one customer.",
   schedule: "A job billed in parts needs its own invoice. Tick only that job.",
   invoiced: "One of those jobs already has an invoice.",
+  visits: "One of those jobs has no completed visits to invoice.",
   tax: "The tax and discounts of those jobs don't fit on one invoice. Invoice them separately.",
 };
 
@@ -86,26 +88,32 @@ async function ChooseJobs({ customer }: { customer: Chosen }) {
     where: {
       customerId: customer.id,
       status: { notIn: ["invoiced", "closed"] },
-      OR: [{ invoices: { none: active } }, { paymentSchedule: { some: { invoices: { none: active } } } }],
+      OR: [{ type: "recurring" }, { invoices: { none: active } }, { paymentSchedule: { some: { invoices: { none: active } } } }],
     },
     orderBy: { number: "desc" },
     include: {
       property: true,
       lineItems: true,
-      appointments: true,
+      appointments: { include: { invoices: { select: { status: true } } } },
+      invoiceReminders: OPEN_REMINDERS,
       invoices: { where: active, include: { payments: true } },
       paymentSchedule: { orderBy: { position: "asc" } },
     },
   });
   const jobs = found
+    // A recurring one can always be invoiced again, unless it follows a payment schedule that's done.
+    .filter((job) => billedAsRecurring(job) || !job.invoices.length || job.paymentSchedule.some((item) => !job.invoices.some((i) => i.paymentScheduleItemId === item.id)))
     .map((job) => {
       const total = totalsFor(job.lineItems, job).total;
       const { rows } = scheduleState(total, withInvoices(job.paymentSchedule, job.invoices), job.invoices);
       const next = rows.find((row) => !row.invoice);
-      return { ...job, total, next, toInvoice: next?.total ?? totalsFor(job.lineItems, { ...job, sharedDiscount: true }).total, listStatus: jobListStatus(job) };
+      const perVisit = billedAsRecurring(job) && storedBilling(job.billing).type === "visit";
+      const visits = perVisit ? visitsToBill(job.appointments).length : null;
+      if (visits !== null) return { ...job, total, next, visits, toInvoice: visitsTotal(job.lineItems, job, visits), listStatus: jobListStatus(job) };
+      return { ...job, total, next, visits, toInvoice: next?.total ?? totalsFor(job.lineItems, { ...job, sharedDiscount: true }).total, listStatus: jobListStatus(job) };
     })
     // Finished jobs waiting to be invoiced come first.
-    .sort((a, b) => Number(b.status === "completed") - Number(a.status === "completed"));
+    .sort((a, b) => Number(b.listStatus === "requires_invoicing") - Number(a.listStatus === "requires_invoicing"));
 
   return (
     <form action={createInvoiceFromForm.bind(null, customer.id)}>
@@ -140,6 +148,11 @@ async function ChooseJobs({ customer }: { customer: Chosen }) {
                       <label htmlFor={`job-${job.id}`}>
                         #{job.number} {job.title}
                       </label>
+                      {job.visits !== null && (
+                        <div className="row-sub">
+                          {job.visits === 1 ? "1 completed visit" : `${job.visits} completed visits`} not invoiced yet
+                        </div>
+                      )}
                       {job.next && <div className="row-sub">Next payment: {job.next.name}</div>}
                     </td>
                     <td className="cell-text">{job.property.address ?? job.property.label ?? "—"}</td>

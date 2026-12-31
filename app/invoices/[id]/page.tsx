@@ -44,6 +44,7 @@ const ERRORS: Record<string, string> = {
   payments: "This invoice has payments on it. Delete those first.",
   other: "A job on this invoice already has another one. Void that one first.",
   slot: "This invoice's payment was invoiced again or removed from the job's payment schedule, so it stays void.",
+  visits: "A visit on this invoice was invoiced again since, so this invoice stays void.",
   overbilled: "The rest of the job has been billed since, so this invoice would bill too much. It stays void.",
   inqbo: "This invoice is still in QuickBooks. Retry voiding it there first.",
   fromqbo: "This payment came from QuickBooks or Jobber. Delete it there; it will disappear here.",
@@ -262,6 +263,7 @@ export default async function InvoicePage({
             quantityStep="0.0001"
             items={invoice.lineItems.map((item) => ({
               id: item.id,
+              serviceDate: item.serviceDate,
               description: item.description,
               quantity: item.quantity.toNumber(),
               unitPrice: item.unitPrice.toNumber(),

@@ -10,6 +10,7 @@
 // - A failure never undoes anything here: the reason is kept on the invoice
 //   (qboSyncError) and the push can be retried.
 
+import { formatCalendarDate } from "./time";
 import { prisma } from "./prisma";
 import { getConnection, qboFetch } from "./qbo";
 import { getSetting } from "./settings";
@@ -106,7 +107,7 @@ async function invoiceBody(invoice: LoadedInvoice, realmId: string) {
     lines.push({
       DetailType: "SalesItemLineDetail",
       Amount: amount,
-      Description: line.description,
+      Description: line.serviceDate ? `${line.description}\nService date: ${formatCalendarDate(line.serviceDate, { dateStyle: "medium" })}` : line.description,
       SalesItemLineDetail: {
         ItemRef: { value: itemId },
         Qty: qty,

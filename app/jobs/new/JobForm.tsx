@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { BillingFields } from "@/components/BillingFields";
 import { RecurringFields } from "@/components/RecurringFields";
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
+import type { JobBilling, Term } from "@/lib/recurring-billing";
 
 type Property = { id: string; label: string | null; address: string | null };
 type Customer = { id: string; name: string; properties: Property[] };
@@ -23,6 +25,7 @@ export function JobForm({
   team = [],
   usual,
   recurringMonths = 6,
+  recurringBilling,
   today = "",
   job,
   initialCustomerId,
@@ -33,6 +36,7 @@ export function JobForm({
   team?: { id: string; fullName: string }[];
   usual?: { start: string; end: string }; // a visit's usual hours; new jobs only
   recurringMonths?: number; // how long a new recurring job runs
+  recurringBilling?: JobBilling; // how it's billed to start with
   today?: string;
   job?: JobValues;
   initialCustomerId?: string;
@@ -42,6 +46,8 @@ export function JobForm({
   const [customerId, setCustomerId] = useState(job?.customerId ?? initialCustomerId ?? "");
   const [recurring, setRecurring] = useState(false);
   const [scheduleOk, setScheduleOk] = useState(true);
+  const [billingOk, setBillingOk] = useState(true);
+  const [term, setTerm] = useState<Term | null>(null);
   const [people, setPeople] = useState<string[]>([]);
   const [instructions, setInstructions] = useState("");
   const properties = customers.find((c) => c.id === customerId)?.properties ?? [];
@@ -118,7 +124,7 @@ export function JobForm({
             ))}
           </fieldset>
           {recurring ? (
-            <RecurringFields usual={usual} today={today} months={recurringMonths} onValid={setScheduleOk} />
+            <RecurringFields usual={usual} today={today} months={recurringMonths} onValid={setScheduleOk} onTerm={setTerm} />
           ) : (
             <VisitTimeFields usual={usual} required={people.length > 0 || instructions.trim() !== ""} />
           )}
@@ -142,11 +148,18 @@ export function JobForm({
         </div>
       )}
 
+      {recurring && recurringBilling && (
+        <div className="card stack">
+          <p className="section-title">Billing</p>
+          <BillingFields saved={recurringBilling} term={term} onValid={setBillingOk} />
+        </div>
+      )}
+
       <div className="form-footer">
         <Link href={cancelHref} className="btn btn-secondary">
           Cancel
         </Link>
-        <button type="submit" className="btn" disabled={(!!customerId && !hasProperties) || (recurring && !scheduleOk)}>
+        <button type="submit" className="btn" disabled={(!!customerId && !hasProperties) || (recurring && !(scheduleOk && billingOk))}>
           Save Job
         </button>
       </div>

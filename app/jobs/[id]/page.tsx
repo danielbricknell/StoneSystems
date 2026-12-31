@@ -24,6 +24,7 @@ import {
 import { clockIn, clockOut } from "../../time/actions";
 import { createInvoice, removePaymentSchedule, savePaymentSchedule } from "../../invoices/actions";
 import { PaymentSchedule } from "./PaymentSchedule";
+import { RecurringBilling } from "./RecurringBilling";
 import { FinishJobButton } from "./FinishJobButton";
 import { ScheduleForm } from "./ScheduleForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -34,13 +35,14 @@ import { PrintButton } from "@/components/PrintButton";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
-import { withInvoices } from "@/lib/job-billing";
+import { billedAsRecurring, withInvoices } from "@/lib/job-billing";
 import { laborCost, lineItemsCost } from "@/lib/job-costs";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { editStartHref } from "@/lib/time-back";
 import { APPROVAL_LABELS, isGeneral, workTitle } from "@/lib/time-work";
 import { describeRepeat, storedSchedule } from "@/lib/recurrence";
 import { isActive, scheduleState } from "@/lib/payment-schedule";
+import { reminderIsOpen } from "@/lib/recurring-billing";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, jobTypeLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
@@ -55,6 +57,8 @@ import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TES
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
 
 const ERRORS: Record<string, string> = {
+  billing: "Billing not saved. Check how often this job is invoiced.",
+  reminder: "Reminder not added. It needs a date.",
   "visit-missing": "Visit not added. It needs a start and an end.",
   "visit-times": "Visit not added. It has to end after it starts.",
   schedule: "Every payment on this job's schedule is already invoiced.",
@@ -82,9 +86,9 @@ export default async function JobDetailPage({
         customer: true,
         property: true,
         lineItems: { orderBy: { createdAt: "asc" } },
-        appointments: { orderBy: { startTime: "asc" }, include: WITH_TEAM },
+        appointments: { orderBy: { startTime: "asc" }, include: { ...WITH_TEAM, invoices: { select: { id: true, number: true, status: true } } } },
         timeEntries: { orderBy: { clockIn: "desc" }, include: { user: true } },
-        invoices: { orderBy: { createdAt: "desc" }, include: { payments: true } },
+        invoices: { orderBy: { createdAt: "desc" }, include: { payments: true, lineItems: true } },
         // Like their time, people without access to the figures see only their own.
         expenses: {
           where: canViewFinancials ? {} : { enteredBy: session.userId },
@@ -95,6 +99,7 @@ export default async function JobDetailPage({
         attachments: { orderBy: { createdAt: "desc" }, include: { uploader: true } },
         quotes: true,
         paymentSchedule: { orderBy: { position: "asc" } },
+        invoiceReminders: { orderBy: [{ dueOn: "asc" }, { createdAt: "asc" }], include: { invoice: { select: { status: true } } } },
       },
     }),
     prisma.user.findMany({
@@ -129,8 +134,15 @@ export default async function JobDetailPage({
 
 
   // Job costing, as in Jobber: what's charged, less materials, labor and expenses.
-  const price = totals.subtotal - totals.discount;
-  const materialCost = lineItemsCost(job.lineItems);
+  // A recurring job costs its line items each time it's invoiced.
+  const perInvoice = billedAsRecurring(job);
+  const oncePrice = totals.subtotal - totals.discount;
+  const beforeTax = (invoice: Parameters<typeof totalsFor>[1] & { lineItems: Parameters<typeof totalsFor>[0] }) => {
+    const { subtotal, discount } = totalsFor(invoice.lineItems, invoice);
+    return subtotal - discount;
+  };
+  const price = perInvoice ? job.invoices.filter(isActive).reduce((sum, invoice) => sum + beforeTax(invoice), 0) : oncePrice;
+  const materialCost = lineItemsCost(job.lineItems) * (perInvoice && oncePrice > 0 ? price / oncePrice : 1);
   const uncosted = job.lineItems.filter((item) => item.unitCost === null).length;
   const laborMinutes = job.timeEntries.reduce((sum, entry) => sum + workedMinutes(entry), 0);
   const laborTotal = job.timeEntries.reduce((sum, entry) => sum + (laborCost(entry) ?? 0), 0);
@@ -140,10 +152,13 @@ export default async function JobDetailPage({
   const expenseTotal = job.expenses.reduce((sum, expense) => sum + toNumber(expense.amount), 0);
   const profit = price - materialCost - laborTotal - expenseTotal;
 
-  const listStatus = jobListStatus(job);
+  const openReminders = job.invoiceReminders.filter(reminderIsOpen);
+  const listStatus = jobListStatus({ ...job, invoiceReminders: openReminders });
   const openVisits = job.appointments.filter(visitIsOpen).length;
   const recurring = job.type === "recurring";
   const repeats = recurring ? storedSchedule(job.visitSchedule) : null;
+  // An invoice doesn't end a recurring job, so one that's archived can go on.
+  const finished = job.status === "completed" || job.status === "closed" || (perInvoice && job.status === "invoiced");
   const isArchived = listStatus === "archived";
   const canDelete =
     job.timeEntries.length + job.invoices.length + job.expenses.length + job.attachments.length + job.notes.length === 0;
@@ -161,7 +176,7 @@ export default async function JobDetailPage({
               Edit
             </Link>
             <MoreMenu>
-              {(job.status === "completed" || job.status === "closed") && (
+              {finished && (
                 <form action={setJobStatus.bind(null, job.id, "scheduled", undefined)}>
                   <button type="submit" className="row-menu-item">
                     Reopen Job
@@ -191,7 +206,7 @@ export default async function JobDetailPage({
                 />
               )}
             </MoreMenu>
-            {job.status === "completed" || job.status === "closed" ? (
+            {finished ? (
               <form action={reopenJob.bind(null, job.id)}>
                 <button type="submit" className="btn btn-secondary">
                   Reopen Job
@@ -292,7 +307,7 @@ export default async function JobDetailPage({
           <p className="section-title">Job costing</p>
           <div className="costing">
             {[
-              { label: "Total price", value: money(price) },
+              { label: perInvoice ? "Invoiced so far" : "Total price", value: money(price) },
               { label: "Line item cost", value: money(-materialCost) },
               { label: "Labor", value: money(-laborTotal) },
               { label: "Expenses", value: money(-expenseTotal) },
@@ -308,7 +323,9 @@ export default async function JobDetailPage({
             ))}
           </div>
           <p className="meta">
-            Price is after discount and before tax.
+            {perInvoice
+              ? "Invoiced is after discount and before tax, and line items cost what they do on each invoice. An invoice that's also for other jobs counts in full."
+              : "Price is after discount and before tax."}
             {uncosted > 0 && ` ${uncosted} line item${uncosted === 1 ? " has" : "s have"} no unit cost yet.`}
           </p>
         </div>
@@ -411,6 +428,14 @@ export default async function JobDetailPage({
                             {done ? "Completed" : formatEnum(visit.status)}
                           </span>
                         )}
+                        {canViewFinancials &&
+                          visit.invoices
+                            .filter(isActive)
+                            .map((invoice) => (
+                              <div key={invoice.id} className="row-sub">
+                                <Link href={`/invoices/${invoice.id}`}>Invoice #{invoice.number}</Link>
+                              </div>
+                            ))}
                       </td>
                       <td className="row-actions no-print">
                         {(canEditJobs || visit.team.some((member) => member.userId === session.userId)) && (
@@ -748,7 +773,9 @@ export default async function JobDetailPage({
 
       {canViewFinancials && (
         <div className="card no-print" id="billing">
-          <p className="section-title">{hasSchedule ? "Payment schedule" : "Invoices"}</p>
+          <p className="section-title">{hasSchedule ? "Payment schedule" : perInvoice ? "Billing" : "Invoices"}</p>
+          {perInvoice && <RecurringBilling job={job} reminders={openReminders} />}
+          {perInvoice && listedInvoices.length > 0 && <p className="detail-label divider-top">Invoices</p>}
           {hasSchedule && <PaymentSchedule jobId={job.id} totals={totals} state={schedule} />}
           {hasSchedule && listedInvoices.length > 0 && <p className="detail-label divider-top">Void invoices</p>}
           {listedInvoices.length > 0 && (
@@ -789,14 +816,14 @@ export default async function JobDetailPage({
             </div>
           )}
           {/* One invoice for the whole job, or split it up. */}
-          {!hasSchedule && !job.invoices.some(isActive) && (
+          {!perInvoice && !hasSchedule && !job.invoices.some(isActive) && (
             <form action={createInvoiceForJob} className={listedInvoices.length > 0 ? "divider-top" : undefined}>
               <button type="submit" className="btn">
                 Create Invoice ({money(totalsFor(job.lineItems, { ...job, sharedDiscount: true }).total)})
               </button>
             </form>
           )}
-          {(hasSchedule || (totals.total > 0 && !job.invoices.some(isActive))) && (
+          {(hasSchedule || (!recurring && totals.total > 0 && !job.invoices.some(isActive))) && (
             <ScheduleForm
               // Starts afresh when what's saved or invoiced changes.
               key={JSON.stringify([totals.total, schedule.billed, job.paymentSchedule])}

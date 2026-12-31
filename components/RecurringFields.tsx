@@ -14,8 +14,9 @@ import {
   type RepeatUnit,
   type VisitSchedule,
 } from "@/lib/recurrence";
+import type { Term } from "@/lib/recurring-billing";
+import { RepeatFields } from "./RepeatFields";
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PRESETS = {
   daily: { every: 1, unit: "day" },
   weekly: { every: 1, unit: "week" },
@@ -42,12 +43,14 @@ export function RecurringFields({
   today,
   months,
   onValid,
+  onTerm,
 }: {
   saved?: VisitSchedule;
   usual: { start: string; end: string };
   today: string;
   months: number; // how long a new one runs
   onValid?: (ok: boolean) => void;
+  onTerm?: (term: Term | null) => void; // the first and last day, while it can be saved
 }) {
   const [start, setStart] = useState(saved?.start ?? today);
   const [anytime, setAnytime] = useState(saved ? !saved.times : false);
@@ -75,6 +78,8 @@ export function RecurringFields({
   const read = readVisitSchedule(schedule);
   const ok = typeof read !== "string";
   useEffect(() => onValid?.(ok), [ok, onValid]);
+  const lastDay = schedule.last;
+  useEffect(() => onTerm?.(ok ? { start, last: lastDay } : null), [ok, start, lastDay, onTerm]);
 
   const say = (key: keyof typeof PRESETS) => (okStart ? describeRepeat({ start, repeat: { ...PRESETS[key], weekdays: [] } }) : describeRepeat({ start: today, repeat: { ...PRESETS[key], weekdays: [] } }));
   const days = ok ? visitDays(read) : [];
@@ -127,41 +132,7 @@ export function RecurringFields({
         </select>
       </div>
       {choice === "custom" && (
-        <>
-          <div className="form-inline">
-            <div className="field">
-              <label htmlFor="every">Every</label>
-              <input id="every" type="number" min={1} max={RECURRENCE_LIMITS.every} required value={every} onChange={(event) => setEvery(event.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="everyUnit">Period</label>
-              <select id="everyUnit" value={unit} onChange={(event) => setUnit(event.target.value as RepeatUnit)}>
-                {REPEAT_UNITS.map((value) => (
-                  <option key={value} value={value}>
-                    {value[0]!.toUpperCase() + value.slice(1)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          {unit === "week" && (
-            <fieldset className="field plain-fieldset">
-              <legend className="field-label">On</legend>
-              <div className="checkbox-list">
-                {DAYS.map((name, day) => (
-                  <label key={name} className="field-inline">
-                    <input
-                      type="checkbox"
-                      checked={weekdays.includes(day)}
-                      onChange={(event) => setWeekdays(event.target.checked ? [...weekdays, day] : weekdays.filter((d) => d !== day))}
-                    />{" "}
-                    {name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
-        </>
+        <RepeatFields value={{ every, unit, weekdays }} onChange={(next) => (setEvery(next.every), setUnit(next.unit), setWeekdays(next.weekdays))} />
       )}
 
       <fieldset className="choice-row">

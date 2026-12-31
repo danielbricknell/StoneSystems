@@ -160,5 +160,8 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
   records, only after a copy that read everything, and only once Jobber answers for that one record that it's gone. It stays,
   listed with the reason, when something made here is on it (notes, files, a payment recorded here, a receipt, a contact)
   or Jobber's answer isn't clear. Team members are never deleted. The deletion is on the Testing page under Fixed.
-  **To check on the live site:** how Jobber answers about a deleted record isn't documented; "nothing" and "not found" both
-  count as gone, anything else is shown on the row.
+  **Checked on the live site the same day:** the first copy after merging deleted the 3 hours entries and 2 visits that were
+  waiting, and job #781's status then matched. Jobber differences left: none.
+- **2026-12-31** Billing of recurring jobs built in `claude/recurring-billing` (Connor: yes); see the lists document. The copy now also asks
+  Jobber for `invoiceSchedule` on jobs and `invoice` on visits. If Jobber refuses either field the copy goes on without it and says so on
+  the Testing page. After merging: run a copy and check that page.

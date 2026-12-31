@@ -6,6 +6,7 @@
 // change clashes with what happened meanwhile, it's still saved and the time
 // entry is flagged for the office to review on Timesheets.
 
+import { visitsChanged } from "./job-billing";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { formatDateTime } from "./time";
@@ -135,7 +136,10 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
     }
     // Setting the same status twice is harmless, so a retry needs no id.
     if (visit.status !== change.status) {
-      await prisma.appointment.update({ where: { id: visit.id }, data: { status: change.status } });
+      await prisma.$transaction(async (tx) => {
+        await tx.appointment.update({ where: { id: visit.id }, data: { status: change.status } });
+        await visitsChanged(tx, visit.jobId);
+      });
     }
     return { id, status: "applied" };
   }
