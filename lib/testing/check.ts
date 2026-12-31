@@ -20,7 +20,7 @@ import type { RealInvoice } from "./quickbooks";
 
 export const APP_AUTHOR = "Stone Systems";
 export const CANT_COPY = "Can't be copied";
-const DELETED = "Deleted in Jobber";
+export const DELETED = "Deleted in Jobber";
 
 const MARK_IN_JOBBER = "Paid in QuickBooks. Waiting to be marked in Jobber.";
 
@@ -60,7 +60,7 @@ async function differences(kinds: string[]): Promise<Row[]> {
   };
   for (const link of links) {
     if (link.removedAt) {
-      if (link.localId) add(link, [{ field: DELETED, theirs: "Deleted", ours: "Still here" }]);
+      if (link.localId) add(link, [{ field: DELETED, theirs: "Deleted", ours: link.problem ?? "Still here" }]);
     } else if (link.problem) add(link, [{ field: CANT_COPY, theirs: "In Jobber", ours: link.problem }]);
   }
   const live = links.filter((l) => l.localId && !l.removedAt && !l.problem && kinds.includes(l.kind));

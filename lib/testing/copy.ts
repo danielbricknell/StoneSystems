@@ -2,7 +2,8 @@
 //
 // Each page is saved together with the place it got to, so a copy that stops
 // carries on where it was, and two at once can't save the same page twice.
-// Only a copy that read everything marks records as gone from Jobber.
+// Only a copy that read everything marks records as gone from Jobber, and
+// then deletes them here (remove.ts).
 
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
@@ -20,6 +21,7 @@ import {
 } from "./map";
 import { readRealQuickBooks } from "./bring-payments";
 import { compareEverything, reportProblem, settleError } from "./check";
+import { removeDeleted } from "./remove";
 
 type Tx = Prisma.TransactionClient;
 type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
@@ -651,7 +653,8 @@ export async function continueCopy(runId: string, until: Date): Promise<CopyProg
       data: { stage: COMPARING, progressAt: new Date() },
     });
     if (mine.count === 0) return progress("busy");
-    await prisma.testingLink.updateMany({ where: { kind: { in: ORDER }, seenRunId: { not: runId }, removedAt: null }, data: { removedAt: new Date() } });
+    await prisma.testingLink.updateMany({ where: { kind: { in: ORDER }, seenRunId: { not: runId }, removedAt: null }, data: { removedAt: new Date(), problem: null } });
+    await removeDeleted();
     await carryOnNumbers();
     await compareEverything({ quickBooks: await quickBooksRead(runId) });
     await settleError("copy");

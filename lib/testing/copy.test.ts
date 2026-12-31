@@ -74,6 +74,15 @@ const real = { Invoice: [] as object[], Payment: [] as object[], PaymentMethod: 
 let failOn: string | null = null;
 let tokenRequests = 0;
 let noSuchField: string | null = null;
+/** Records Jobber left out of a list while it still has them; and whether it can answer about one record. */
+const leftOut = new Set<string>();
+let oneFails: string | null = null;
+function oneRecord(root: string, id: string) {
+  if (oneFails) return json({ errors: [{ message: oneFails }] });
+  const lists: Record<string, string> = { property: "properties", timeSheetEntry: "timeSheetEntries" };
+  const has = leftOut.has(id) || jobber[lists[root] ?? `${root}s`]!.some((r) => r.id === id);
+  return json({ data: { [root]: has ? { id } : null } });
+}
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
 async function load() {
@@ -116,6 +125,8 @@ before(async () => {
       return json({ Customer: { Id: "9", DisplayName: "Customer C1" }, Invoice: { Id: "50", SyncToken: "0" }, Payment: { Id: "60" } });
     }
     const { query, variables } = JSON.parse(String(init.body));
+    const one = /\{ (\w+)\(id: \$id/.exec(query)?.[1];
+    if (one) return oneRecord(one, variables.id);
     const root = /\{ (\w+)\(first/.exec(query)![1]!;
     if (noSuchField && query.includes(noSuchField)) return json({ errors: [{ message: `Field '${noSuchField}' doesn't exist on type 'Assessment'` }] });
     if (failOn === root && variables.after) return json({ errors: [{ message: "Out of order" }] });
@@ -240,21 +251,53 @@ it("copying again changes nothing", async () => {
   assert.deepEqual(await totals(), first);
 });
 
-it("changed lines keep their ids, and a deleted record is listed, not removed", async () => {
+it("changed lines keep their ids", async () => {
   const { prisma } = await load();
   const mine = { job: { number: 7 } };
   const [first] = await prisma.jobLineItem.findMany({ where: mine, orderBy: { createdAt: "asc" } });
   jobber.jobs![0] = { ...jobber.jobs![0], total: 15, lineItems: lines(15) };
-  const [gone] = jobber.visits!.splice(1, 1);
   await copyAll();
   const after = await prisma.jobLineItem.findMany({ where: mine });
   assert.deepEqual(after.map((l) => [l.id, Number(l.unitPrice)]), [[first!.id, 15]]);
-  assert.equal(await prisma.appointment.count(), 3);
-  const listed = await prisma.testingFinding.findFirstOrThrow({ where: { kind: "visit", externalId: gone.id } });
-  assert.equal(listed.field, "Deleted in Jobber");
+});
+
+const deletedRow = async (kind: string, externalId: string) => {
+  const { prisma } = await load();
+  return prisma.testingFinding.findUnique({ where: { kind_externalId_field: { kind, externalId, field: "Deleted in Jobber" } }, include: { notes: true } });
+};
+
+it("what's deleted in Jobber is deleted here, once Jobber says so of that record", async () => {
+  const { prisma } = await load();
+  const own = await prisma.appointment.create({ data: { jobId: (await prisma.job.findFirstOrThrow({ where: { number: 7 } })).id } });
+  const [gone] = jobber.visits!.splice(1, 1);
+  const visits = () => prisma.appointment.count({ where: { id: { not: own.id } } });
+
+  leftOut.add(gone.id); // the list was short, but the visit is there
+  await copyAll();
+  assert.deepEqual([await visits(), await deletedRow("visit", gone.id)], [3, null]);
+  leftOut.clear();
+
+  oneFails = "An error that says nothing about the record";
+  await copyAll();
+  assert.equal(await visits(), 3);
+  const listed = await deletedRow("visit", gone.id);
+  assert.equal(listed!.status, "new");
+  assert.match(listed!.ours!, /says nothing/);
+
+  oneFails = "Visit not found";
+  await copyAll();
+  oneFails = null;
+  assert.equal(await visits(), 2);
+  assert.ok(await prisma.appointment.findUnique({ where: { id: own.id } }), "one made here stays");
+  const row = await deletedRow("visit", gone.id);
+  assert.deepEqual([row!.status, row!.ours, row!.notes.filter((n) => n.body === "Deleted here too.").length], ["fixed", "Deleted", 1]);
+  await copyAll();
+  assert.equal((await deletedRow("visit", gone.id))!.notes.length, row!.notes.length, "nothing more to say");
+
+  await prisma.appointment.delete({ where: { id: own.id } });
   jobber.visits!.push(gone);
   await copyAll();
-  assert.equal((await prisma.testingFinding.findUniqueOrThrow({ where: { id: listed.id } })).status, "fixed");
+  assert.equal(await visits(), 3, "it comes back when Jobber has it again");
 });
 
 it("two copies at once don't double anything", async () => {
@@ -349,6 +392,39 @@ it("hours and expenses arrive; a timer that's running waits", async () => {
   assert.equal(await prisma.timeEntry.count(), 3, "it's copied once it's stopped");
 });
 
+it("a whole customer deleted in Jobber goes with everything on it; something made here keeps its job", async () => {
+  const { prisma } = await load();
+  const before = await totals();
+  const owner = await prisma.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+  const everything = { ...jobber };
+  const user = jobber.users!;
+  for (const key of Object.keys(jobber)) if (key !== "users") jobber[key] = [];
+  jobber.users = user.slice(0, 1); // team members are never deleted
+  const job = await prisma.job.findFirstOrThrow({ where: { number: 7 } });
+  const note = await prisma.jobNote.create({ data: { jobId: job.id, userId: owner.id, body: "Mine" } });
+  const users = await prisma.user.count();
+  await copyAll();
+  assert.deepEqual((await prisma.job.findMany({ where: { number: { lt: 90_000 } } })).map((j) => j.number), [7]);
+  assert.match((await deletedRow("job", "J1"))!.ours!, /1 note/);
+  assert.match((await deletedRow("property", "P1"))!.ours!, /1 job/);
+  assert.equal(await prisma.user.count(), users);
+
+  await prisma.jobNote.delete({ where: { id: note.id } });
+  const { id: customerId } = await prisma.customer.findFirstOrThrow({ where: { name: "Customer C1" } });
+  const contact = await prisma.contact.create({ data: { customerId, name: "Added here" } });
+  await copyAll();
+  assert.match((await deletedRow("customer", "C1"))!.ours!, /1 contact added here/);
+  await prisma.contact.delete({ where: { id: contact.id } });
+  await copyAll();
+  const names = (await prisma.customer.findMany()).map((c) => c.name);
+  assert.deepEqual(names, ["Test customer"], "only what was made here is left");
+  assert.deepEqual([await prisma.invoice.count(), await prisma.payment.count(), await prisma.timeEntry.count(), await prisma.expense.count(), await prisma.quote.count(), await prisma.serviceRequest.count()], [0, 0, 0, 0, 0, 0]);
+
+  Object.assign(jobber, everything);
+  await copyAll();
+  assert.deepEqual(await totals(), before);
+});
+
 it("a changed payment is changed here, and one recorded here stays", async () => {
   const { prisma } = await load();
   const { id } = await prisma.invoice.findUniqueOrThrow({ where: { number: 31 } });
@@ -402,7 +478,7 @@ it("a deleted invoice gives up its number, and the next number chosen here isn't
   await copyAll();
   const link = await prisma.testingLink.findFirstOrThrow({ where: { kind: "invoice", externalId: "I3" } });
   assert.equal((await prisma.invoice.findUniqueOrThrow({ where: { number: 32 } })).id, link.localId);
-  assert.ok(await prisma.invoice.findUnique({ where: { number: 90_032 } }), "the deleted one stepped aside");
+  assert.equal(await prisma.invoice.count({ where: { number: 90_032 } }), 0, "the deleted one is gone, not moved to another number");
   const [next] = await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT nextval('invoices_number_seq') AS n`);
   assert.equal(Number(next!.n), 5000);
   jobber.invoices!.push(second!);
