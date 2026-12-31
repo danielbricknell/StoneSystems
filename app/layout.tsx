@@ -11,7 +11,7 @@ import { SettingsMenu } from "@/components/SettingsMenu";
 import { TimerBar } from "@/components/TimerBar";
 import { prisma } from "@/lib/prisma";
 import { getSetting } from "@/lib/settings";
-import { workTitle } from "@/lib/time-work";
+import { WITH_WORK, workHref, workTitle } from "@/lib/time-work";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { ClearOfflineData, OfflineSync } from "@/components/OfflineSync";
 
@@ -76,7 +76,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     ? await prisma.timeEntry.findFirst({
         where: { userId: session.userId, clockOut: null },
         orderBy: { clockIn: "desc" },
-        include: { job: { select: { title: true } } },
+        include: WITH_WORK,
       })
     : null;
 
@@ -104,7 +104,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </header>
               <TimerBar
                 asOf={asOf}
-                timer={timer && { jobId: timer.jobId, title: workTitle(timer), since: timer.clockIn.toISOString() }}
+                timer={timer && { href: workHref(timer), title: workTitle(timer), since: timer.clockIn.toISOString() }}
               />
               <div className="app-content">{children}</div>
             </div>

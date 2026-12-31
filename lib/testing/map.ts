@@ -78,6 +78,8 @@ export type JobberInvoice = Pick<JobberPricing, "discount" | "taxDetails"> & {
 export type JobberTime = {
   id: string; startAt: string; endAt: string | null; finalDuration: number; ticking: boolean; label: string | null; timeSheetCategory: string | null;
   note: string | null; labourRate: number | null; approved: boolean; createdAt: string; user: People; approvedBy: Ref; job: JobRef | null;
+  /** What was timed: only an assessment comes with its id. Missing when Jobber doesn't say. */
+  targetItem?: { __typename: string; id?: string } | null;
 };
 export type JobberExpense = {
   id: string; title: string; description: string | null; date: string; total: number | null; createdAt: string; enteredBy: Ref; reimbursableTo: Ref; linkedJob: JobRef | null;
@@ -291,11 +293,13 @@ const CATEGORY_NAMES: Record<string, string> = { BREAK: "Break", DRIVING: "Drivi
 export function mapTime(
   entry: Pick<JobberTime, "startAt" | "endAt" | "finalDuration" | "label" | "timeSheetCategory" | "note" | "labourRate" | "approved">,
   jobId: string | null,
+  requestId: string | null = null,
 ) {
   const clockIn = new Date(entry.startAt);
   return {
     jobId,
-    category: jobId ? null : CATEGORY_NAMES[entry.timeSheetCategory ?? ""] ?? (entry.label?.trim() || GENERAL),
+    requestId: jobId ? null : requestId,
+    category: jobId || requestId ? null : CATEGORY_NAMES[entry.timeSheetCategory ?? ""] ?? (entry.label?.trim() || GENERAL),
     clockIn,
     clockOut: entry.endAt ? new Date(entry.endAt) : new Date(clockIn.getTime() + entry.finalDuration * 1000),
     laborRate: entry.labourRate,

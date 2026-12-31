@@ -10,11 +10,12 @@ import { visitsChanged } from "./job-billing";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { formatDateTime } from "./time";
+import { onJob, onRequest } from "./time-work";
 import { CLOCK_TOLERANCE_MS, GENERAL_WORK, createTimer, joinReasons, lockTimers, openTimers, switchTimer } from "./timers";
 
 export type FieldChange =
   | { id: string; userId: string; type: "note"; jobId: string; body: string; at: string }
-  | { id: string; userId: string; type: "clock-in"; jobId: string | null; at: string } // no job: General time
+  | { id: string; userId: string; type: "clock-in"; jobId: string | null; requestId?: string | null; at: string } // neither: General time
   // Complete Visit / Mark incomplete on a visit I'm on, for everyone on it.
   | {
       id: string;
@@ -39,7 +40,8 @@ export type FieldChange =
       id: string;
       userId: string;
       type: "clock-out";
-      jobId?: string | null; // none for time under a category
+      jobId?: string | null; // none for time on a request or under a category
+      requestId?: string | null;
       at: string;
       // Which entry to close: one that was already on the server, or one
       // clocked in offline (its clock-in change id).
@@ -69,9 +71,10 @@ function parseChange(raw: unknown): FieldChange | null {
   const c = raw as Record<string, unknown>;
   const ok = (v: unknown) => typeof v === "string" && UUID.test(v);
   if (!ok(c.id) || !ok(c.userId) || typeof c.at !== "string") return null;
-  // Everything is about a job, except timers for General or a category, and assessments.
+  // Everything is about a job, except timers for a request, General or a category, and assessments.
   const without = c.type === "clock-in" || c.type === "clock-out" || c.type === "assessment-status";
   if (!ok(c.jobId) && !(without && c.jobId == null)) return null;
+  if (c.requestId != null && (!ok(c.requestId) || c.jobId != null)) return null;
   if (Number.isNaN(Date.parse(c.at))) return null;
   if (c.type === "note") {
     return typeof c.body === "string" && c.body.trim() ? (c as FieldChange) : null;
@@ -109,6 +112,11 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
   if (change.jobId) {
     const job = await prisma.job.findUnique({ where: { id: change.jobId }, select: { id: true } });
     if (!job) return { id, status: "rejected", message: "The job no longer exists." };
+  }
+
+  if (change.type === "clock-in" && change.requestId) {
+    const request = await prisma.serviceRequest.findUnique({ where: { id: change.requestId }, select: { id: true } });
+    if (!request) return { id, status: "rejected", message: "The request no longer exists." };
   }
 
   if (change.type === "note") {
@@ -167,7 +175,7 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
       await lockTimers(tx, userId);
       if (await tx.timeEntry.findUnique({ where: { clockInChangeId: id } })) return { id, status: "duplicate" };
       const { time, problem } = changeTime(change.at, now);
-      const work = change.jobId ? { jobId: change.jobId, category: null } : GENERAL_WORK;
+      const work = change.jobId ? onJob(change.jobId) : change.requestId ? onRequest(change.requestId) : GENERAL_WORK;
       await switchTimer(tx, userId, work, time, { clockInChangeId: id, reviewReason: problem });
       return { id, status: "applied" };
     });

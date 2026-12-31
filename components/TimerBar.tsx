@@ -16,9 +16,10 @@ import {
   WORK_PACK_EVENT,
 } from "@/lib/offline-store";
 import { openTimer, stopChange } from "@/lib/open-timer";
+import { workHref } from "@/lib/time-work";
 import type { WorkPack } from "@/lib/work-pack";
 
-type Shown = { jobId: string | null; title: string; since: string };
+type Shown = { href: string | null; title: string; since: string };
 
 // My running timer, on every page while I'm on the clock, so nobody forgets to
 // clock out. Clock Out here always means off the clock, whatever is running.
@@ -46,7 +47,7 @@ export function TimerBar({ timer, asOf }: { timer: Shown | null; asOf: string })
   }, []);
 
   // Clocked in or out on this page: bring My Visits' copy up to date too.
-  const timerKey = timer ? `${timer.jobId}:${timer.title}:${timer.since}` : "";
+  const timerKey = timer ? `${timer.href}:${timer.title}:${timer.since}` : "";
   const lastKey = useRef(timerKey);
   useEffect(() => {
     if (lastKey.current === timerKey) return;
@@ -57,7 +58,7 @@ export function TimerBar({ timer, asOf }: { timer: Shown | null; asOf: string })
   const local = pack ? openTimer(pack, outbox) : null;
   const useLocal = onVisits || (pack !== null && pack.generatedAt > asOf);
   const shown: Shown | null = useLocal
-    ? local && { jobId: local.jobId, title: local.jobTitle, since: local.since }
+    ? local && { href: workHref(local), title: local.jobTitle, since: local.since }
     : timer;
   if (!shown) return null;
 
@@ -79,7 +80,7 @@ export function TimerBar({ timer, asOf }: { timer: Shown | null; asOf: string })
         {onVisits ? (
           <strong>{shown.title}</strong>
         ) : (
-          <Link href={shown.jobId ? `/jobs/${shown.jobId}` : "/time"}>{shown.title}</Link>
+          <Link href={shown.href ?? "/time"}>{shown.title}</Link>
         )}
       </span>
       <LiveTimer since={shown.since} />

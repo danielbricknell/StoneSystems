@@ -56,6 +56,11 @@ function visitDay(visit: WorkPackVisit, which: "first" | "last" = "first") {
   return new Date(year!, month! - 1, day);
 }
 
+/** Whether the timer is on this visit's job, or on this assessment's request. */
+function timerIsOn(timer: OpenTimer | null, visit: WorkPackVisit) {
+  return timer !== null && (visit.kind === "assessment" ? timer.requestId : timer.jobId) === visit.job.id;
+}
+
 /** Everyone else on the visit. */
 function othersOn(visit: WorkPackVisit, me: string) {
   const mine = visit.team.indexOf(me);
@@ -305,9 +310,9 @@ export function MyVisits() {
                       {v.kind === "assessment" && <span className="meta">On-site assessment</span>}
                       {v.property.address && <span className="meta">{v.property.address}</span>}
                       {v.team.length > 1 && <span className="meta">With {othersOn(v, pack.userName).join(", ")}</span>}
-                      {runningTimer?.jobId === v.job.id && (
+                      {timerIsOn(runningTimer, v) && (
                         <span className="visit-card-timer">
-                          ⏱ <LiveTimer since={runningTimer.since} />
+                          ⏱ <LiveTimer since={runningTimer!.since} />
                         </span>
                       )}
                     </span>
@@ -347,7 +352,8 @@ function describeChange(item: OutboxItem, pack: WorkPack | null) {
     const request = pack?.visits.find((v) => v.id === item.assessmentId)?.job.title ?? "a request";
     return `${item.status === "done" ? "Complete assessment" : "Mark assessment incomplete"} on ${request} (${when})`;
   }
-  const title = pack?.visits.find((v) => v.job.id === item.jobId)?.job.title ?? "a job";
+  const on = item.jobId ?? ("requestId" in item ? item.requestId : null);
+  const title = pack?.visits.find((v) => v.job.id === on)?.job.title ?? (item.jobId ? "a job" : "an assessment");
   if (item.type === "note") {
     const text = item.body.length > 120 ? `${item.body.slice(0, 120)}…` : item.body;
     return `Note on ${title} (${when}): "${text}"`;
@@ -356,7 +362,7 @@ function describeChange(item: OutboxItem, pack: WorkPack | null) {
   if (item.type === "visit-status") {
     return `${item.status === "done" ? "Complete visit" : "Mark visit incomplete"} on ${title} (${when})`;
   }
-  if (!item.jobId) return `${item.type === "clock-in" ? "Clock in" : "Clock out"}, ${GENERAL} time (${when})`;
+  if (!on) return `${item.type === "clock-in" ? "Clock in" : "Clock out"}, ${GENERAL} time (${when})`;
   return `${item.type === "clock-in" ? "Clock in" : "Clock out"} on ${title} (${when})`;
 }
 
@@ -383,8 +389,8 @@ function VisitDetail({
     (item): item is Extract<OutboxItem, { type: "note" }> =>
       item.type === "note" && item.jobId === job.id && !item.error,
   );
-  const onThisJob = timer?.jobId === job.id;
-  // Just stopped this job's timer and went back to General time.
+  const onThisJob = timerIsOn(timer, visit);
+  // Just stopped the timer here and went back to General time.
   const [wentBack, setWentBack] = useState(false);
   const pendingStatus = outbox
     .filter(
@@ -408,7 +414,7 @@ function VisitDetail({
       setBusy(false);
     }
   }
-  const clockIn = () => run(() => queueChange({ type: "clock-in", jobId: job.id }));
+  const clockIn = () => run(() => queueChange({ type: "clock-in", ...(isAssessment ? { jobId: null, requestId: job.id } : { jobId: job.id }) }));
   const stop = (open: OpenTimer) =>
     run(async () => {
       await queueChange(stopChange(open, open.resumeGeneral ? "general" : "off"));
@@ -519,43 +525,46 @@ function VisitDetail({
         )}
       </div>
 
-      {!isAssessment && (
-        <div className="card visit-timer">
-          <p className="section-title">Time tracking</p>
-          {timer && onThisJob ? (
-            <>
-              <p className="visit-timer-clock">
-                <LiveTimer since={timer.since} />
+      <div className="card visit-timer">
+        <p className="section-title">Time tracking</p>
+        {timer && onThisJob ? (
+          <>
+            <p className="visit-timer-clock">
+              <LiveTimer since={timer.since} />
+            </p>
+            <p className="meta">Clocked in at {timeFormat.format(new Date(timer.since))}</p>
+            <button type="button" className="btn" onClick={() => stop(timer)} disabled={busy}>
+              {timer.resumeGeneral ? "Stop Timer" : "Clock Out"} · <LiveTimer since={timer.since} />
+            </button>
+            {editStart}
+            {timer.resumeGeneral && (
+              <p className="meta">You&apos;ll go back to General time. Done working? Use Clock Out at the top instead.</p>
+            )}
+          </>
+        ) : (
+          <>
+            {timer && wentBack && isGeneralTimer(timer) ? (
+              <p className="notice notice-warning" role="status">
+                <strong>You&apos;re still on the clock.</strong> This {isAssessment ? "assessment" : "job"}&apos;s timer stopped and General time is running
+                again. Clock out when you&apos;re done working.
               </p>
-              <p className="meta">Clocked in at {timeFormat.format(new Date(timer.since))}</p>
-              <button type="button" className="btn" onClick={() => stop(timer)} disabled={busy}>
-                {timer.resumeGeneral ? "Stop Timer" : "Clock Out"} · <LiveTimer since={timer.since} />
-              </button>
-              {editStart}
-              {timer.resumeGeneral && (
-                <p className="meta">You&apos;ll go back to General time. Done working? Use Clock Out at the top instead.</p>
-              )}
-            </>
-          ) : (
-            <>
-              {timer && wentBack && isGeneralTimer(timer) ? (
-                <p className="notice notice-warning" role="status">
-                  <strong>You&apos;re still on the clock.</strong> This job&apos;s timer stopped and General time is running
-                  again. Clock out when you&apos;re done working.
-                </p>
-              ) : timer ? (
-                <p className="meta">
-                  You&apos;re timing <strong>{timer.jobTitle}</strong>. Clocking in here stops that timer.
-                </p>
-              ) : null}
+            ) : timer ? (
+              <p className="meta">
+                You&apos;re timing <strong>{timer.jobTitle}</strong>. Clocking in here stops that timer.
+              </p>
+            ) : null}
+            {/* As in Jobber, a completed assessment is reopened before it's timed again. */}
+            {isAssessment && visitStatus === "done" ? (
+              <p className="meta">Mark the assessment incomplete to clock in on it again.</p>
+            ) : (
               <button type="button" className="btn" onClick={clockIn} disabled={busy}>
                 Clock In
               </button>
-            </>
-          )}
-          {!online && <p className="meta">Saved on this device; it syncs when you&apos;re back online.</p>}
-        </div>
-      )}
+            )}
+          </>
+        )}
+        {!online && <p className="meta">Saved on this device; it syncs when you&apos;re back online.</p>}
+      </div>
 
       <div className="card">
         <p className="section-title">Instructions</p>

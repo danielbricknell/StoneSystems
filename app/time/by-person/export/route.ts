@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { businessDateString, formatTime } from "@/lib/time";
-import { APPROVAL_LABELS, workTitle } from "@/lib/time-work";
+import { APPROVAL_LABELS, WITH_WORK, workTitle } from "@/lib/time-work";
 import { workedMinutes } from "@/lib/hours";
 import { clockedInDuring, quickRanges, readRange } from "../range";
 
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
   const entries = await prisma.timeEntry.findMany({
     where: { userId: person?.id, clockIn: clockedInDuring(range) },
     orderBy: [{ user: { fullName: "asc" } }, { clockIn: "asc" }],
-    include: { user: { select: { fullName: true } }, job: { select: { title: true } } },
+    include: { user: { select: { fullName: true } }, ...WITH_WORK },
   });
 
   const header = ["Team member", "Date", "Start", "End", "Break (minutes)", "Hours", "Job or category", "Billable", "Status"];

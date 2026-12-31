@@ -10,13 +10,15 @@ import { getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString, startOfBusinessDay } from "@/lib/time";
 import { TO_APPROVE } from "@/lib/time-approval";
 import { readBack } from "@/lib/time-back";
-import { GENERAL, isGeneral, parseWork } from "@/lib/time-work";
-import { GENERAL_WORK, createTimer, lockTimers, openTimers, switchTimer, type Work } from "@/lib/timers";
+import { GENERAL, isGeneral, onJob, onRequest, parseWork, workHref, workValue, type Work } from "@/lib/time-work";
+import { GENERAL_WORK, createTimer, lockTimers, openTimers, switchTimer } from "@/lib/timers";
 
-function refreshTime(...jobIds: (string | null)[]) {
+type OnPage = Pick<Work, "jobId" | "requestId">;
+
+function refreshTime(...entries: OnPage[]) {
   revalidatePath("/", "layout"); // the running-timer bar is on every page
   revalidatePath("/time", "layout");
-  for (const jobId of Array.from(new Set(jobIds))) if (jobId) revalidatePath(`/jobs/${jobId}`);
+  for (const href of Array.from(new Set(entries.map(workHref)))) if (href) revalidatePath(href);
 }
 
 // Starts a timer, stopping the one that's running (Jobber does the same).
@@ -25,16 +27,16 @@ async function startTimer(userId: string, work: Work): Promise<boolean> {
   const stopped = await prisma.$transaction(async (tx) => {
     await lockTimers(tx, userId);
     const open = await openTimers(tx, userId);
-    if (open.some((e) => e.jobId === work.jobId && e.category === work.category)) return null;
+    if (open.some((e) => workValue(e) === workValue(work))) return null;
     await switchTimer(tx, userId, work, new Date());
-    return open.map((e) => e.jobId);
+    return open;
   });
   if (!stopped) return false;
-  refreshTime(work.jobId, ...stopped);
+  refreshTime(work, ...stopped);
   return true;
 }
 
-// The job or category chosen. A category has to be one from Settings, or the
+// The job, assessment or category chosen. A category has to be one from Settings, or the
 // one the entry already had.
 async function readWork(formData: FormData, current: string | null = null): Promise<Work | null> {
   const work = parseWork(str(formData, "work"));
@@ -52,7 +54,13 @@ async function requireTimeAccess(userId: string) {
 
 export async function clockIn(jobId: string) {
   const session = await requireSession();
-  await startTimer(session.userId, { jobId, category: null });
+  await startTimer(session.userId, onJob(jobId));
+}
+
+// Clock In on a request: time on its assessment.
+export async function clockInOnRequest(requestId: string) {
+  const session = await requireSession();
+  await startTimer(session.userId, onRequest(requestId));
 }
 
 // Clock In on Home: General time, until a job's timer is started.
@@ -61,7 +69,7 @@ export async function clockInGeneral() {
   await startTimer(session.userId, GENERAL_WORK);
 }
 
-// Clock In on the Timesheets page: choose the job or category and, for approvers, who
+// Clock In on the Timesheets page: choose the job, assessment or category and, for approvers, who
 // (managers clock in for their team).
 export async function clockInFromTimesheets(formData: FormData) {
   const session = await requireSession();
@@ -74,17 +82,17 @@ export async function clockInFromTimesheets(formData: FormData) {
   redirect("/time");
 }
 
-// Stops one timer. "Clock Out" means off the clock; only a job's Stop Timer
+// Stops one timer. "Clock Out" means off the clock; only a job's or request's Stop Timer
 // button (which sends `resume`) goes back to General time.
 export async function clockOut(timeEntryId: string, formData: FormData) {
   const { userId } = await prisma.timeEntry.findUniqueOrThrow({ where: { id: timeEntryId } });
   await requireTimeAccess(userId);
 
-  const { jobId, resumed } = await prisma.$transaction(async (tx) => {
+  const { entry, resumed } = await prisma.$transaction(async (tx) => {
     await lockTimers(tx, userId);
     const entry = await tx.timeEntry.findUniqueOrThrow({ where: { id: timeEntryId } });
     // Already stopped, e.g. in another tab: just show how things are now.
-    if (entry.clockOut) return { jobId: entry.jobId, resumed: false };
+    if (entry.clockOut) return { entry, resumed: false };
 
     const end = new Date(Math.max(Date.now(), entry.clockIn.getTime()));
     const minutes = Math.floor((end.getTime() - entry.clockIn.getTime()) / 60_000);
@@ -100,10 +108,11 @@ export async function clockOut(timeEntryId: string, formData: FormData) {
     });
     const resume = entry.resumeGeneral && formData.get("resume") === "on";
     if (resume) await createTimer(tx, userId, GENERAL_WORK, end);
-    return { jobId: entry.jobId, resumed: resume };
+    return { entry, resumed: resume };
   });
-  refreshTime(jobId);
-  if (resumed && jobId) redirect(`/jobs/${jobId}?timer=general`);
+  refreshTime(entry);
+  const href = workHref(entry);
+  if (resumed && href) redirect(`${href}?timer=general`);
 }
 
 // Clock Out on the bar shown on every page: whatever I'm timing, I'm done.
@@ -119,17 +128,15 @@ export async function clockOutNow() {
         data: { clockOut: new Date(Math.max(now, entry.clockIn.getTime())) },
       });
     }
-    return open.map((e) => e.jobId);
+    return open;
   });
   refreshTime(...stopped);
 }
 
 // ---- Adding and correcting entries by hand -------------------------------------
 
-type EntryInput = {
+type EntryInput = Work & {
   userId: string;
-  jobId: string | null;
-  category: string | null;
   clockIn: Date;
   clockOut: Date | null;
   breakMinutes: number;
@@ -209,7 +216,7 @@ export async function createTimeEntry(formData: FormData) {
     select: { laborCostPerHour: true },
   });
   await prisma.timeEntry.create({ data: { ...input, laborRate: person.laborCostPerHour } });
-  refreshTime(input.jobId);
+  refreshTime(input);
   redirect(dayHref(input));
 }
 
@@ -255,7 +262,7 @@ export async function updateTimeEntry(entryId: string, formData: FormData) {
       ? [prisma.timeEntry.update({ where: { id: before.id }, data: { clockOut: start } })]
       : [];
   await prisma.$transaction([saveEntry, ...moveGeneral]);
-  refreshTime(entry.jobId, input.jobId);
+  refreshTime(entry, input);
   redirect(back ?? dayHref(input));
 }
 
@@ -266,7 +273,7 @@ export async function deleteTimeEntry(entryId: string, back: string | null) {
     throw new Error("Approved time can only be deleted by someone who approves timesheets");
   }
   await prisma.timeEntry.delete({ where: { id: entryId } });
-  refreshTime(entry.jobId);
+  refreshTime(entry);
   redirect(readBack(back) ?? dayHref(entry));
 }
 

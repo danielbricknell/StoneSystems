@@ -170,3 +170,7 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
   which are gone from Jobber. Jobber differences left: none.
   - "Each visit" of job #657 is $210.96 less than its invoice #2368 from October. Not a mistake: Jobber's invoices up to #2390 take a discount off the
     untaxed lines first, those from December (#2397, #2403) share it. New invoices here follow the rule from December.
+- **2026-12-31** Time on assessments built in `claude/assessment-time` (Connor: yes); see the lists document. A time entry now has a `requestId`
+  beside `jobId` and `category`: always one of the three. The copy asks Jobber what each timer was for (`targetItem`). That it can be an
+  assessment isn't in the public documentation, so if Jobber refuses the question the copy goes on without it, those hours arrive as General
+  as before, and the Testing page says so. After merging: run a copy and check that page.

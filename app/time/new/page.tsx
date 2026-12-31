@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
+import { assessmentOptions } from "@/lib/assessment-options";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, isDateString } from "@/lib/time";
 import { GENERAL } from "@/lib/time-work";
@@ -17,7 +18,7 @@ export default async function NewTimeEntryPage({
 }) {
   const session = await requireSession();
   const canApprove = await hasPermission(session.userId, "approve_timesheets");
-  const [jobs, people, categories] = await Promise.all([
+  const [jobs, people, categories, assessments] = await Promise.all([
     prisma.job.findMany({
       where: { status: { not: "closed" } },
       orderBy: [{ customer: { name: "asc" } }, { title: "asc" }],
@@ -31,6 +32,7 @@ export default async function NewTimeEntryPage({
         })
       : undefined,
     getSetting("timesheets.categories"),
+    assessmentOptions("entry"),
   ]);
   const day = isDateString(searchParams.date) ? searchParams.date : businessDateString();
   const error = searchParams.error && TIME_ENTRY_ERRORS[searchParams.error];
@@ -50,11 +52,13 @@ export default async function NewTimeEntryPage({
           people={people}
           personName={session.fullName}
           jobs={jobs}
+          assessments={assessments}
           categories={categories}
           endRequired
           values={{
             userId: people?.some((p) => p.id === searchParams.person) ? searchParams.person! : session.userId,
             jobId: null,
+            requestId: null,
             category: GENERAL,
             clockIn: `${day}T08:00`,
             clockOut: null,

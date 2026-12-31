@@ -6,10 +6,9 @@
 
 import type { Prisma } from "@prisma/client";
 import { businessDateString, formatDateTime } from "./time";
-import { GENERAL, isGeneral, workTitle } from "./time-work";
+import { GENERAL, WITH_WORK, isGeneral, underCategory, workTitle, type Work } from "./time-work";
 
 type Tx = Prisma.TransactionClient;
-export type Work = { jobId: string | null; category: string | null };
 
 // Phones' clocks can be a little off (technical constant, not a setting).
 export const CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
@@ -29,7 +28,7 @@ export function openTimers(tx: Tx, userId: string) {
   return tx.timeEntry.findMany({
     where: { userId, clockOut: null },
     orderBy: { clockIn: "desc" },
-    include: { job: { select: { title: true } } },
+    include: WITH_WORK,
   });
 }
 
@@ -87,4 +86,4 @@ export async function switchTimer(
   });
 }
 
-export const GENERAL_WORK: Work = { jobId: null, category: GENERAL };
+export const GENERAL_WORK: Work = underCategory(GENERAL);

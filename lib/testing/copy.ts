@@ -453,21 +453,33 @@ const invoices: Stage<JobberInvoice> = {
   },
 };
 
+const TIME = "startAt endAt finalDuration ticking label timeSheetCategory note labourRate approved createdAt user { id name { full } } approvedBy { id } job { id jobNumber }";
+
+/** Our request for the assessment the time is on. */
+async function requestOfAssessment(tx: Tx, assessmentId: string) {
+  const link = await tx.testingLink.findFirst({
+    where: { kind: "request", localId: { not: null }, data: { path: ["assessment", "id"], equals: assessmentId } },
+    select: { localId: true },
+  });
+  return link?.localId ?? null;
+}
+
 const time: Stage<JobberTime> = {
   label: "hours",
   page: 100,
-  query: list(
-    "timeSheetEntries",
-    "startAt endAt finalDuration ticking label timeSheetCategory note labourRate approved createdAt user { id name { full } } approvedBy { id } job { id jobNumber }",
-  ),
+  query: list("timeSheetEntries", `${TIME} targetItem { __typename ... on Assessment { id } }`),
+  fallback: list("timeSheetEntries", TIME),
   async save(tx, entry, localId) {
     if (entry.ticking) return { wait: true };
     const userId = await ours(tx, "user", entry.user);
     if (!userId) return { problem: "Its team member couldn't be found." };
     const jobId = await ours(tx, "job", entry.job);
     if (entry.job && !jobId) return { problem: "Its job couldn't be found." };
+    const assessment = !jobId && entry.targetItem?.__typename === "Assessment" ? (entry.targetItem.id ?? null) : null;
+    const requestId = assessment ? await requestOfAssessment(tx, assessment) : null;
+    if (assessment && !requestId) return { problem: "Its assessment couldn't be found." };
     const id = localId ?? randomUUID();
-    const data = { userId, ...mapTime(entry, jobId), approvedBy: entry.approved ? await ours(tx, "user", entry.approvedBy) : null };
+    const data = { userId, ...mapTime(entry, jobId, requestId), approvedBy: entry.approved ? await ours(tx, "user", entry.approvedBy) : null };
     await tx.timeEntry.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(entry.createdAt) }, update: data });
     return { localId: id };
   },
@@ -600,8 +612,8 @@ async function quickBooksRead(runId: string): Promise<boolean> {
   }
 }
 
-// A field Jobber doesn't have, or doesn't let us see.
-const FIELD_PROBLEM = /doesn't exist on type|hidden due to permission|non-nullable field/i;
+// A field (or kind of record) Jobber doesn't have, or doesn't let us see.
+const FIELD_PROBLEM = /doesn't exist on type|hidden due to permission|non-nullable field|can't be spread inside|no such type/i;
 
 async function readPage(stage: Stage, after: string | null) {
   const variables = { first: stage.page, after };
