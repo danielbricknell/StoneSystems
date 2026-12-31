@@ -165,3 +165,8 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
 - **2026-12-31** Billing of recurring jobs built in `claude/recurring-billing` (Connor: yes); see the lists document. The copy now also asks
   Jobber for `invoiceSchedule` on jobs and `invoice` on visits. If Jobber refuses either field the copy goes on without it and says so on
   the Testing page. After merging: run a copy and check that page.
+  **Checked on the live site the same day (#78 is live):** Jobber gave both new fields. All 13 recurring jobs have their billing (month end or once
+  closed, all visit based), are Archived as in Jobber, and have the invoiced visits Jobber gives. The copy also deleted job #756 and invoice #2399,
+  which are gone from Jobber. Jobber differences left: none.
+  - "Each visit" of job #657 is $210.96 less than its invoice #2368 from October. Not a mistake: Jobber's invoices up to #2390 take a discount off the
+    untaxed lines first, those from December (#2397, #2403) share it. New invoices here follow the rule from December.
