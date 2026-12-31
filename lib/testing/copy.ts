@@ -694,6 +694,8 @@ export async function continueInBackground(origin: string, runId?: string): Prom
   const sent = fetch(`${host ? `https://${host}` : origin}/api/cron/testing-copy${runId ? `?run=${runId}` : ""}`, {
     headers: secret ? { authorization: `Bearer ${secret}` } : {},
     cache: "no-store",
+  }).then((res) => {
+    if (!res.ok) console.error("The daily copy couldn't carry on:", res.status);
   }).catch((err) => console.error("The daily copy couldn't carry on:", err));
   await Promise.race([sent, new Promise((resolve) => setTimeout(resolve, 2000))]);
 }

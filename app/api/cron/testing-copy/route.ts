@@ -3,9 +3,11 @@ import { continueCopy, continueInBackground, dailyCopyDue, startCopy } from "@/l
 
 // The daily copy of Jobber, a part at a time: each part asks for the next.
 // Started by the QuickBooks keep-alive. Does nothing when no copy is due.
+// Vercel stops requests that keep calling each other (on Dec 31, 2026 after
+// four), so the parts are nearly as long as it allows: one or two are enough.
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
-const PART_MS = 35_000;
+export const maxDuration = 300;
+const PART_MS = 220_000;
 
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;

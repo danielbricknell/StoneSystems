@@ -153,3 +153,6 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
 - **2026-12-30** The lists are live (#73). Connor: go ahead with assessments and recurring jobs. Assessments built in `claude/assessments`; recurring
   jobs come next, in their own pull request. The copy asks Jobber who is on an assessment; that field couldn't be checked in advance, so if Jobber
   doesn't have it the copy goes on without it and lists the problem on the Testing page.
+- **2026-12-31** Assessments are live (#74). The 4 AM copy started by itself but stopped after 4 parts, at the visits: each part calls the next, and
+  Vercel seems to cut such a chain off (no error is recorded; its Functions page shows exactly 4 runs). Parts now last up to 220 seconds
+  instead of 35, so one or two are enough, and a refused call is logged. Built in `claude/finish-daily-copy`. Check on Jan 1 that it finished.
