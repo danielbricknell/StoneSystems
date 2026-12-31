@@ -7,6 +7,7 @@ import { hasDate } from "./visits";
 
 type VisitLike = { startTime: Date | null; endTime: Date | null; status: string }; // no times: no date yet
 type JobLike = {
+  type: string;
   status: string;
   scheduledStart: Date | null;
   scheduledEnd: Date | null;
@@ -21,7 +22,7 @@ export const JOB_LIST_STATUSES = [
   { value: "unscheduled", label: "Unscheduled" },
   { value: "today", label: "Today" },
   { value: "upcoming", label: "Upcoming" },
-  { value: "ongoing", label: "Active" }, // open, past its start date, and never had a visit
+  { value: "ongoing", label: "Active" }, // a recurring job that has started, without visits
   { value: "archived", label: "Archived" },
 ] as const;
 
@@ -67,9 +68,11 @@ export function jobListStatus(job: JobLike, now = new Date()): JobListStatus {
   const tomorrow = startOfBusinessDay(addCalendarDays(today, 1));
   if (job.appointments.length === 0) {
     if (!job.scheduledStart) return "unscheduled";
-    // Given dates but no visits. With no visit to miss it's never late: as in
-    // Jobber it's just active once those dates have passed.
-    if ((job.scheduledEnd ?? job.scheduledStart) < startOfBusinessDay(today)) return "ongoing";
+    // Given dates but no visits. With no visit to miss it's never late: once
+    // those dates have passed there's a next step to choose, as in Jobber. A
+    // recurring one ("As needed") is active from the day after it starts.
+    if ((job.scheduledEnd ?? job.scheduledStart) < startOfBusinessDay(today)) return "action_required";
+    if (job.type === "recurring" && job.scheduledStart < startOfBusinessDay(today)) return "ongoing";
     return job.scheduledStart < tomorrow ? "today" : "upcoming";
   }
 

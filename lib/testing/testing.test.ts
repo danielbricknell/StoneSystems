@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressText, invoiceFacts, jobType, quoteStatus, requestStatus, jobDiscount, jobStatus, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes, partsOfRate, roundedLines, sharesDiscount, wholeNumber } from "./map";
+import { addressText, invoiceFacts, jobType, quoteStatus, requestStatus, jobDiscount, jobStatus, mapLine, mapPayments, mapPricing, mapQuoteLine, mapSchedule, mapTime, mapVisitTimes, partsOfRate, roundedLines, sharesDiscount, wholeNumber } from "./map";
 import { compareHours, compareInvoice, compareJobStatus, compareTotals, compareVisitStatus, compareQuickBooks, compareRequestStatus, matchByNumber, paymentsToBring } from "./compare";
 import { nextFinding, type Finding } from "./findings";
 
@@ -93,7 +93,8 @@ test("statuses", () => {
   assert.deepEqual(compareVisitStatus(undated, "UNSCHEDULED", now), []);
   assert.deepEqual(compareVisitStatus({ ...undated, status: "done" }, "COMPLETED", now), []);
   const past = new Date("2026-12-08T14:00:00Z");
-  assert.deepEqual(compareJobStatus({ ...job(), scheduledStart: past, scheduledEnd: past }, "active", now), []);
+  assert.deepEqual(compareJobStatus({ ...job(), scheduledStart: past, scheduledEnd: past }, "action_required", now), []);
+  assert.deepEqual(compareJobStatus({ ...job(), type: "recurring", scheduledStart: past, scheduledEnd: now }, "active", now), []);
   assert.deepEqual(compareVisitStatus(visit("2026-12-28", "done"), "COMPLETED", now), []);
   assert.deepEqual(compareVisitStatus(visit("2026-12-29"), "ACTIVE", new Date("2026-12-29T15:00:00Z")), []);
   assert.equal(compareVisitStatus(visit("2026-12-28"), "COMPLETED", now)[0]!.ours, "Late");
@@ -224,4 +225,26 @@ test("an invoice against the real QuickBooks", () => {
   assert.deepEqual(fields({}, { TotalAmt: 0, Balance: 0, PrivateNote: "Voided" }), ["Status"]);
   assert.deepEqual(fields({ status: "void" }, { TotalAmt: 0, Balance: 0, PrivateNote: "Voided" }), []);
   assert.deepEqual(fields({ status: "void" }, {}), ["Status"]);
+});
+
+test("how a recurring job repeats", () => {
+  const schedule = (calendarRule: string | null, over = {}) =>
+    mapSchedule({
+      jobType: "RECURRING",
+      visitSchedule: {
+        startDate: "2026-12-08T05:00:00Z", startTime: "2026-12-31T13:30:00Z", endDate: "2026-12-24T04:59:59Z", endTime: "2026-12-31T22:00:00Z",
+        recurrenceSchedule: calendarRule === null ? null : { calendarRule }, ...over,
+      },
+    });
+  const base = { start: "2026-12-08", last: "2026-12-23", times: { start: "08:30", end: "17:00" } };
+  assert.deepEqual(schedule("FREQ=DAILY"), { ...base, repeat: { every: 1, unit: "day", weekdays: [] } });
+  assert.deepEqual(schedule("FREQ=WEEKLY;INTERVAL=2;BYDAY=FR,MO"), { ...base, repeat: { every: 2, unit: "week", weekdays: [1, 5] } });
+  assert.deepEqual(schedule("FREQ=MONTHLY;BYMONTHDAY=8")?.repeat, { every: 1, unit: "month", weekdays: [] });
+  assert.deepEqual(schedule(null), { ...base, repeat: null });
+  assert.equal(schedule("FREQ=DAILY", { startTime: null, endTime: null })?.times, null);
+  // Ones we can't follow.
+  assert.equal(schedule("FREQ=MONTHLY;BYDAY=2TU"), null);
+  assert.equal(schedule("FREQ=MONTHLY;BYMONTHDAY=15"), null);
+  assert.equal(schedule("FREQ=HOURLY"), null);
+  assert.equal(mapSchedule({ jobType: "ONE_OFF", visitSchedule: null }), null);
 });

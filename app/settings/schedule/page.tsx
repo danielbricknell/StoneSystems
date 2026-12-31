@@ -14,6 +14,7 @@ export default async function ScheduleSettingsPage({
 }) {
   const settings = await getSetting("schedule.view");
   const { min, max } = SCHEDULE_LIMITS.visitMinutes;
+  const months = SCHEDULE_LIMITS.recurringMonths;
 
   return (
     <>
@@ -29,7 +30,7 @@ export default async function ScheduleSettingsPage({
       {searchParams.error && (
         <p className="notice notice-danger" role="alert">
           Not saved. The day has to end after it starts, and a visit needs a start time and a length of{" "}
-          {min} to {max} minutes.
+          {min} to {max} minutes. A recurring job lasts {months.min} to {months.max} months.
         </p>
       )}
 
@@ -86,6 +87,23 @@ export default async function ScheduleSettingsPage({
           </div>
         </div>
         <p className="meta">Used when an unscheduled job is dragged onto the schedule.</p>
+
+        <p className="section-title">New recurring jobs</p>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="recurringMonths">End after (months)</label>
+            <input
+              id="recurringMonths"
+              name="recurringMonths"
+              type="number"
+              min={months.min}
+              max={months.max}
+              required
+              defaultValue={settings.recurringMonths}
+            />
+          </div>
+        </div>
+        <p className="meta">What the form starts with. It can be changed on each job.</p>
         <div>
           <button type="submit" className="btn">
             Save

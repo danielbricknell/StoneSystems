@@ -316,6 +316,9 @@ model Job {
   parentJobId     String?       @map("parent_job_id") @db.Uuid
   scheduledStart  DateTime?     @map("scheduled_start")
   scheduledEnd    DateTime?     @map("scheduled_end")
+  // Only a recurring job: how its visits repeat (lib/recurrence.ts). Those
+  // copied from Jobber have none, just their visits.
+  visitSchedule   Json?         @map("visit_schedule")
   actualStart     DateTime?     @map("actual_start")
   actualEnd       DateTime?     @map("actual_end")
   // Discount, then tax on what's left of the taxable lines (lib/totals.ts).

@@ -24,6 +24,7 @@ import {
 import { clockIn, clockOut } from "../../time/actions";
 import { createInvoice, removePaymentSchedule, savePaymentSchedule } from "../../invoices/actions";
 import { PaymentSchedule } from "./PaymentSchedule";
+import { FinishJobButton } from "./FinishJobButton";
 import { ScheduleForm } from "./ScheduleForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { LineItemsTable } from "@/components/LineItemsTable";
@@ -38,12 +39,13 @@ import { laborCost, lineItemsCost } from "@/lib/job-costs";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { editStartHref } from "@/lib/time-back";
 import { APPROVAL_LABELS, isGeneral, workTitle } from "@/lib/time-work";
+import { describeRepeat, storedSchedule } from "@/lib/recurrence";
 import { isActive, scheduleState } from "@/lib/payment-schedule";
 import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
-import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, jobTypeLabel, visitIsLate, visitIsUnscheduled } from "@/lib/work-status";
+import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, jobTypeLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
-import { businessDateString, formatCalendarDate, formatDateTime, formatTime } from "@/lib/time";
+import { businessDateString, formatCalendarDate, formatDate, formatDateTime, formatTime } from "@/lib/time";
 import { WITH_TEAM, hasDate, teamNames, usualHours, visitEnd, visitStart, visitWhen } from "@/lib/visits";
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
@@ -139,6 +141,9 @@ export default async function JobDetailPage({
   const profit = price - materialCost - laborTotal - expenseTotal;
 
   const listStatus = jobListStatus(job);
+  const openVisits = job.appointments.filter(visitIsOpen).length;
+  const recurring = job.type === "recurring";
+  const repeats = recurring ? storedSchedule(job.visitSchedule) : null;
   const isArchived = listStatus === "archived";
   const canDelete =
     job.timeEntries.length + job.invoices.length + job.expenses.length + job.attachments.length + job.notes.length === 0;
@@ -157,18 +162,19 @@ export default async function JobDetailPage({
             </Link>
             <MoreMenu>
               {(job.status === "completed" || job.status === "closed") && (
-                <form action={setJobStatus.bind(null, job.id, "scheduled")}>
+                <form action={setJobStatus.bind(null, job.id, "scheduled", undefined)}>
                   <button type="submit" className="row-menu-item">
                     Reopen Job
                   </button>
                 </form>
               )}
               {job.status !== "closed" && (
-                <form action={setJobStatus.bind(null, job.id, "closed")}>
-                  <button type="submit" className="row-menu-item">
-                    Close Job
-                  </button>
-                </form>
+                <FinishJobButton
+                  label="Close Job"
+                  className="row-menu-item"
+                  openVisits={openVisits}
+                  finish={setJobStatus.bind(null, job.id, "closed")}
+                />
               )}
               <form action={createSimilarJob.bind(null, job.id)}>
                 <button type="submit" className="row-menu-item">
@@ -193,11 +199,7 @@ export default async function JobDetailPage({
               </form>
             ) : (
               job.status !== "invoiced" && (
-                <form action={setJobStatus.bind(null, job.id, "completed")}>
-                  <button type="submit" className="btn">
-                    Complete Job
-                  </button>
-                </form>
+                <FinishJobButton label="Complete Job" className="btn" openVisits={openVisits} finish={setJobStatus.bind(null, job.id, "completed")} />
               )
             )}
           </div>
@@ -255,14 +257,22 @@ export default async function JobDetailPage({
           <dl className="detail-list">
             <dt>Job type</dt>
             <dd>{jobTypeLabel(job.type)}</dd>
+            {repeats && (
+              <>
+                <dt>Repeats</dt>
+                <dd>{describeRepeat(repeats)}</dd>
+              </>
+            )}
             <dt>Starts</dt>
-            <dd>{job.appointments[0]
+            <dd>{recurring && job.scheduledStart
+                ? formatDate(job.scheduledStart)
+                : job.appointments[0]
                 ? visitStart(job.appointments[0])
                 : job.scheduledStart
                   ? formatDateTime(job.scheduledStart)
                   : "—"}</dd>
             <dt>Ends</dt>
-            <dd>{lastVisit ? visitEnd(lastVisit) : job.scheduledEnd ? formatDateTime(job.scheduledEnd) : "—"}</dd>
+            <dd>{recurring && job.scheduledEnd ? formatDate(job.scheduledEnd) : lastVisit ? visitEnd(lastVisit) : job.scheduledEnd ? formatDateTime(job.scheduledEnd) : "—"}</dd>
             {canViewFinancials && job.quotes[0] && (
               <>
                 <dt>From quote</dt>
@@ -360,6 +370,13 @@ export default async function JobDetailPage({
 
       <div className="card">
         <p className="section-title">Scheduled visits</p>
+        {recurring && canEditJobs && !isArchived && (
+          <p className="no-print">
+            <Link href={`/jobs/${job.id}/visits`} className="btn btn-secondary">
+              {job.appointments.length > 0 ? "Edit All Visits" : "Schedule Visits"}
+            </Link>
+          </p>
+        )}
         {job.appointments.length === 0 ? (
           <p className="empty">Not scheduled yet.</p>
         ) : (

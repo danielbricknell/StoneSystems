@@ -9,10 +9,11 @@ import { hasPermission, requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
 import { str } from "@/lib/form-data";
 import { syncJobBilling } from "@/lib/job-billing";
-import { syncJobSchedule } from "@/lib/job-schedule";
+import { setVisitSchedule, syncJobSchedule } from "@/lib/job-schedule";
 import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
 import { pricingOf, readPricing, taxAfterMove, taxFor } from "@/lib/pricing";
-import { teamFrom, userIdsFrom, visitTimesFrom } from "@/lib/visit-form";
+import { SCHEDULE_PROBLEMS } from "@/lib/recurrence";
+import { teamFrom, userIdsFrom, visitScheduleFrom, visitTimesFrom } from "@/lib/visit-form";
 
 function refreshJob(jobId: string) {
   revalidatePath(`/jobs/${jobId}`);
@@ -20,6 +21,9 @@ function refreshJob(jobId: string) {
   revalidatePath("/schedule");
   revalidatePath("/customers", "layout");
 }
+
+// Saving a long recurring job's visits can take more than the usual 5 seconds.
+const MANY_VISITS = { timeout: 30_000 };
 
 async function requireOwnProperty(customerId: string, propertyId: string) {
   const property = await prisma.property.findFirst({ where: { id: propertyId, customerId } });
@@ -38,12 +42,18 @@ export async function createJob(formData: FormData) {
   }
   await requireOwnProperty(customerId, propertyId);
 
+  // A recurring job gets all of its visits at once.
+  const recurring = str(formData, "type") === "recurring";
+  const schedule = recurring ? visitScheduleFrom(formData) : null;
+  if (typeof schedule === "string") throw new Error(SCHEDULE_PROBLEMS[schedule]);
+
   // Given dates, or "Schedule later", the job gets its first visit; with nobody
   // picked it's unassigned, as in Jobber.
   const instructions = str(formData, "instructions");
   const wantsVisit =
-    formData.get("later") !== null ||
-    !!str(formData, "startTime") || !!str(formData, "endTime") || !!instructions || userIdsFrom(formData).length > 0;
+    !recurring &&
+    (formData.get("later") !== null ||
+      !!str(formData, "startTime") || !!str(formData, "endTime") || !!instructions || userIdsFrom(formData).length > 0);
   const times = wantsVisit ? visitTimesFrom(formData) : null;
   if (times === "missing") throw new Error("The visit needs a start and an end");
   if (times === "times") throw new Error("The visit has to end after it starts");
@@ -54,17 +64,19 @@ export async function createJob(formData: FormData) {
       data: {
         customerId,
         propertyId,
+        type: recurring ? "recurring" : "one_off",
         title,
         description: str(formData, "description"),
         ...tax,
       },
     });
+    if (schedule) await setVisitSchedule(tx, created.id, schedule, { instructions, userIds: userIdsFrom(formData) });
     if (times) {
       await tx.appointment.create({ data: { jobId: created.id, ...times, instructions, team: teamFrom(formData) } });
       await syncJobSchedule(tx, created.id);
     }
     return created;
-  });
+  }, MANY_VISITS);
 
   refreshJob(job.id);
   redirect(`/jobs/${job.id}`);
@@ -210,11 +222,18 @@ export async function deleteJobLineItem(jobId: string, itemId: string) {
 // "scheduled" reopens it.
 const SETTABLE: JobStatus[] = ["scheduled", "completed", "closed"];
 
-export async function setJobStatus(jobId: string, status: JobStatus) {
+// `openVisits`: what happens to visits that aren't completed, when it's finished.
+export async function setJobStatus(jobId: string, status: JobStatus, openVisits?: "complete" | "remove") {
   await requirePermission("edit_jobs");
   if (!SETTABLE.includes(status)) throw new Error("Unknown job status");
   await prisma.$transaction(async (tx) => {
     await tx.job.update({ where: { id: jobId }, data: { status } });
+    const open = { jobId, status: { not: "done" as const } };
+    if (status !== "scheduled" && openVisits === "complete") await tx.appointment.updateMany({ where: open, data: { status: "done" } });
+    if (status !== "scheduled" && openVisits === "remove") {
+      await tx.appointment.deleteMany({ where: open });
+      await syncJobSchedule(tx, jobId);
+    }
     if (status === "completed") await syncJobBilling(tx, jobId); // may be invoiced in parts already
   });
   refreshJob(jobId);
@@ -249,6 +268,19 @@ export async function scheduleJob(jobId: string, formData: FormData) {
     await syncJobSchedule(tx, jobId);
   });
   refreshJob(jobId);
+}
+
+/** Jobber's "Edit All Visits" of a recurring job. */
+export async function updateIncompleteVisits(jobId: string, formData: FormData) {
+  await requirePermission("edit_jobs");
+  const schedule = visitScheduleFrom(formData);
+  if (typeof schedule === "string") redirect(`/jobs/${jobId}/visits?error=${schedule}`);
+  await prisma.$transaction(async (tx) => {
+    await tx.job.findFirstOrThrow({ where: { id: jobId, type: "recurring" }, select: { id: true } });
+    await setVisitSchedule(tx, jobId, schedule, { instructions: str(formData, "instructions"), userIds: userIdsFrom(formData) });
+  }, MANY_VISITS);
+  refreshJob(jobId);
+  redirect(`/jobs/${jobId}`);
 }
 
 export async function updateAppointment(appointmentId: string, jobId: string, formData: FormData) {

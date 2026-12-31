@@ -34,7 +34,7 @@ Payment methods were done in PR #72.
 - Time tracked on a request. In Jobber the crew can clock in on an assessment, and its hours are on the request under
   Labor. Here time is on a job or a category only, so copied hours like that arrive as General.
 - A request's salesperson, checklists and line items. "Needs approval", which comes from online booking.
-- Making a recurring job here. The copied ones are shown, with their visits.
+- Billing a recurring job per visit or at a fixed price, with its invoice reminders. Next, in its own pull request.
 - Reasons for archiving a quote or voiding an invoice; lead source, title and tags on a customer.
 
 ## Assessments (built December 30)
@@ -43,6 +43,17 @@ A request can have an on-site assessment, as in Jobber: instructions, date and t
 a team. It's on the Schedule (new filter: Type), in My Visits and among today's visits on Home. The request's status follows from it:
 Unscheduled, Today, Upcoming, Overdue, Assessment complete. Converting or archiving a request completes it.
 Several requests in Jobber turned out to have had one (all completed), so the copy brings them too.
+
+## Recurring jobs (built December 31)
+
+New Job has One-off and Recurring. A recurring job has a start date, times (or Anytime), how it repeats and an end; its visits are made at once.
+"Edit All Visits" changes the ones that aren't completed. Completing or closing a job with open visits asks whether to complete or remove them.
+
+- A visit that isn't completed and is older than the last completed one keeps its day; only its times, team and instructions change.
+- "Monthly on the 31st" falls on the last day of a shorter month. What Jobber does then wasn't checked.
+- The copy brings Jobber's own rule (`visitSchedule`, "FREQ=DAILY"). A rule we can't follow is left out; the visits come either way.
+- Job #756 (recurring, over, no visits) went from Active to Action required in Jobber by December 31. Ours now says the same: Action required
+  once its dates have passed, Active while it runs without visits.
 
 ## Read in the account
 

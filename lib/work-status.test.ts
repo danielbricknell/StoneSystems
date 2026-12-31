@@ -7,7 +7,7 @@ const now = new Date("2026-12-29T17:00:00Z");
 const on = (day: string, status = "scheduled") => ({ startTime: new Date(`${day}T14:00:00Z`), endTime: new Date(`${day}T16:00:00Z`), status });
 const undated = (status = "scheduled") => ({ ...NO_DATE, status });
 const job = (appointments: (ReturnType<typeof on> | ReturnType<typeof undated>)[], dates: [string, string] | null = null) => ({
-  status: "scheduled", appointments,
+  type: "one_off", status: "scheduled", appointments,
   scheduledStart: dates && new Date(`${dates[0]}T14:00:00Z`), scheduledEnd: dates && new Date(`${dates[1]}T16:00:00Z`),
 });
 const status = (...args: Parameters<typeof job>) => jobListStatus(job(...args), now);
@@ -37,11 +37,15 @@ test("a visit is late once it has ended, its job only the next day", () => {
   assert.equal(jobListStatus(job([visit]), new Date("2026-12-30T05:00:00Z")), "late");
 });
 
-test("a job that never had a visit is active after its dates, not late", () => {
-  assert.equal(status([], ["2026-12-08", "2026-12-09"]), "ongoing");
+test("a job that never had a visit is never late", () => {
+  assert.equal(status([], ["2026-12-08", "2026-12-09"]), "action_required");
   assert.equal(status([], ["2026-12-28", "2026-12-30"]), "today");
   assert.equal(status([], ["2026-12-30", "2026-12-31"]), "upcoming");
   assert.equal(status([]), "unscheduled");
+  const asNeeded = (...dates: [string, string]) => jobListStatus({ ...job([], dates), type: "recurring" }, now);
+  assert.equal(asNeeded("2026-12-28", "2027-06-30"), "ongoing");
+  assert.equal(asNeeded("2026-12-29", "2027-06-30"), "today");
+  assert.equal(asNeeded("2026-12-08", "2026-12-09"), "action_required");
 });
 
 test("the date in the list comes from visits that have one", () => {

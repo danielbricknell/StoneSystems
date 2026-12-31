@@ -13,7 +13,7 @@ import { countedLines, totalsFor } from "../totals";
 import { getSetting, lockTaxRates, setSetting } from "../settings";
 import { jobberConnection, jobberRead } from "./jobber";
 import {
-  addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, jobType, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapTime, mapVisitTimes,
+  addressText, invoiceFacts, invoiceJobs, jobDiscount, jobStatus, jobType, mapExpense, mapLine, mapPayments, mapPricing, mapQuoteLine, mapSchedule, mapTime, mapVisitTimes,
   partsOfRate, quoteStatus, requestStatus, sharesDiscount, wholeNumber,
   type JobberClient, type JobberExpense, type JobberInvoice, type JobberJob, type JobberPricing, type JobberProperty, type JobberQuote, type JobberRequest, type JobberTaxRate, type JobberTime,
   type JobberUser, type JobberVisit,
@@ -305,14 +305,19 @@ const quotes: Stage<JobberQuote> = {
   },
 };
 
+// `schedule` is asked for only while Jobber knows it.
+const jobFields = (schedule: string) =>
+  `jobNumber title instructions jobStatus jobType billingType startAt endAt completedAt createdAt jobberWebUri total ${schedule}
+   client { id } quote { id } request { id } ${TAX} ${LINES.replace("OPTIONAL", "")}`;
+
 const jobs: Stage<JobberJob> = {
   label: "jobs",
   page: 10,
-  query: list(
-    "jobs",
-    `jobNumber title instructions jobStatus jobType billingType startAt endAt completedAt createdAt jobberWebUri total
-     client { id } quote { id } request { id } ${TAX} ${LINES.replace("OPTIONAL", "")}`,
-  ),
+  query: list("jobs", jobFields("visitSchedule { startDate startTime endDate endTime recurrenceSchedule { calendarRule } }")),
+  fallback: list("jobs", jobFields("")),
+  // Its hours come with today's date, so they'd look changed every day.
+  answers: ["visitSchedule"],
+  answerAs: (job) => ({ schedule: mapSchedule(job) }),
   async save(tx, job, localId) {
     const full = tooManyLines(job);
     if (full) return full;
@@ -328,7 +333,7 @@ const jobs: Stage<JobberJob> = {
     const pricing = { ...tax, ...jobDiscount(lines, job, quote) };
     const data = {
       number: job.jobNumber, customerId, propertyId, type: jobType(job.jobType), status: jobStatus(job), title: job.title?.trim() || `Job #${job.jobNumber}`,
-      description: job.instructions, scheduledStart: job.startAt ? new Date(job.startAt) : null, scheduledEnd: job.endAt ? new Date(job.endAt) : null,
+      description: job.instructions, ...(job.visitSchedule === undefined ? {} : { visitSchedule: mapSchedule(job) ?? Prisma.DbNull }), scheduledStart: job.startAt ? new Date(job.startAt) : null, scheduledEnd: job.endAt ? new Date(job.endAt) : null,
       actualEnd: job.completedAt ? new Date(job.completedAt) : null, ...pricing, ...exactTax(lines, pricing, job.taxDetails?.totalTaxAmount ?? 0),
     };
     await tx.job.upsert({ where: { id }, create: { id, ...data, createdAt: new Date(job.createdAt) }, update: data });
@@ -592,12 +597,12 @@ async function readPage(stage: Stage, after: string | null) {
   const variables = { first: stage.page, after };
   try {
     const answer = await jobberRead<Record<string, Page<{ id: string }>>>(stage.query, variables);
-    if (stage.fallback) await settleError("fields");
+    if (stage.fallback) await settleError(`fields: ${stage.label}`);
     return answer;
   } catch (err) {
     if (!stage.fallback || !(err instanceof Error) || !/doesn't exist on type/.test(err.message)) throw err;
     console.error(`Reading ${stage.label} without a field Jobber doesn't have:`, err.message);
-    await reportProblem("fields", `Copying ${stage.label}`, err.message);
+    await reportProblem(`fields: ${stage.label}`, `Copying ${stage.label}`, err.message);
     return jobberRead<Record<string, Page<{ id: string }>>>(stage.fallback, variables);
   }
 }

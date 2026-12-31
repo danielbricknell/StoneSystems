@@ -104,9 +104,10 @@ export type ScheduleSettings = {
   dayEndHour: number; // last hour shown in Day view
   visitStart: string; // "HH:MM": start time given to a job dragged onto a day
   visitMinutes: number; // length given to a new visit
+  recurringMonths: number; // how long a new recurring job runs
 };
 
-export const SCHEDULE_LIMITS = { visitMinutes: { min: 15, max: 1440 } } as const;
+export const SCHEDULE_LIMITS = { visitMinutes: { min: 15, max: 1440 }, recurringMonths: { min: 1, max: 60 } } as const;
 
 // Sales tax rates to choose from (Settings → Billing & Taxes). A rate is copied
 // onto each quote, job and invoice, so changing it here only affects new ones.
@@ -239,6 +240,7 @@ const DEFINITIONS = {
       dayEndHour: 18,
       visitStart: "08:00",
       visitMinutes: 120,
+      recurringMonths: 6,
     } as ScheduleSettings,
     parse: (raw: unknown) => {
       if (!raw || typeof raw !== "object") return null;
@@ -248,6 +250,10 @@ const DEFINITIONS = {
       const { min, max } = SCHEDULE_LIMITS.visitMinutes;
       const visitMinutes = wholeNumberIn(input.visitMinutes, min, max);
       const visitStart = typeof input.visitStart === "string" ? input.visitStart : "";
+      // Settings saved before recurring jobs don't have this one.
+      const months = SCHEDULE_LIMITS.recurringMonths;
+      const recurringMonths = input.recurringMonths === undefined ? 6 : wholeNumberIn(input.recurringMonths, months.min, months.max);
+      if (recurringMonths === null) return null;
       if (dayStartHour === null || dayEndHour === null || visitMinutes === null) return null;
       if (dayEndHour <= dayStartHour || !/^([01]\d|2[0-3]):[0-5]\d$/.test(visitStart)) return null;
       return {
@@ -256,6 +262,7 @@ const DEFINITIONS = {
         dayEndHour,
         visitStart,
         visitMinutes,
+        recurringMonths,
       };
     },
   } as Definition<ScheduleSettings>,

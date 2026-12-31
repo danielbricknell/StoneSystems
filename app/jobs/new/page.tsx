@@ -5,6 +5,7 @@ import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { createJob } from "../actions";
 import { getSetting } from "@/lib/settings";
+import { businessDateString } from "@/lib/time";
 import { usualHours } from "@/lib/visits";
 import { JobForm } from "./JobForm";
 
@@ -45,6 +46,8 @@ export default async function NewJobPage({ searchParams }: { searchParams: { cus
           customers={customers}
           team={team}
           usual={usualHours(settings)}
+          recurringMonths={settings.recurringMonths}
+          today={businessDateString()}
           initialCustomerId={initial}
           action={createJob}
           cancelHref={initial ? `/customers/${initial}` : "/jobs"}
