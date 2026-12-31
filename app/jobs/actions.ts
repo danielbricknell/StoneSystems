@@ -8,11 +8,12 @@ import { requireSession } from "@/lib/auth";
 import { hasPermission, requirePermission } from "@/lib/permissions";
 import { saveUploadedFile } from "@/lib/storage";
 import { str } from "@/lib/form-data";
-import { syncJobBilling } from "@/lib/job-billing";
+import { billedAsRecurring, planReminders, syncJobBilling, visitsChanged } from "@/lib/job-billing";
 import { setVisitSchedule, syncJobSchedule } from "@/lib/job-schedule";
 import { lineItemCost, lineItemData, newLineItemsData } from "@/lib/line-items";
 import { pricingOf, readPricing, taxAfterMove, taxFor } from "@/lib/pricing";
 import { SCHEDULE_PROBLEMS } from "@/lib/recurrence";
+import { isReminderDay, readBilling, reminderIsOpen, storedBilling } from "@/lib/recurring-billing";
 import { teamFrom, userIdsFrom, visitScheduleFrom, visitTimesFrom } from "@/lib/visit-form";
 
 function refreshJob(jobId: string) {
@@ -24,6 +25,15 @@ function refreshJob(jobId: string) {
 
 // Saving a long recurring job's visits can take more than the usual 5 seconds.
 const MANY_VISITS = { timeout: 30_000 };
+
+/** From BillingFields. */
+function billingFrom(formData: FormData) {
+  try {
+    return readBilling(JSON.parse(str(formData, "billing") ?? "null"));
+  } catch {
+    return null;
+  }
+}
 
 async function requireOwnProperty(customerId: string, propertyId: string) {
   const property = await prisma.property.findFirst({ where: { id: propertyId, customerId } });
@@ -46,6 +56,8 @@ export async function createJob(formData: FormData) {
   const recurring = str(formData, "type") === "recurring";
   const schedule = recurring ? visitScheduleFrom(formData) : null;
   if (typeof schedule === "string") throw new Error(SCHEDULE_PROBLEMS[schedule]);
+  const billing = recurring ? billingFrom(formData) : null;
+  if (recurring && !billing) throw new Error("Choose how the job is billed");
 
   // Given dates, or "Schedule later", the job gets its first visit; with nobody
   // picked it's unassigned, as in Jobber.
@@ -67,10 +79,14 @@ export async function createJob(formData: FormData) {
         type: recurring ? "recurring" : "one_off",
         title,
         description: str(formData, "description"),
+        ...(billing ? { billing } : {}),
         ...tax,
       },
     });
-    if (schedule) await setVisitSchedule(tx, created.id, schedule, { instructions, userIds: userIdsFrom(formData) });
+    if (schedule) {
+      await setVisitSchedule(tx, created.id, schedule, { instructions, userIds: userIdsFrom(formData) });
+      await planReminders(tx, created.id, schedule.start);
+    }
     if (times) {
       await tx.appointment.create({ data: { jobId: created.id, ...times, instructions, team: teamFrom(formData) } });
       await syncJobSchedule(tx, created.id);
@@ -130,6 +146,7 @@ export async function createSimilarJob(jobId: string) {
       type: job.type,
       title: job.title,
       description: job.description,
+      ...(job.type === "recurring" ? { billing: storedBilling(job.billing) } : {}),
       ...pricingOf(job),
       lineItems: {
         create: job.lineItems.map((item) => ({
@@ -235,6 +252,7 @@ export async function setJobStatus(jobId: string, status: JobStatus, openVisits?
       await syncJobSchedule(tx, jobId);
     }
     if (status === "completed") await syncJobBilling(tx, jobId); // may be invoiced in parts already
+    else await visitsChanged(tx, jobId);
   });
   refreshJob(jobId);
 }
@@ -249,6 +267,7 @@ export async function reopenJob(jobId: string) {
       include: { _count: { select: { appointments: true } } },
     });
     if (job._count.appointments > 0) await syncJobSchedule(tx, jobId);
+    await visitsChanged(tx, jobId);
   });
   refreshJob(jobId);
 }
@@ -276,8 +295,10 @@ export async function updateIncompleteVisits(jobId: string, formData: FormData) 
   const schedule = visitScheduleFrom(formData);
   if (typeof schedule === "string") redirect(`/jobs/${jobId}/visits?error=${schedule}`);
   await prisma.$transaction(async (tx) => {
-    await tx.job.findFirstOrThrow({ where: { id: jobId, type: "recurring" }, select: { id: true } });
+    const job = await tx.job.findFirstOrThrow({ where: { id: jobId, type: "recurring" }, select: { scheduledStart: true } });
     await setVisitSchedule(tx, jobId, schedule, { instructions: str(formData, "instructions"), userIds: userIdsFrom(formData) });
+    // Given its first dates, also the reminders that would have been due by now.
+    await planReminders(tx, jobId, job.scheduledStart ? undefined : schedule.start);
   }, MANY_VISITS);
   refreshJob(jobId);
   redirect(`/jobs/${jobId}`);
@@ -300,6 +321,7 @@ export async function updateAppointment(appointmentId: string, jobId: string, fo
       },
     });
     await syncJobSchedule(tx, jobId);
+    await visitsChanged(tx, jobId);
   });
   refreshJob(jobId);
   redirect(`/jobs/${jobId}`);
@@ -314,9 +336,12 @@ export async function setVisitDone(appointmentId: string, jobId: string, done: b
     include: { team: true },
   });
   if (!visit.team.some((member) => member.userId === session.userId)) await requirePermission("edit_jobs");
-  await prisma.appointment.update({
-    where: { id: visit.id },
-    data: { status: done ? "done" : "scheduled" },
+  await prisma.$transaction(async (tx) => {
+    await tx.appointment.update({
+      where: { id: visit.id },
+      data: { status: done ? "done" : "scheduled" },
+    });
+    await visitsChanged(tx, jobId);
   });
   refreshJob(jobId);
 }
@@ -330,6 +355,49 @@ export async function removeAppointment(appointmentId: string, jobId: string) {
   });
   refreshJob(jobId);
   redirect(`/jobs/${jobId}`);
+}
+
+// ---- Billing of a recurring job ------------------------------------------------------
+
+export async function updateJobBilling(jobId: string, formData: FormData) {
+  await requirePermission("view_financials");
+  const billing = billingFrom(formData);
+  if (!billing) redirect(`/jobs/${jobId}?error=billing#billing`);
+  await prisma.$transaction(async (tx) => {
+    const job = await tx.job.findFirstOrThrow({ where: { id: jobId, type: "recurring" }, include: { invoiceReminders: { include: { invoice: true } } } });
+    const before = storedBilling(job.billing);
+    await tx.job.update({ where: { id: jobId }, data: { billing } });
+    // Another frequency starts afresh from today; what's done stays, and so do reminders someone added.
+    if (before.frequency !== billing.frequency || JSON.stringify(before.repeat) !== JSON.stringify(billing.repeat)) {
+      const old = job.invoiceReminders.filter((r) => r.kind !== "manual" && reminderIsOpen(r)).map((r) => r.id);
+      await tx.jobInvoiceReminder.deleteMany({ where: { id: { in: old } } });
+    }
+    await planReminders(tx, jobId);
+  });
+  refreshJob(jobId);
+  redirect(`/jobs/${jobId}#billing`);
+}
+
+export async function addInvoiceReminder(jobId: string, formData: FormData) {
+  await requirePermission("view_financials");
+  const dueOn = str(formData, "dueOn");
+  if (!isReminderDay(dueOn)) redirect(`/jobs/${jobId}?error=reminder#billing`);
+  await prisma.$transaction(async (tx) => {
+    const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, include: { paymentSchedule: true } });
+    if (!billedAsRecurring(job)) throw new Error("Only a recurring job has invoice reminders");
+    await tx.jobInvoiceReminder.create({ data: { jobId, kind: "manual", dueOn } });
+  });
+  refreshJob(jobId);
+}
+
+/** Nothing to invoice this time. It's kept as dismissed, so it isn't made again. */
+export async function dismissInvoiceReminder(jobId: string, reminderId: string) {
+  await requirePermission("view_financials");
+  await prisma.$transaction(async (tx) => {
+    await tx.jobInvoiceReminder.updateMany({ where: { id: reminderId, jobId, dismissedAt: null }, data: { dismissedAt: new Date() } });
+    await syncJobBilling(tx, jobId);
+  });
+  refreshJob(jobId);
 }
 
 export async function addJobNote(jobId: string, formData: FormData) {

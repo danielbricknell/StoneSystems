@@ -12,6 +12,7 @@ type JobLike = {
   scheduledStart: Date | null;
   scheduledEnd: Date | null;
   appointments: VisitLike[];
+  invoiceReminders?: { dueOn: string }[]; // those still open (OPEN_REMINDERS)
 };
 
 // In the order Jobber lists them.
@@ -65,6 +66,8 @@ export function jobListStatus(job: JobLike, now = new Date()): JobListStatus {
   if (job.status === "completed") return "requires_invoicing";
 
   const today = businessDateString(now);
+  // A recurring job with an invoice reminder that's due.
+  if (job.invoiceReminders?.some((reminder) => reminder.dueOn <= today)) return "requires_invoicing";
   const tomorrow = startOfBusinessDay(addCalendarDays(today, 1));
   if (job.appointments.length === 0) {
     if (!job.scheduledStart) return "unscheduled";
