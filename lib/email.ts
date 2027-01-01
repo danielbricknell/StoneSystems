@@ -10,6 +10,12 @@ import { getSetting, type CompanyDetails } from "./settings";
 const apiUrl = () => process.env.RESEND_API_URL || "https://api.resend.com";
 const TIMEOUT_MS = 15_000;
 
+// Opened from someone's inbox, so always the live site's own address.
+const logoUrl = () => {
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return `${host ? `https://${host}` : `http://localhost:${process.env.PORT ?? 3000}`}/email-logo.png`;
+};
+
 export const emailKeySet = () => !!process.env.RESEND_API_KEY;
 
 export function companyLines(company: CompanyDetails): string[] {
@@ -27,6 +33,7 @@ export type Email = {
   cc?: string[];
   replyTo: string | null;
   subject: string;
+  heading?: string; // above the message
   message: string;
   button?: { label: string; url: string };
   sentById?: string | null;
@@ -36,7 +43,7 @@ export type EmailResult = { ok: true } | { ok: false; error: string };
 
 export async function sendEmail(email: Email): Promise<EmailResult> {
   const [settings, company] = await Promise.all([getSetting("email.sending"), getSetting("company.details")]);
-  const { id, kind, customerId, quoteId, to, cc = [], replyTo, subject, message, button, sentById = null, needIds = [] } = email;
+  const { id, kind, customerId, quoteId, to, cc = [], replyTo, subject, heading, message, button, sentById = null, needIds = [] } = email;
   const problem = emailProblem(settings, emailKeySet(), [...to, ...cc]);
   const record = { id, kind, customerId, quoteId, to, cc, replyTo, subject, message, sentById };
   const keep = async (how: { status?: string; error?: string }) => {
@@ -58,7 +65,7 @@ export async function sendEmail(email: Email): Promise<EmailResult> {
     return first?.status === "failed" ? { ok: false, error: first.error ?? "It wasn't sent." } : { ok: true };
   }
 
-  const { html, text } = emailBody({ company: company.name, message, button, footer: companyLines(company) });
+  const { html, text } = emailBody({ company, logoUrl: logoUrl(), heading, message, button });
   const name = company.name.replace(/["\\<>\r\n]/g, "");
   let error: string | null = null;
   let providerId: string | null = null;

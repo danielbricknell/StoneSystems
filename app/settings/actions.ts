@@ -363,7 +363,7 @@ export async function saveEmailSettings(formData: FormData) {
     .$transaction(async (tx) => {
       await setSetting("email.sending", sending, session.userId, tx);
       for (const key of ["email.quote", "email.quoteApproved", "email.quoteNotice", "email.urgentNeed"] as const) {
-        await setSetting(key, { subject: text(`${key}.subject`), message: text(`${key}.message`) }, session.userId, tx);
+        await setSetting(key, { subject: text(`${key}.subject`), heading: text(`${key}.heading`), message: text(`${key}.message`) }, session.userId, tx);
       }
       const approval = { requireSignature: formData.get("requireSignature") === "on", allowChanges: formData.get("allowChanges") === "on" };
       await setSetting("quotes.approval", approval, session.userId, tx);

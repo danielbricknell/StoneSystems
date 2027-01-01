@@ -95,6 +95,11 @@ export default async function CommunicationSettingsPage({ searchParams }: { sear
               <input id={`${key}.subject`} name={`${key}.subject`} required maxLength={200} defaultValue={texts[i]!.subject} />
             </div>
             <div className="field">
+              <label htmlFor={`${key}.heading`}>Heading</label>
+              <input id={`${key}.heading`} name={`${key}.heading`} maxLength={200} defaultValue={texts[i]!.heading} />
+              <span className="meta">Above the message, below the logo. Leave it empty for none.</span>
+            </div>
+            <div className="field">
               <label htmlFor={`${key}.message`}>Message</label>
               <textarea id={`${key}.message`} name={`${key}.message`} required rows={8} maxLength={5000} defaultValue={texts[i]!.message} />
             </div>

@@ -32,3 +32,11 @@ test addresses**, or **On**. Without the service's key nothing is sent either. K
 - Signing is by typing a name; Jobber also lets them draw it.
 - Not built yet: sending by text, automatic follow-ups, deposits, and seeing whether the email itself was opened (the quote shows
   when its page was last opened).
+
+## Look of the emails
+
+Laid out like Jobber's: logo, heading, message, button, and the contact details from Settings → Company Settings. `emailBody` in
+`lib/email-rules.ts` builds every email. The logo is `public/email-logo.png`, on white so it can be read in dark mode, and is loaded from the
+live site. When pictures are blocked the company name shows instead.
+
+The round icon next to the sender's name can't be set from the email: each email program looks it up by the sender's address or domain.

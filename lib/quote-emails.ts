@@ -23,7 +23,7 @@ export async function quoteTexts(text: EmailText, quote: ForEmail, replyTo: stri
     REPLY_EMAIL: replyTo ?? company.email,
     ...more,
   };
-  return { subject: fillText(text.subject, values), message: fillText(text.message, values) };
+  return { subject: fillText(text.subject, values), heading: fillText(text.heading ?? "", values), message: fillText(text.message, values) };
 }
 
 /**

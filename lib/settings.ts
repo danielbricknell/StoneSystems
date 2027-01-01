@@ -141,15 +141,22 @@ export type EmailSettings = {
   from: string; // the address they come from; its domain is set up at the sending service
   replyTo: string | null; // null = whoever sent the email, as in Jobber
 };
-export type EmailText = { subject: string; message: string };
+export type EmailText = { subject: string; heading?: string; message: string };
 export type QuoteApprovalSettings = { requireSignature: boolean; allowChanges: boolean };
 
 function emailText(raw: unknown): EmailText | null {
   if (!raw || typeof raw !== "object") return null;
-  const { subject, message } = raw as Record<string, unknown>;
+  const { subject, heading, message } = raw as Record<string, unknown>;
   if (typeof subject !== "string" || typeof message !== "string" || !subject.trim() || !message.trim()) return null;
-  return { subject: subject.replace(/\s+/g, " ").trim().slice(0, 200), message: message.replace(/\r\n/g, "\n").trim().slice(0, 5000) };
+  const line = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 200);
+  return { subject: line(subject), ...(typeof heading === "string" && { heading: line(heading) }), message: message.replace(/\r\n/g, "\n").trim().slice(0, 5000) };
 }
+
+/** Texts saved before there was a heading get this one; one that was emptied stays empty. */
+const withHeading = (heading: string) => (raw: unknown) => {
+  const text = emailText(raw);
+  return text && { heading, ...text };
+};
 
 export const BILLING_LIMITS = { taxRate: { min: 0, max: 100 } } as const;
 
@@ -389,34 +396,38 @@ const DEFINITIONS = {
   "email.quote": {
     default: {
       subject: "Quote from {{COMPANY_NAME}} - {{CURRENT_DATE}}",
+      heading: "Quote",
       message:
         "Hi {{CUSTOMER_NAME}},\n\nThank you for asking us to quote on your project.\n\nThe quote total is {{QUOTE_TOTAL}} as of {{CURRENT_DATE}}.\n\nIf you have any questions or concerns regarding this quote, please don't hesitate to get in touch with us at {{REPLY_EMAIL}}.\n\nSincerely,\n\n{{COMPANY_NAME}}",
     },
-    parse: emailText,
+    parse: withHeading("Quote"),
   } as Definition<EmailText>,
   "email.quoteApproved": {
     default: {
       subject: "Thank you for approving quote {{QUOTE_NUMBER}}",
+      heading: "Quote approved",
       message:
         "Hi {{CUSTOMER_NAME}},\n\nWe've received your approval of quote {{QUOTE_NUMBER}}. Thank you for choosing us—we'll be in touch soon with next steps.\n\nYou can open the approved quote below.\n\nIf you have any questions or concerns, please don't hesitate to get in touch with us at {{REPLY_EMAIL}}.\n\nWe appreciate your business.\n\nSincerely,\n\n{{COMPANY_NAME}}",
     },
-    parse: emailText,
+    parse: withHeading("Quote approved"),
   } as Definition<EmailText>,
   // To the person the customer's replies go to.
   "email.quoteNotice": {
     default: {
       subject: "{{CUSTOMER_NAME}} {{RESPONSE}} quote {{QUOTE_NUMBER}}",
+      heading: "Quote answered",
       message: "{{CUSTOMER_NAME}} {{RESPONSE}} quote {{QUOTE_NUMBER}} ({{QUOTE_TOTAL}}).\n\n{{RESPONSE_DETAILS}}",
     },
-    parse: emailText,
+    parse: withHeading("Quote answered"),
   } as Definition<EmailText>,
   // To who manages the Employee Hub, when someone asks for something urgent.
   "email.urgentNeed": {
     default: {
       subject: "Urgent request from {{REQUESTED_BY}}",
+      heading: "Urgent request",
       message: "{{REQUESTED_BY}} needs this urgently:\n\n{{REQUESTS}}\n\nYour reply to this email goes to {{REQUESTED_BY}}.",
     },
-    parse: emailText,
+    parse: withHeading("Urgent request"),
   } as Definition<EmailText>,
   // Managers who don't want those emails, so a new manager gets them.
   "hub.urgentEmailSkip": {

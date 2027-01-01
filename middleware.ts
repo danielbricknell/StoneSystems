@@ -20,6 +20,8 @@ const PUBLIC_PATHS = [
   "/view-quote",
   "/logo.png",
   "/icon.png",
+  // In emails (lib/email.ts).
+  "/email-logo.png",
   // Installable app: the browser fetches these without a session.
   "/manifest.webmanifest",
   "/sw.js",

@@ -11,6 +11,7 @@ import { pricingOf, readPricing, taxAfterMove, taxFor } from "@/lib/pricing";
 import { countedLines, totalsFor } from "@/lib/totals";
 import { sendEmail } from "@/lib/email";
 import { parseAddresses } from "@/lib/email-rules";
+import { quoteTexts } from "@/lib/quote-emails";
 import { quoteLink, quoteToken } from "@/lib/quote-link";
 import { getSetting } from "@/lib/settings";
 
@@ -30,7 +31,7 @@ async function ownProperty(customerId: string, propertyId: string | null) {
 
 // A converted quote is the record of what was agreed, so it stays as it was.
 async function requireOpenQuote(quoteId: string) {
-  const quote = await prisma.quote.findUniqueOrThrow({ where: { id: quoteId } });
+  const quote = await prisma.quote.findUniqueOrThrow({ where: { id: quoteId }, include: { customer: { select: { name: true } } } });
   if (quote.status === QuoteStatus.converted) throw new Error("This quote has already been converted to a job");
   return quote;
 }
@@ -213,6 +214,7 @@ export async function emailQuote(quoteId: string, state: EmailState | undefined,
   if (!subject || !message) return failed("Add a subject and a message.");
 
   const { replyTo } = await getSetting("email.sending");
+  const { heading } = await quoteTexts(await getSetting("email.quote"), quote, replyTo ?? session.email);
   const token = await prisma.$transaction((tx) => quoteToken(tx, quoteId));
   const result = await sendEmail({
     id: state.attempt,
@@ -223,6 +225,7 @@ export async function emailQuote(quoteId: string, state: EmailState | undefined,
     cc,
     replyTo: replyTo ?? session.email,
     subject,
+    heading,
     message,
     button: { label: "View Quote", url: quoteLink(token) },
     sentById: session.userId,

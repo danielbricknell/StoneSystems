@@ -57,6 +57,7 @@ test("urgent requests go to managers in one email, and never stop a request", { 
     assert.deepEqual(sentTo(), [one.email, two.email].sort());
     assert.equal(calls[0]!.reply_to, crew.email);
     assert.equal(calls[0]!.subject, "Urgent request from Crew");
+    assert.match(calls[0]!.text, /^Urgent request\n/);
     assert.match(calls[0]!.text, /Bolts\nQuantity: 1 · Tool\n\nSaw[\s\S]*https:\/\/app\.test\/hub\/team-needs/);
     assert.doesNotMatch(calls[0]!.text, /Gloves/);
     assert.deepEqual([(await alert(ids[0]!))?.status, (await alert(ids[2]!))], ["sent", null]);

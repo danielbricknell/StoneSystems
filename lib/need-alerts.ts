@@ -55,6 +55,7 @@ export async function emailUrgentNeeds(needIds: string[], siteUrl: string): Prom
       to: testing.length > 0 ? testing : wanted,
       replyTo: parseAddresses(from.email)?.[0] ?? null,
       subject: fillText(text.subject, values).replace(/\s+/g, " ").trim().slice(0, 200),
+      heading: fillText(text.heading ?? "", values),
       message: fillText(text.message, values),
       button: { label: "Open Team Needs", url: `${siteUrl}/hub/team-needs` },
     });

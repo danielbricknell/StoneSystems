@@ -32,8 +32,17 @@ test("texts: known names are filled in once, others stay", () => {
 });
 
 test("what people typed can't put anything else in the email", () => {
-  const { html, text } = emailBody({ company: "A & B", message: "<b>Hi</b>\nthere\n\nBye", button: { label: "View", url: "https://x.test/?a=1&b=2" }, footer: ["A"] });
+  const { html, text } = emailBody({
+    company: { name: "A & B", phone: "555", email: "a@x.test", website: "", street1: "1 <St>", street2: "", city: "Town", state: "NC", zip: "1" },
+    logoUrl: "https://x.test/logo.png",
+    heading: "<i>Quote</i>",
+    message: "<b>Hi</b>\nthere\n\nBye",
+    button: { label: "View", url: "https://x.test/?a=1&b=2" },
+  });
   assert.ok(html.includes("&lt;b&gt;Hi&lt;/b&gt;<br>there</p>"));
   assert.ok(html.includes("A &amp; B") && html.includes('href="https://x.test/?a=1&amp;b=2"'));
+  assert.ok(html.includes("&lt;i&gt;Quote&lt;/i&gt;</h1>") && html.includes('src="https://x.test/logo.png" alt="A &amp; B"'));
+  assert.ok(html.includes("555<br>") && html.includes("1 &lt;St&gt;<br>Town, NC 1"));
+  assert.ok(text.startsWith("<i>Quote</i>\n\n") && text.endsWith("A & B\n555\na@x.test\n1 <St>\nTown, NC 1"));
   assert.ok(text.includes("View: https://x.test/?a=1&b=2"));
 });
