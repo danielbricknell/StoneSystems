@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { InvoiceStatus, JobStatus, Prisma } from "@prisma/client";
+import { dueDateFor, sameTerms, termsFor, termsFrom, type Terms } from "@/lib/payment-terms";
 import { prisma } from "@/lib/prisma";
 import { requireLevel, requireOn } from "@/lib/permissions";
 import { numberOrNull, str } from "@/lib/form-data";
@@ -14,8 +15,8 @@ import { lineItemData, newLineItemsData } from "@/lib/line-items";
 import { SCHEDULE_LIMITS, progressInvoice, scheduleProblem, type ScheduleInput } from "@/lib/payment-schedule";
 import { pricingOf, readPricing, taxFor } from "@/lib/pricing";
 import { perVisit, reminderIsOpen, storedBilling, visitIsBilled, visitsToBill } from "@/lib/recurring-billing";
-import { BILLING_LIMITS, getSetting } from "@/lib/settings";
-import { addCalendarDays, businessDateString, isDateString } from "@/lib/time";
+import { getSetting } from "@/lib/settings";
+import { businessDateString, isDateString } from "@/lib/time";
 import { toNumber, totalsFor } from "@/lib/totals";
 
 type Tx = Prisma.TransactionClient;
@@ -71,13 +72,15 @@ async function lockEditable(tx: Tx, invoiceId: string) {
   return invoice;
 }
 
-const dueDateFor = (issueDate: string | null, termsDays: number | null) =>
-  issueDate && termsDays !== null ? addCalendarDays(issueDate, termsDays) : null;
+/** What a new invoice for this customer starts with. */
+async function startTerms(db: Tx | typeof prisma, customerId: string, standard: Terms) {
+  return termsFor(await db.customer.findUniqueOrThrow({ where: { id: customerId }, select: { termsDays: true, termsEnd: true } }), standard);
+}
 
 /** What being sent adds: today as the issue date (unless one was chosen) and the due date. */
-function sentData(invoice: { issueDate: string | null; termsDays: number | null }) {
+function sentData(invoice: Terms & { issueDate: string | null }) {
   const issueDate = invoice.issueDate ?? businessDateString();
-  return { status: InvoiceStatus.sent, issueDate, dueDate: dueDateFor(issueDate, invoice.termsDays) };
+  return { status: InvoiceStatus.sent, issueDate, dueDate: dueDateFor(issueDate, invoice) };
 }
 
 // Works the total out again after its lines, discount or tax changed. If
@@ -161,10 +164,10 @@ async function createInvoiceForJobs(jobIds: string[], { visitIds, reminderId = n
         reminders: { connect: settled.map((id) => ({ id })) },
         customerId: first.customerId,
         propertyId: jobs.every((job) => job.propertyId === first.propertyId) ? first.propertyId : null,
+        ...(await startTerms(tx, first.customerId, defaults)),
         jobs: { connect: jobs.map(({ id }) => ({ id })) },
         subject: jobs.map((job) => job.title).join(", ").slice(0, 200),
         message: defaults.message || null,
-        termsDays: defaults.termsDays,
         ...pricing,
         total: totalsFor(lines, pricing).total,
         lineItems: {
@@ -205,9 +208,9 @@ async function createBlankInvoice(customerId: string, propertyId: string | null)
     data: {
       customerId,
       propertyId: property?.id ?? null,
+      ...(await startTerms(prisma, customerId, defaults)),
       subject: `${company.name} - Invoice`,
       message: defaults.message || null,
-      termsDays: defaults.termsDays,
       ...(await taxFor(property?.id ?? null)),
       total: 0,
     },
@@ -247,9 +250,9 @@ export async function createScheduledInvoice(jobId: string, itemId: string | nul
         propertyId: job.propertyId,
         jobs: { connect: { id: jobId } },
         paymentScheduleItemId: row.id,
+        ...(await startTerms(tx, job.customerId, defaults)),
         subject: `${job.title} - ${index + 1} of ${state.rows.length}`,
         message: defaults.message || null,
-        termsDays: defaults.termsDays,
         ...pricing,
         ...own, // its discount, and its tax when that has to be set
         sharedDiscount: false, // as on the job, so its invoices add up to it
@@ -346,12 +349,9 @@ export async function createInvoiceFromForm(customerId: string, formData: FormDa
 export async function updateInvoice(invoiceId: string, formData: FormData) {
   await requireLevel("invoices", "edit");
   const issueDate = str(formData, "issueDate");
-  const termsDays = numberOrNull(formData, "termsDays");
-  const { min, max } = BILLING_LIMITS.termsDays;
+  const terms = termsFrom(formData);
   if (issueDate && !isDateString(issueDate)) redirect(`/invoices/${invoiceId}/edit?error=1`);
-  if (termsDays !== null && (!Number.isInteger(termsDays) || termsDays < min || termsDays > max)) {
-    redirect(`/invoices/${invoiceId}/edit?error=1`);
-  }
+  if (!terms) redirect(`/invoices/${invoiceId}/edit?error=1`);
 
   const jobIds = await prisma.$transaction(async (tx) => {
     const invoice = await lockEditable(tx, invoiceId);
@@ -363,8 +363,9 @@ export async function updateInvoice(invoiceId: string, formData: FormData) {
         subject: str(formData, "subject"),
         message: str(formData, "message"),
         issueDate: issued,
-        termsDays,
-        dueDate: dueDateFor(issued, termsDays),
+        ...terms,
+        // A copied invoice keeps its due date until the issue date or the terms change.
+        ...(issued === invoice.issueDate && sameTerms(terms, invoice) ? {} : { dueDate: dueDateFor(issued, terms) }),
       },
     });
     return invoice.jobIds;

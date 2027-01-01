@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus, invoiceIsOwed, invoicePaid, invoiceTitle } from "@/lib/invoices";
+import { termsFor, termsLabel } from "@/lib/payment-terms";
+import { getSetting } from "@/lib/settings";
 import { totalsFor } from "@/lib/totals";
 import { formatDate, formatDateTime } from "@/lib/time";
 import {
@@ -65,6 +67,7 @@ export default async function CustomerDetailPage({
   const sees = (kind: string) => kind === "" || allows(access, kind as "requests" | "quotes" | "jobs" | "invoices", "view");
   const canCreate = (kind: string) => allows(access, kind as "requests" | "quotes" | "jobs" | "invoices", "edit");
   const canEdit = allows(access, "customers", "edit");
+  const invoiceSettings = await getSetting("billing.invoices");
   const customer = await prisma.customer
     .findUnique({
       where: { id: params.id },
@@ -234,6 +237,12 @@ export default async function CustomerDetailPage({
               <p className="detail-label">Billing address</p>
               <p>{customer.billingAddress ?? "—"}</p>
             </div>
+            {sees("invoices") && (
+              <div>
+                <p className="detail-label">Payment terms</p>
+                <p>{termsLabel(termsFor(customer, invoiceSettings))}</p>
+              </div>
+            )}
             {customer.qboName && (
               <div>
                 <p className="detail-label">Name in QuickBooks</p>

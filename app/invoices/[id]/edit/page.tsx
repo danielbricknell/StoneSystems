@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { BILLING_LIMITS } from "@/lib/settings";
+import { TermsField } from "@/components/TermsField";
+import { termsValue } from "@/lib/payment-terms";
+import { getSetting } from "@/lib/settings";
 import { updateInvoice } from "../../actions";
 import { pageLevel } from "@/lib/permissions";
 
@@ -16,6 +18,7 @@ export default async function EditInvoicePage({
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id } }).catch(() => null);
   if (!invoice) notFound();
   if (["paid", "bad_debt", "void"].includes(invoice.status)) redirect(`/invoices/${invoice.id}`);
+  const { termsChoices } = await getSetting("billing.invoices");
   const isDraft = invoice.status === "draft";
 
   return (
@@ -25,7 +28,7 @@ export default async function EditInvoicePage({
       </div>
       {searchParams.error && (
         <p className="notice notice-danger" role="alert">
-          Not saved. Check the issue date and the number of days until payment is due.
+          Not saved. Check the issue date and the payment terms.
         </p>
       )}
       <form action={updateInvoice.bind(null, invoice.id)}>
@@ -46,19 +49,11 @@ export default async function EditInvoicePage({
               />
               {isDraft && <span className="meta">Leave empty to use the day it&apos;s marked as sent.</span>}
             </div>
-            <div className="field">
-              <label htmlFor="termsDays">Payment due (days after issue)</label>
-              <input
-                id="termsDays"
-                name="termsDays"
-                type="number"
-                step="1"
-                min={BILLING_LIMITS.termsDays.min}
-                max={BILLING_LIMITS.termsDays.max}
-                defaultValue={invoice.termsDays ?? ""}
-              />
-              <span className="meta">0 means due on receipt. Leave empty for no due date.</span>
-            </div>
+            <TermsField
+              value={invoice}
+              choices={termsChoices}
+              empty={termsValue(invoice) === "" ? "No due date" : undefined}
+            />
           </div>
           <div className="field">
             <label htmlFor="message">Message to the customer</label>

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { termsFrom } from "@/lib/payment-terms";
 import { prisma } from "@/lib/prisma";
 import { requireLevel } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
@@ -9,12 +10,15 @@ import { str } from "@/lib/form-data";
 function customerData(formData: FormData) {
   const name = str(formData, "name");
   if (!name) throw new Error("Customer name is required");
+  const terms = termsFrom(formData);
+  if (!terms) throw new Error("Those payment terms aren't right");
   return {
     name,
     phone: str(formData, "phone"),
     email: str(formData, "email"),
     billingAddress: str(formData, "billingAddress"),
     notes: str(formData, "notes"),
+    ...terms,
   };
 }
 

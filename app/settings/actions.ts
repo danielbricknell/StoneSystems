@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
+import { termsFrom } from "@/lib/payment-terms";
 import { prisma } from "@/lib/prisma";
 import { disconnect, fetchCompanyName, getConnection } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
@@ -211,10 +212,12 @@ export async function saveRecurringSettings(formData: FormData) {
 export async function saveInvoiceSettings(formData: FormData) {
   const session = await requireAdmin();
   try {
+    const terms = termsFrom(formData);
     await setSetting(
       "billing.invoices",
       {
-        termsDays: formData.get("termsDays"),
+        ...terms,
+        termsChoices: String(formData.get("termsChoices") ?? ""),
         message: formData.get("message"),
         scheduleSplit: String(formData.get("scheduleSplit") ?? ""),
         paymentName: formData.get("paymentName"),

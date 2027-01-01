@@ -1,4 +1,6 @@
-import { BILLING_LIMITS, getSetting } from "@/lib/settings";
+import { TermsField } from "@/components/TermsField";
+import { termsValue } from "@/lib/payment-terms";
+import { getSetting } from "@/lib/settings";
 import { BILLING_FREQUENCIES, BILLING_TYPES } from "@/lib/recurring-billing";
 import { NUMBERED, nextNumber } from "@/lib/record-numbers";
 import { saveInvoiceSettings, saveNextNumbers, savePaymentMethods, saveRecurringSettings, saveTaxRates } from "../actions";
@@ -15,7 +17,7 @@ const SAVED: Record<string, string> = {
 const ERRORS: Record<string, string> = {
   tax: "Tax rates not saved. Each one needs a name and a rate from 0 to 100.",
   "tax-used": "Tax rates not saved. A rate that properties use can't be removed. Give those properties another rate first.",
-  invoices: "Invoice settings not saved. Days until payment is due has to be a whole number from 0 to 365, and the default payment schedule has to add up to 100%.",
+  invoices: "Invoice settings not saved. Payment terms have to be whole numbers of days from 0 to 365, and the default payment schedule has to add up to 100%.",
   recurring: "Recurring job settings not saved. Choose one of the options.",
   methods: "Payment methods not saved. Keep at least one.",
   numbers: "Not all numbers were saved. The next number has to be higher than every number already used.",
@@ -136,20 +138,15 @@ export default async function BillingSettingsPage({
       <div className="card">
         <p className="section-title">Invoices</p>
         <form action={saveInvoiceSettings} className="stack">
-          <div className="field">
-            <label htmlFor="termsDays">Payment due (days after the invoice is sent)</label>
-            <input
-              id="termsDays"
-              name="termsDays"
-              type="number"
-              step="1"
-              min={BILLING_LIMITS.termsDays.min}
-              max={BILLING_LIMITS.termsDays.max}
-              required
-              defaultValue={invoices.termsDays}
-            />
-            <span className="meta">0 means due on receipt. It can be changed on each invoice.</span>
+          <div className="form-grid">
+            <TermsField key={termsValue(invoices)} value={invoices} choices={invoices.termsChoices} label="Default payment terms" />
+            <div className="field">
+              <label htmlFor="termsChoices">Terms to choose from (days)</label>
+              <input id="termsChoices" name="termsChoices" required maxLength={200} defaultValue={invoices.termsChoices.join(", ")} />
+              <span className="meta">0 is due upon receipt. The end of the month and of next month are always there.</span>
+            </div>
           </div>
+          <p className="meta">A customer can have their own terms, and they can be changed on each invoice.</p>
           <div className="field">
             <label htmlFor="message">Message at the bottom of new invoices</label>
             <textarea id="message" name="message" rows={3} maxLength={2000} defaultValue={invoices.message} />

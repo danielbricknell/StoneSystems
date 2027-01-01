@@ -40,11 +40,6 @@ export function invoiceIsOwed(invoice: InvoiceLike): boolean {
   return invoice.status === "sent" || invoice.status === "overdue";
 }
 
-/** "Net 30", "Due on receipt" or "—". */
-export function termsLabel(days: number | null): string {
-  return days === null ? "—" : days === 0 ? "Due on receipt" : `Net ${days}`;
-}
-
 /** What it's called: its own subject, else its job's title. */
 export const invoiceTitle = (invoice: { subject: string | null; jobs: { title: string }[] }): string =>
   invoice.subject ?? invoice.jobs[0]?.title ?? "Invoice";
