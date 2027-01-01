@@ -1,5 +1,8 @@
 # Employee Hub: design
 
+> **Changed 2027-01-01 (Connor):** the hub is open to everyone from now on, not only after the switch-over: only a few people
+> have a login until the team leaves Jobber. Settings can still close it. This replaces "administrators only" below.
+
 Another person working for Daniel built "Stone Employee Hub", a single HTML page hosted on Claude. Connor, 1 Jan 2027:
 move all of it into Stone Systems as another item in the sidebar, without duplicating anything the app already has.
 

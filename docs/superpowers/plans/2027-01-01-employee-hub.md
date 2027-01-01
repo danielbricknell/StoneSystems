@@ -18,7 +18,7 @@ Trucks are vehicles in Offices and branches are offices, so the only new tables 
 - One branch (`claude/employee-hub*`) and PR per part, merged only with Connor's approval. Each has a migration: say so.
 - This repository is public: no real names, tools or other data from the old hub in code, tests, docs or PRs.
 - Dates through `lib/time.ts` (Eastern). Buttons highlight on hover, never underlined. "Customers", never "Clients".
-- Until `hub.openToEveryone` is on, only administrators can open the hub. The server checks it on every page and action.
+- While `hub.openToEveryone` is off, only administrators can open the hub (on by default since 2027-01-01, Connor's decision). The server checks it on every page and action.
 - No prices or costs anywhere in the hub. Nothing here touches Inventory stock or QuickBooks.
 
 ## Review Focus
