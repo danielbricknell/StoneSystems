@@ -189,3 +189,8 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
 - **2027-01-01** Read the last two lists in Jobber: timers and a request's details; see the lists document. Built in `claude/timers-like-jobber`.
   Jobber left a break of 1h 24m on December 18 out of the day and the week, ours counted it. 7 copied entries are breaks.
   After merging: compare the week of December 13 in Timesheets with Jobber again, day by day.
+  **Checked on the live site the same day (#86 is live):** every person and every day of that week is the same as in Jobber, and the list of timers is Jobber's.
+- **2027-01-01** Does the team use payroll in Jobber? The hours, yes: all copied hours from January to November 2026 are approved except 20, those of December
+  aren't yet. Pay periods, once: November 1-30 is approved, the half months since November 1 are "Ready to process". Nobody has additional pay in
+  November, and breaks are unpaid. Jobber is removing its Approve timesheets and Confirm payroll tabs; both move to Pay period (hours, breaks and
+  additional pay per person, one Approve pay period button). Our Approve time does the same per person, for any dates.
