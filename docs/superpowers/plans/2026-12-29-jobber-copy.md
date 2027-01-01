@@ -43,6 +43,11 @@ details in tests, docs or PRs. Click-test, full build before each push, merge on
 - [x] Total, paid and void compared; "Paid in QuickBooks. Waiting to be marked in Jobber."
 - [ ] Live keys and connection (Connor): `QBO_LIVE_CLIENT_ID`, `QBO_LIVE_CLIENT_SECRET` (the Intuit app's production keys) and `QBO_LIVE_REDIRECT_URI`
       (`https://stone-systems.vercel.app/api/testing/quickbooks/callback`) in Vercel, the same address on the Intuit app, then Connect on the Testing page.
+      - 2027-01-01: Intuit app settings filled in and saved (logo; web addresses on `/settings/quickbooks`; company website for the
+        terms and privacy links, which Intuit's help article allows for a private app; United States only; no regulated industries).
+        Questionnaire (Compliance) opened but not answered or submitted: Connor has to confirm the answers first. Redirect URIs on
+        the Intuit app unlock only after it's approved. True today: endpoints are fixed in code (no discovery document),
+        `intuit_tid` isn't recorded, no multi-factor sign-in, no captcha.
 
 ## Log
 - **2026-12-29** First version had a separate test site; Connor asked for one page in the site as it is. Rewritten.
