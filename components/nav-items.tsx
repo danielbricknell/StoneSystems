@@ -4,7 +4,14 @@ import type { ReactNode } from "react";
 // The app's pages and their icons, shared by the desktop sidebar, the phone
 // tab bar along the bottom (as in Jobber's mobile app) and the More page.
 
-export type NavItem = { href: string; label: string; icon: ReactNode };
+export type NavItem = { href: string; label: string; icon: ReactNode; count?: number };
+
+/** A number beside a menu item or tab: how many are new. */
+export const NewCount = ({ count }: { count: number }) => (
+  <span className="new-count" aria-label={`${count} new`}>
+    {count > 99 ? "99+" : count}
+  </span>
+);
 
 export const svg = (path: ReactNode, size = 18) => (
   <svg
@@ -131,8 +138,8 @@ export type IconName = keyof typeof PATHS;
 export const icon = (name: IconName, size = 18) => svg(PATHS[name], size);
 
 // Team and Settings live in the gear menu (top right), as in Jobber.
-// `hub`: whether the Employee Hub is open to them (lib/hub.ts).
-export function groupsFor(access: Access, hub: boolean): NavItem[][] {
+// `hub`: whether the Employee Hub is open to them, and how many needs are new (lib/hub.ts).
+export function groupsFor(access: Access, hub: { open: boolean; needs: number }): NavItem[][] {
   const item = (href: string, label: string, name: IconName, shown = true) => (shown ? [{ href, label, icon: icon(name) }] : []);
   return [
     [...item("/", "Home", "home"), ...item("/schedule", "Schedule", "schedule"), ...item("/visits", "My Visits", "visits")],
@@ -149,7 +156,7 @@ export function groupsFor(access: Access, hub: boolean): NavItem[][] {
       ...item("/vendors", "Vendors", "vendors", inMenu(access, "customers") && allows(access, "customers", "view")),
       ...item("/expenses", "Expenses", "expenses", allows(access, "expenses", "own")),
       ...item("/time", "Timesheets", "time", allows(access, "time", "own_timers")),
-      ...item("/hub", "Employee Hub", "hub", hub),
+      ...item("/hub", "Employee Hub", "hub", hub.open).map((link) => ({ ...link, count: hub.needs })),
       ...item("/reports", "Reports", "reports", isOn(access, "reports")),
       ...item("/offices", "Offices", "depots", allows(access, "offices", "view")),
       ...item("/testing", "Testing", "testing", access.admin), // TESTING

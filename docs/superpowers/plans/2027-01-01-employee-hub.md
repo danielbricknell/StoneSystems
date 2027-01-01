@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Employee Hub in the sidebar, in four PRs. This plan details the first: the hub itself, its permission and settings,
+**Goal:** Employee Hub in the sidebar, in four PRs. Part 1 is the hub itself, its permission and settings,
 Tools and Company Tools. Each later part gets its own tasks here when it starts.
 
 **Architecture:** Pages under `app/hub`, each a server page behind `pageHub()`. Naming and sign-out rules are plain
@@ -15,10 +15,10 @@ Trucks are vehicles in Offices and branches are offices, so the only new tables 
 
 ## Global Constraints
 
-- Work on `claude/employee-hub`, one PR per part, merged only with Connor's approval. Each has a migration: say so.
+- One branch (`claude/employee-hub*`) and PR per part, merged only with Connor's approval. Each has a migration: say so.
 - This repository is public: no real names, tools or other data from the old hub in code, tests, docs or PRs.
 - Dates through `lib/time.ts` (Eastern). Buttons highlight on hover, never underlined. "Customers", never "Clients".
-- Until `hub.openToEveryone` is on, only administrators can open the hub. The server checks it on every page and action.
+- While `hub.openToEveryone` is off, only administrators can open the hub (on by default since 2027-01-01, Connor's decision). The server checks it on every page and action.
 - No prices or costs anywhere in the hub. Nothing here touches Inventory stock or QuickBooks.
 
 ## Review Focus
@@ -114,9 +114,40 @@ Trucks are vehicles in Offices and branches are offices, so the only new tables 
 - [x] One fresh reviewer on the whole branch; fix what's real.
 - [x] All tests, then the full build. Push, open the PR, open the preview for Connor.
 
-## Parts 2 to 4
+## Part 2: Truck Supplies, Things I Need and Team Needs
 
-2. Truck Supplies, Things I Need, Team Needs, the sidebar count. Settings: starting alert level, types of need.
+Branch `claude/employee-hub-supplies`. Tables `truck_supplies` and `needs`; `users.needs_seen_at`. Rules without a
+database in `lib/supplies.ts` and `lib/needs.ts`; every change through `lib/supply-records.ts` and `lib/need-records.ts`.
+
+**Decisions**
+
+- Counts are whole numbers. A tap is sent as "one more" and not as the new count, so two people tapping both count.
+- The list keeps its order while it's open, so a row doesn't move under someone's finger when it stops being low.
+- A supply linked to a Products & Services item shows that item's name. Before "Delete all inventory", the names are
+  written onto the supplies, which then stay as typed names.
+- A restock need has no type: it's shown as "Truck restock", whatever the types in Settings are called.
+- Cancel works while a need is still Requested. After that only a manager can change it.
+- The "new since you last looked" box is remembered up to the newest need it showed, so one that arrives meanwhile isn't missed.
+- The figures across the top come with part 3, when there are tasks to count. Truck Supplies shows how many are low.
+
+**Review focus**
+
+- Two taps at once; a tap that fails without signal says so and the count goes back.
+- Crew changing a count, or asking for restocking, on a truck that isn't theirs, by calling the action directly: refused.
+- Asking for restocking twice, or by the old and the new driver: one open need per supply. Reopening a second one: refused.
+- The same supply typed in other capitals, or once typed and once as an item: one per truck.
+- "Delete all inventory" with supplies on trucks: nothing on the trucks changes.
+
+**Tasks**
+
+- [x] Rules and records with their tests, the migration, and "Delete all inventory" keeping names
+- [x] Settings (alert level 5, types of need), and a vehicle with supplies can't become an office
+- [x] Truck Supplies: counts, add, edit, copy, remove, request restocking. "Showing" stays when moving between this and Tools
+- [x] Things I Need, Team Needs, the box with new ones, the count on the tab, the sidebar and More
+- [x] Click-test, review, tests, build, PR
+
+## Parts 3 and 4
+
 3. Tasks, checklists, past checks, automatic tasks, Team, and the figures at the top. Look at Jobber's tasks first.
 4. Copying the old hub's data. Needs Editor access to it.
 
@@ -134,3 +165,16 @@ Trucks are vehicles in Offices and branches are offices, so the only new tables 
   each name passed on some computers.
 - `copy.test.ts` and `job-billing.test.ts` each need an empty database of their own. Run with the others on one
   database they fail, which says nothing about the code.
+
+**2027-01-01, Part 2 built and checked.**
+
+- Clicked through on a local database with made-up people, trucks and supplies, as administrator, manager and crew, at
+  computer and phone width, including no signal while counting and "Delete all inventory".
+- Fixed after the click-test and the review: "Mark ordered" on an old page no longer undoes what another manager did;
+  an item made inactive in QuickBooks keeps its plain name on the trucks instead of "Name (deleted)"; a tap that
+  couldn't be saved stays on screen while others are saving; deleting a request while its status is being changed gives
+  a message, not an error page; the box with new requests names the truck and lists 5 at most.
+- Known and left as is: Team Needs and Things I Need read every request and filter afterwards, fine at this size; the
+  count of new requests isn't shown while the sidebar is collapsed.
+- For part 4: managers who never looked get every copied request as new, so mark them seen when copying.
+- Previews share their login on `localhost` with other previews, which can log you out. `127.0.0.1` doesn't.

@@ -2,16 +2,15 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { str } from "@/lib/form-data";
+import { isId, str } from "@/lib/form-data";
 import { requireHub, requireHubManager, toolList } from "@/lib/hub";
 import { prisma } from "@/lib/prisma";
 import { addTool, changeTool, moveTool, setToolActive } from "@/lib/tool-records";
 
 // What a form shows after saving: what went wrong, or that it worked.
-// `saved` counts up, so a form can empty itself after each one.
-export type FormResult = { problem: string | null; saved: number };
-
-const isId = (value: string | null): value is string => !!value && /^[0-9a-f-]{36}$/i.test(value);
+// `saved` counts up, so a form can empty itself after each one. `note` says
+// what was done, when that's more than "saved".
+export type FormResult = { problem: string | null; saved: number; note?: string };
 
 const refresh = () => revalidatePath("/hub", "layout");
 

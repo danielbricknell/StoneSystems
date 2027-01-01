@@ -6,7 +6,7 @@ import "./globals.css";
 import { getSession } from "@/lib/auth";
 import { accessLabel } from "@/lib/permission-rules";
 import { getAccess } from "@/lib/permissions";
-import { hubIsOpenTo } from "@/lib/hub";
+import { hubMenu } from "@/lib/hub";
 import SidebarNav from "@/components/SidebarNav";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { SettingsMenu } from "@/components/SettingsMenu";
@@ -74,7 +74,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
   const access = session && (await getAccess(session.userId));
-  const hub = access ? await hubIsOpenTo(access) : false;
+  const hub = access ? await hubMenu(access) : { open: false, needs: 0 };
   const asOf = new Date().toISOString();
   const timer = session
     ? await prisma.timeEntry.findFirst({

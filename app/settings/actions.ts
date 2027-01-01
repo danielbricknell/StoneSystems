@@ -13,6 +13,8 @@ import { DELETE_INVENTORY_PHRASE, getSetting, lockTaxRates, setSetting } from "@
 import { NUMBERED, nextNumber, setNextNumber } from "@/lib/record-numbers";
 import { runBackup } from "@/lib/backup";
 import { requireAdmin } from "@/lib/permissions";
+import { readCount } from "@/lib/supplies";
+import { keepSupplyNames } from "@/lib/supply-records";
 
 
 // ---- QuickBooks connection --------------------------------------------------
@@ -144,6 +146,7 @@ export async function deleteAllInventory(formData: FormData) {
       where: { inventoryItemId: { not: null } },
       data: { inventoryItemId: null },
     });
+    await keepSupplyNames(tx);
     const result = await tx.inventoryItem.deleteMany({});
     return result.count;
   });
@@ -334,8 +337,13 @@ export async function backUpNow() {
 
 export async function saveHubSettings(formData: FormData) {
   const session = await requireAdmin();
+  const alertBelow = readCount(String(formData.get("supplyAlertBelow") ?? ""));
+  const types = lines(formData, "needTypes").filter((type) => type.trim());
+  if (alertBelow === null || types.length === 0) redirect("/settings/hub?error=1");
   await setSetting("hub.openToEveryone", formData.get("openTo") === "everyone", session.userId);
   await setSetting("hub.companyToolPrefix", String(formData.get("companyToolPrefix") ?? ""), session.userId);
+  await setSetting("hub.supplyAlertBelow", alertBelow, session.userId);
+  await setSetting("hub.needTypes", types, session.userId);
   revalidatePath("/", "layout");
   redirect("/settings/hub?saved=1");
 }
