@@ -189,9 +189,27 @@ Ours have a due date and no time, no client, and a checklist, which Jobber's don
 - [x] Team, and the figures on each tab
 - [x] Click-test, review, tests, build, PR
 
-## Part 4
+## Part 4: copying the old hub's data
 
-Copying the old hub's data. Needs Editor access to it.
+Branch `claude/employee-hub-copy`. No new tables. How to do it: `docs/employee-hub-copy.md`.
+
+**Decisions**
+
+- A page for administrators in Settings → Employee Hub, so nobody needs the live database's password. It takes one file,
+  shows what would happen, then copies. Reading the old hub into that file happens outside the app.
+- Each old record always gets the same id, worked out from its old id, so copying again adds nothing twice.
+- Only adds. What's here already wins: a supply on that truck, an automatic task with that title, a tool with the same
+  number and description. Each is listed under "Worth checking".
+- A number that's taken gets the next free one, without touching the others.
+- Names match Manage Team, drivers give the truck, and someone always confirms.
+
+**Tasks**
+
+- [x] Rules with their tests, the page, a trial with real data on a local database
+- [ ] Review, tests, build, PR
+- [ ] Editor access to the old hub, and the file
+- [ ] People and vehicles that are missing here, and test entries to remove first (Connor decides)
+- [ ] Copy on the live site, compare the counts, stop using the old hub
 
 ## Log
 

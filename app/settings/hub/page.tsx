@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getSetting } from "@/lib/settings";
 import { pageAdmin } from "@/lib/permissions";
 import { saveHubSettings } from "../actions";
@@ -61,6 +62,15 @@ export default async function HubSettingsPage({ searchParams }: { searchParams: 
           </button>
         </div>
       </form>
+      <div className="card stack">
+        <p className="section-title">Old Employee Hub</p>
+        <p className="meta">Bring over the tasks, supplies, tools and requests from the old hub on Claude.</p>
+        <div>
+          <Link href="/settings/hub/copy" className="btn btn-secondary">
+            Copy the Old Hub
+          </Link>
+        </div>
+      </div>
     </>
   );
 }
