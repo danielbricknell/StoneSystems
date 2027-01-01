@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { formatEnum } from "@/lib/format";
+import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { invoiceDisplayStatus, invoiceTitle } from "@/lib/invoices";
 import { invoiceStatusLabel, quoteStatusLabel } from "@/lib/work-status";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
@@ -315,7 +315,9 @@ export default async function SearchPage({
                 <Link href={`/quotes/${quote.id}`}>
                   #{quote.number} {quote.title ?? `Quote for ${quote.customer.name}`}
                 </Link>
-                <p className="meta">{quoteStatusLabel(quote.status)}</p>
+                <p className="meta">
+                  {quote.customer.name} <span className={statusBadgeClass(quote.status)}>{quoteStatusLabel(quote.status)}</span>
+                </p>
               </div>
             ))}
           </div>
@@ -332,7 +334,8 @@ export default async function SearchPage({
                   #{invoice.number} {invoiceTitle(invoice)}
                 </Link>
                 <p className="meta">
-                  {invoice.customer.name} — {invoiceStatusLabel(invoiceDisplayStatus(invoice))}
+                  {invoice.customer.name}{" "}
+                  <span className={statusBadgeClass(invoiceDisplayStatus(invoice))}>{invoiceStatusLabel(invoiceDisplayStatus(invoice))}</span>
                 </p>
               </div>
             ))}

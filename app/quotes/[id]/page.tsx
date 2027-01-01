@@ -38,7 +38,11 @@ const MARK_AS: { status: QuoteStatus; label: string }[] = [
 ];
 
 const EMAIL_KINDS: Record<string, string> = { quote: "Quote", quote_approved: "Approval confirmation", quote_notice: "Notice to the team" };
-const EMAIL_STATUS: Record<string, string> = { sent: "Sent", failed: "Not sent", sending: "Sending" };
+const EMAIL_STATUS: Record<string, { label: string; badge: string }> = {
+  sent: { label: "Sent", badge: "badge badge-success" },
+  failed: { label: "Not sent", badge: "badge badge-danger" },
+  sending: { label: "Sending", badge: "badge badge-info" },
+};
 
 export default async function QuoteDetailPage({
   params,
@@ -311,19 +315,20 @@ export default async function QuoteDetailPage({
               <tbody>
                 {quote.emails.map((sent) => (
                   <tr key={sent.id}>
-                    <td>{formatDateTime(sent.createdAt)}</td>
+                    <td className="nowrap">{formatDateTime(sent.createdAt)}</td>
                     <td className="cell-text">
-                      <details>
+                      {/* The shared name lets only one be open at a time. */}
+                      <details name="quote-emails">
                         <summary>
-                          {EMAIL_KINDS[sent.kind] ?? sent.kind}: {sent.subject}
+                          <strong>{EMAIL_KINDS[sent.kind] ?? sent.kind}:</strong> {sent.subject}
                         </summary>
                         <p className="pre-line">{sent.message}</p>
                       </details>
                     </td>
                     <td className="cell-text">{[...sent.to, ...sent.cc].join(", ")}</td>
-                    <td>{sent.sentBy?.fullName ?? "Automatic"}</td>
+                    <td className="nowrap">{sent.sentBy?.fullName ?? "Automatic"}</td>
                     <td className="cell-text">
-                      {EMAIL_STATUS[sent.status] ?? sent.status}
+                      <span className={EMAIL_STATUS[sent.status]?.badge ?? "badge"}>{EMAIL_STATUS[sent.status]?.label ?? sent.status}</span>
                       {sent.error && <div className="row-sub">{sent.error}</div>}
                     </td>
                   </tr>
