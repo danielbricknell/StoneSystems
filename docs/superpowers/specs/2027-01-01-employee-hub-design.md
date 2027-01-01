@@ -3,7 +3,7 @@
 Another person working for Daniel built "Stone Employee Hub", a single HTML page hosted on Claude. Connor, 1 Jan 2027:
 move all of it into Stone Systems as another item in the sidebar, without duplicating anything the app already has.
 
-**Status:** draft, waiting for Connor's approval.
+**Status:** approved by Connor, 1 Jan 2027.
 
 **Goal:** crew see their tasks, truck supplies and tools, sign company tools out, and ask for things they need, in the
 app they already use and with the login they already have. Managers see and run all of it for everyone.
