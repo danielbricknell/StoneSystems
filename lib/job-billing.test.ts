@@ -1,4 +1,5 @@
-// The invoice reminders of a recurring job, in a database. Needs an empty one of
+// A job's status after invoicing, and the invoice reminders of a recurring one,
+// in a database. Needs an empty one of
 // its own: TEST_DATABASE_URL (never a real one). Skipped without it.
 
 import assert from "node:assert/strict";
@@ -124,4 +125,40 @@ it("as needed never asks, also not once it's finished", async () => {
   });
   const after = await read(job.id);
   assert.deepEqual([after.status, after.reminders.length], ["invoiced", 0]);
+});
+
+it("an invoice doesn't finish a one-off job; it's archived once it's both invoiced and completed", async () => {
+  const { prisma, syncJobBilling } = await load();
+  const finish = (jobId: string, status: "scheduled" | "completed") => prisma.$transaction(async (tx) => {
+    await tx.job.update({ where: { id: jobId }, data: { status } });
+    await syncJobBilling(tx, jobId);
+  });
+  const oneOff = async () => {
+    const { id } = await makeJob({});
+    await prisma.job.update({ where: { id }, data: { type: "one_off" } });
+    return id;
+  };
+  const status = async (jobId: string) => (await read(jobId)).status;
+
+  // Invoiced first.
+  const early = await oneOff();
+  const invoice = await bill(early, []);
+  assert.equal(await status(early), "scheduled");
+  await finish(early, "completed");
+  assert.equal(await status(early), "invoiced");
+  await finish(early, "scheduled");
+  assert.equal(await status(early), "scheduled");
+  await finish(early, "completed");
+  await prisma.$transaction(async (tx) => {
+    await tx.invoice.update({ where: { id: invoice.id }, data: { status: "void" } });
+    await syncJobBilling(tx, early);
+  });
+  assert.equal(await status(early), "completed");
+
+  // Completed first.
+  const late = await oneOff();
+  await finish(late, "completed");
+  assert.equal(await status(late), "completed");
+  await bill(late, []);
+  assert.equal(await status(late), "invoiced");
 });
