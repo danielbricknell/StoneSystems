@@ -1,12 +1,12 @@
-import type { Need } from "@prisma/client";
+import type { Need, SentEmail } from "@prisma/client";
 import { STATUS_BADGES, STATUS_LABELS, URGENCY_LABELS, isOpen } from "@/lib/needs";
 import { formatDateTime, formatShortDate } from "@/lib/time";
 import { cancelMine, changeStatus, removeNeed, saveReply } from "./need-actions";
 import { ConfirmNeed, NeedReply, NeedStatus } from "./NeedControls";
 
 type Person = { fullName: string };
-export type NeedWithPeople = Need & { requestedBy: Person; statusBy: Person | null; repliedBy: Person | null; depot: { name: string } | null };
-export const WITH_PEOPLE = { requestedBy: true, statusBy: true, repliedBy: true, depot: true } as const;
+export type NeedWithPeople = Need & { requestedBy: Person; statusBy: Person | null; repliedBy: Person | null; depot: { name: string } | null; alertEmail: SentEmail | null };
+export const WITH_PEOPLE = { requestedBy: true, statusBy: true, repliedBy: true, depot: true, alertEmail: true } as const;
 
 /** Something asked for, as its owner sees it, or with a manager's controls (`team`). */
 export function NeedItem({ need, me, team = false }: { need: NeedWithPeople; me: string; team?: boolean }) {
@@ -27,6 +27,13 @@ export function NeedItem({ need, me, team = false }: { need: NeedWithPeople; me:
         {need.reply && (
           <span className="need-text need-reply">
             <strong>{need.repliedById === me ? "You" : need.repliedBy?.fullName}:</strong> {need.reply}
+          </span>
+        )}
+        {team && need.alertEmail && isOpen(need.status) && (
+          <span className="meta">
+            {need.alertEmail.status === "sent"
+              ? `Emailed to ${need.alertEmail.to.join(", ")}`
+              : `Email to managers: ${need.alertEmail.error ?? "it isn't certain that it was sent."}`}
           </span>
         )}
         {need.statusAt && (

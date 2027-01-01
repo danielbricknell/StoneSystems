@@ -343,6 +343,11 @@ export async function saveHubSettings(formData: FormData) {
   await setSetting("hub.companyToolPrefix", String(formData.get("companyToolPrefix") ?? ""), session.userId);
   await setSetting("hub.supplyAlertBelow", alertBelow, session.userId);
   await setSetting("hub.needTypes", types, session.userId);
+  const ticked = formData.getAll("alert");
+  const listed = formData.getAll("alertListed");
+  // Who isn't listed now, like someone deactivated for a while, keeps their choice.
+  const unlisted = (await getSetting("hub.urgentEmailSkip")).filter((id) => !listed.includes(id));
+  await setSetting("hub.urgentEmailSkip", [...unlisted, ...listed.filter((id) => !ticked.includes(id))], session.userId);
   revalidatePath("/", "layout");
   redirect("/settings/hub?saved=1");
 }
@@ -357,7 +362,7 @@ export async function saveEmailSettings(formData: FormData) {
   const saved = await prisma
     .$transaction(async (tx) => {
       await setSetting("email.sending", sending, session.userId, tx);
-      for (const key of ["email.quote", "email.quoteApproved", "email.quoteNotice"] as const) {
+      for (const key of ["email.quote", "email.quoteApproved", "email.quoteNotice", "email.urgentNeed"] as const) {
         await setSetting(key, { subject: text(`${key}.subject`), message: text(`${key}.message`) }, session.userId, tx);
       }
       const approval = { requireSignature: formData.get("requireSignature") === "on", allowChanges: formData.get("allowChanges") === "on" };

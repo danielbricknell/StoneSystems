@@ -12,6 +12,11 @@ const TEXTS = [
     title: "Notice to your team",
     about: "Sent to whoever gets the replies when a customer answers a quote. It can also have {{RESPONSE}} (“approved” or “requested changes to”) and {{RESPONSE_DETAILS}}.",
   },
+  {
+    key: "email.urgentNeed",
+    title: "Urgent request",
+    about: "Sent to managers when someone asks for something urgent in the Employee Hub. Who gets it is in Settings → Employee Hub. It can only have {{REQUESTED_BY}} and {{REQUESTS}}.",
+  },
 ] as const;
 
 // Settings → Emails: Jobber's "Emails & Text Messages".
@@ -23,6 +28,7 @@ export default async function CommunicationSettingsPage({ searchParams }: { sear
     getSetting("email.quote"),
     getSetting("email.quoteApproved"),
     getSetting("email.quoteNotice"),
+    getSetting("email.urgentNeed"),
   ]);
 
   return (
@@ -50,7 +56,7 @@ export default async function CommunicationSettingsPage({ searchParams }: { sear
             <select id="mode" name="mode" defaultValue={sending.mode}>
               <option value="off">Off: nothing is sent</option>
               <option value="test">Only to the test addresses</option>
-              <option value="on">On: to customers</option>
+              <option value="on">On: to customers and your team</option>
             </select>
           </div>
           <div className="field">
@@ -94,7 +100,7 @@ export default async function CommunicationSettingsPage({ searchParams }: { sear
             </div>
           </div>
         ))}
-        <p className="meta">These are filled in for each email: {EMAIL_VARIABLES.map((name) => `{{${name}}}`).join(", ")}.</p>
+        <p className="meta">These are filled in for each email about a quote: {EMAIL_VARIABLES.map((name) => `{{${name}}}`).join(", ")}.</p>
         <div>
           <button type="submit" className="btn">
             Save Settings

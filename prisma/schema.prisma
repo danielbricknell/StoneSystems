@@ -569,8 +569,8 @@ model QuoteResponse {
 // Every email the app sent or tried to send (lib/email.ts).
 model SentEmail {
   id         String   @id @default(uuid()) @db.Uuid
-  kind       String // "quote", "quote_approved" or "quote_notice"
-  customerId String   @map("customer_id") @db.Uuid
+  kind       String // "quote", "quote_approved", "quote_notice" or "urgent_need"
+  customerId String?  @map("customer_id") @db.Uuid // empty when it's about the team's own
   quoteId    String?  @map("quote_id") @db.Uuid
   to         String[] @map("sent_to")
   cc         String[]
@@ -583,9 +583,10 @@ model SentEmail {
   sentById   String?  @map("sent_by") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
 
-  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  quote    Quote?   @relation(fields: [quoteId], references: [id], onDelete: SetNull)
-  sentBy   User?    @relation(fields: [sentById], references: [id], onDelete: SetNull)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  quote    Quote?    @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  sentBy   User?     @relation(fields: [sentById], references: [id], onDelete: SetNull)
+  needs    Need[]
 
   @@index([quoteId])
   @@index([customerId])
@@ -1334,6 +1335,8 @@ model Need {
   reply       String?
   repliedById String?    @map("replied_by") @db.Uuid
 
+  alertEmailId String? @map("alert_email_id") @db.Uuid // what managers were sent when it's urgent
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -1342,6 +1345,7 @@ model Need {
   repliedBy   User?        @relation("NeedRepliedBy", fields: [repliedById], references: [id], onDelete: Restrict)
   depot       Depot?       @relation(fields: [depotId], references: [id], onDelete: Restrict)
   supply      TruckSupply? @relation(fields: [supplyId], references: [id], onDelete: SetNull)
+  alertEmail  SentEmail?   @relation(fields: [alertEmailId], references: [id], onDelete: SetNull)
 
   @@index([requestedById])
   @@index([status])
