@@ -50,7 +50,7 @@ The live site against Jobber, about half an hour after a copy. The figures thems
 | Timesheets | One break was counted in the overview, and seconds were rounded away. Fixed |
 | Team productivity | Revenue, visits and General time followed other rules than Jobber's. Fixed |
 | Taxation, cash | Same total; tax differs by 2 cents because of Jobber's rounding (see above) |
-| Taxation, accrual | Total invoiced is the same as on the Transaction list; the split by rate wasn't compared |
+| Taxation, accrual | Total invoiced and total tax are the same; one rate's taxable amount and the non-taxable amount are 1 or 2 cents off, from the same rounding |
 
 The fixes were checked by running the new reports on a backup of the night before.
 

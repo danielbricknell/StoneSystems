@@ -160,9 +160,9 @@ export default async function JobDetailPage({
   const openVisits = job.appointments.filter(visitIsOpen).length;
   const recurring = job.type === "recurring";
   const repeats = recurring ? storedSchedule(job.visitSchedule) : null;
-  // An invoice doesn't end a recurring job, so one that's archived can go on.
-  const finished = job.status === "completed" || job.status === "closed" || (perInvoice && job.status === "invoiced");
   const isArchived = listStatus === "archived";
+  // Any finished job can be reopened, also an archived one.
+  const finished = isArchived || job.status === "completed";
   const canDelete =
     job.timeEntries.length + job.invoices.length + job.expenses.length + attachments.length + job.notes.length === 0;
   const address = job.property.address;
@@ -179,14 +179,7 @@ export default async function JobDetailPage({
               Edit
             </Link>
             <MoreMenu>
-              {finished && (
-                <form action={setJobStatus.bind(null, job.id, "scheduled", undefined)}>
-                  <button type="submit" className="row-menu-item">
-                    Reopen Job
-                  </button>
-                </form>
-              )}
-              {job.status !== "closed" && (
+              {!isArchived && (
                 <FinishJobButton
                   label="Close Job"
                   className="row-menu-item"
@@ -216,9 +209,7 @@ export default async function JobDetailPage({
                 </button>
               </form>
             ) : (
-              job.status !== "invoiced" && (
-                <FinishJobButton label="Complete Job" className="btn" openVisits={openVisits} finish={setJobStatus.bind(null, job.id, "completed")} />
-              )
+              <FinishJobButton label="Complete Job" className="btn" openVisits={openVisits} finish={setJobStatus.bind(null, job.id, "completed")} />
             )}
           </div>
         )}
