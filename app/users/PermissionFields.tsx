@@ -33,7 +33,7 @@ const PRESET_NOTES: Record<Preset, { can: string[]; cannot: string[] }> = {
     cannot: ["See profit", "See reports"],
   },
   manager: {
-    can: ["Everything Crew lead can do, plus:", "Delete customers, quotes, jobs and invoices", "See profit and reports"],
+    can: ["Everything Crew lead can do, plus:", "Delete customers, quotes, jobs and invoices", "See profit and reports", "Manage everyone's Employee Hub"],
     cannot: ["Change products, stock or settings", "Open the Payments page", "Manage the team"],
   },
 };
@@ -90,6 +90,7 @@ const ROWS: Row[] = [
   { name: "stock", title: "Change stock counts", note: "Changes are sent to QuickBooks. Needs pricing." },
   { name: "paymentsPage", title: "Payments page", note: "The list of all payments. Needs pricing. In Jobber only administrators see it." },
   { area: "offices", title: "Offices", optional: true },
+  { name: "hub", title: "Manage everyone's Employee Hub", note: "Everyone has their own tools there. With this they also see and change everyone's, and the company tools. Not in Jobber." },
 ];
 
 export function PermissionFields({ access, self }: { access: Access; self?: boolean }) {

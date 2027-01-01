@@ -145,6 +145,8 @@ model Depot {
   type           DepotType @default(office)
   address        String?
   assignedUserId String?   @map("assigned_user_id") @db.Uuid
+  // Vehicles: what its tools' labels start with, as in "AB-014".
+  toolPrefix     String?   @map("tool_prefix")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -153,6 +155,7 @@ model Depot {
 
   users          User[]
   inventoryItems InventoryItem[]
+  tools          Tool[]
 
   @@map("depots")
 }
@@ -209,6 +212,9 @@ model User {
   reimbursedExpenses  Expense[]           @relation("ExpenseReimburseTo")
   reviewedExpenses    Expense[]           @relation("ExpenseReviewedBy")
   vendorPricesSet     VendorPrice[]
+  heldTools           Tool[]              @relation("ToolHolder")
+  toolMovesTo         ToolMove[]          @relation("ToolMoveTo")
+  toolMovesMade       ToolMove[]          @relation("ToolMoveBy")
 
   @@map("users")
 }
@@ -1154,4 +1160,51 @@ model TestingNote {
 
   @@index([findingId])
   @@map("testing_notes")
+}
+
+// ---------------------------------------------------------------------------
+// Employee Hub
+// ---------------------------------------------------------------------------
+
+// A tool kept in a truck (depot is a vehicle), or a company tool anyone can
+// sign out (depot is the office it belongs to). Two indexes, in the migration
+// only, keep numbers unique among active tools: per truck, and across all
+// company tools. Every change goes through lib/tool-records.ts.
+model Tool {
+  id          String    @id @default(uuid()) @db.Uuid
+  depotId     String    @map("depot_id") @db.Uuid
+  company     Boolean   @default(false)
+  number      String
+  description String
+  // false: taken off the list. Kept for who had it.
+  active      Boolean   @default(true)
+  holderId    String?   @map("holder_id") @db.Uuid
+  heldSince   DateTime? @map("held_since")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  depot  Depot      @relation(fields: [depotId], references: [id])
+  holder User?      @relation("ToolHolder", fields: [holderId], references: [id], onDelete: Restrict)
+  moves  ToolMove[]
+
+  @@index([depotId])
+  @@index([holderId])
+  @@map("tools")
+}
+
+// Each time a company tool was signed out, or back in (no holder).
+model ToolMove {
+  id        String   @id @default(uuid()) @db.Uuid
+  toolId    String   @map("tool_id") @db.Uuid
+  holderId  String?  @map("holder_id") @db.Uuid
+  movedById String   @map("moved_by") @db.Uuid
+  movedAt   DateTime @default(now()) @map("moved_at")
+
+  tool    Tool  @relation(fields: [toolId], references: [id], onDelete: Restrict)
+  holder  User? @relation("ToolMoveTo", fields: [holderId], references: [id], onDelete: Restrict)
+  movedBy User  @relation("ToolMoveBy", fields: [movedById], references: [id])
+
+  @@index([toolId, movedAt])
+  @@map("tool_moves")
 }

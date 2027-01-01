@@ -348,6 +348,16 @@ const DEFINITIONS = {
     default: ["Driving", "Supplies", "15-minute break"],
     parse: nameList,
   } as Definition<string[]>,
+  // Employee Hub: open to everyone, or only to administrators until then.
+  "hub.openToEveryone": {
+    default: false,
+    parse: (raw: unknown) => (typeof raw === "boolean" ? raw : null),
+  } as Definition<boolean>,
+  // What the numbers given to company tools start with.
+  "hub.companyToolPrefix": {
+    default: "C-",
+    parse: (raw: unknown) => (typeof raw === "string" ? raw.trim().slice(0, 10) : null),
+  } as Definition<string>,
   // Items at or below this quantity show amber ("low") instead of green.
   "inventory.lowStockThreshold": {
     default: 5,
