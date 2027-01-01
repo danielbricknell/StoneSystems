@@ -189,9 +189,27 @@ Ours have a due date and no time, no client, and a checklist, which Jobber's don
 - [x] Team, and the figures on each tab
 - [x] Click-test, review, tests, build, PR
 
-## Part 4
+## Part 4: copying the old hub's data
 
-Copying the old hub's data. Needs Editor access to it.
+Branch `claude/employee-hub-copy`. No new tables. How to do it: `docs/employee-hub-copy.md`.
+
+**Decisions**
+
+- A page for administrators in Settings → Employee Hub, so nobody needs the live database's password. It takes one file,
+  shows what would happen, then copies. Reading the old hub into that file happens outside the app.
+- Each old record always gets the same id, worked out from its old id, so copying again adds nothing twice.
+- Only adds. What's here already wins: a supply on that truck, an automatic task with that title, a tool with the same
+  number and description. Each is listed under "Worth checking".
+- A number that's taken gets the next free one, without touching the others.
+- Names match Manage Team, drivers give the truck, and someone always confirms.
+
+**Tasks**
+
+- [x] Rules with their tests, the page, a trial with real data on a local database
+- [x] Review, tests, build, PR
+- [ ] Editor access to the old hub, and the file
+- [ ] People and vehicles that are missing here, and test entries to remove first (Connor decides)
+- [ ] Copy on the live site, compare the counts, stop using the old hub
 
 ## Log
 
@@ -231,3 +249,13 @@ Copying the old hub's data. Needs Editor access to it.
   as missed; a new due date on a completed task opens it again; the back button on the hub's pages looked broken.
 - Known and left as is: changing the day of an automatic monthly task just after it was done can make it due twice that
   month, and changing it just before can make it skip to next month.
+
+**2027-01-01, Part 4: the copying page built and checked.**
+
+- Tried on a local database with the part of the real data that can be read without Editor access: 77 records, the same
+  counts on both sides, and nothing added the second time.
+- Fixed after the trial and the review: a taken number no longer shifts the numbers after it; a tool listed under two
+  people doesn't stop the copy; people who were taken off the old team can be matched too; whatever can't be kept is
+  listed; longer time limit.
+- Known and left as is: requests made here before the newest copied one no longer pop up as new for managers. They're
+  still in Team Needs.
