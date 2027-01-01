@@ -21,7 +21,7 @@ export default async function ReportsPage() {
       <div className="report-groups">
         {[
           ...groups,
-          isOn(access, "jobCosting") && {
+          isOn(access, "inventory") && isOn(access, "jobCosting") && {
             title: "Inventory reports",
             links: [{ href: "/inventory/stock-report", title: "Stock report", about: "Stock on hand and what it's worth" }],
           },

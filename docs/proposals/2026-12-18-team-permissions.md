@@ -121,6 +121,16 @@ manage users, approve time). Office/Dispatcher and Manager behave almost the sam
 - Different from Jobber: Products & Services, stock counts and the Payments page can be turned on for one person without making them
   an administrator; the Inventory list can be seen by anyone with pricing, because it also shows stock counts.
 
+## Pages in the sidebar (added 1 Jan 2027)
+
+Connor asked for a permission per person for every page in the sidebar. Jobber has none for the schedule, time and
+expenses, and no such pages as My Visits, Vendors or Employee Hub, so this goes further than Jobber:
+
+- Schedule, Time tracking and Expenses can be "No access"; My Visits, Inventory, Vendors and Employee Hub are switches.
+- "Pages in their menu" above the presets lists what the person's menu will have.
+- As in Jobber, unticking "Show in their menu" for customers, requests, quotes, jobs or invoices only hides the page.
+  "No access" also blocks it.
+
 ## Emails to customers, as set in Jobber
 
 - Replies and notifications go to whoever sent the email. Jobber can also send them to one person or the company's email address.

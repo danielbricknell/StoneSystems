@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { isId } from "@/lib/form-data";
 import { activePeople, pageHub } from "@/lib/hub";
-import { getTask, mayChange } from "@/lib/task-records";
+import { hubPeople, getTask, mayChange } from "@/lib/task-records";
 import { dropTask, saveTask } from "../../task-actions";
 import { TaskForm } from "../TaskForm";
 
@@ -14,7 +14,8 @@ export default async function TaskPage({ params }: { params: { id: string } }) {
   if (!task) notFound();
   const back = task.userId === hub.userId ? "/hub/tasks" : `/hub/tasks?show=${task.userId}`;
   if (!mayChange(task, hub)) redirect(back);
-  const people = hub.manages ? (await activePeople()).map((p) => ({ value: p.id, label: p.id === hub.userId ? "Me" : p.fullName })) : [];
+  const canOpen = new Set(hub.manages ? (await hubPeople()).map((p) => p.id) : []);
+  const people = hub.manages ? (await activePeople()).filter((p) => canOpen.has(p.id) || p.id === task.userId).map((p) => ({ value: p.id, label: p.id === hub.userId ? "Me" : p.fullName })) : [];
 
   return (
     <div className="narrow">

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { Access } from "@/lib/permission-rules";
-import { createItemsFor, MOBILE_TABS, icon, isActive } from "@/components/nav-items";
+import { createItemsFor, MOBILE_TABS, icon, isActive, tabsFor } from "@/components/nav-items";
 
 // Phones only (CSS hides it on wider screens): the tab bar along the bottom
 // of Jobber's mobile app (Home, Schedule, Timesheet, Search, More) and, on
@@ -69,7 +69,7 @@ export function MobileTabBar({ access }: { access: Access }) {
       )}
 
       <nav className="mobile-tabbar" aria-label="Main">
-        {MOBILE_TABS.map((tab) => {
+        {tabsFor(access).map((tab) => {
           const active = current === tab.href;
           return (
             <Link

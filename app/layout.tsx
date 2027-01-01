@@ -4,9 +4,9 @@ import localFont from "next/font/local";
 import Link from "next/link";
 import "./globals.css";
 import { getSession } from "@/lib/auth";
-import { accessLabel } from "@/lib/permission-rules";
+import { accessLabel, allows } from "@/lib/permission-rules";
 import { getAccess } from "@/lib/permissions";
-import { hubMenu } from "@/lib/hub";
+import { hubNewNeeds } from "@/lib/hub";
 import SidebarNav from "@/components/SidebarNav";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { SettingsMenu } from "@/components/SettingsMenu";
@@ -74,7 +74,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
   const access = session && (await getAccess(session.userId));
-  const hub = access ? await hubMenu(access) : { open: false, needs: 0 };
+  const newNeeds = access ? await hubNewNeeds(access) : 0;
   const asOf = new Date().toISOString();
   const timer = session
     ? await prisma.timeEntry.findFirst({
@@ -91,7 +91,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         {session && access ? (
           <div className="app-shell">
             <OfflineSync userId={session.userId} />
-            <SidebarNav access={access} hub={hub} />
+            <SidebarNav access={access} newNeeds={newNeeds} />
             <div className="app-main">
               <header className="topbar">
                 <form action="/search" method="get" className="topbar-search">
@@ -107,6 +107,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 </div>
               </header>
               <TimerBar
+                timesheets={allows(access, "time", "own_timers")}
                 asOf={asOf}
                 timer={timer && { href: workHref(timer), title: workTitle(timer), since: timer.clockIn.toISOString() }}
               />

@@ -1,9 +1,10 @@
 import { createVendor } from "../actions";
 import { VendorForm } from "../VendorForm";
-import { pageLevel } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
+import { pageAccess } from "@/lib/permissions";
 
 export default async function NewVendorPage({ searchParams }: { searchParams: { saved?: string } }) {
-  await pageLevel("customers", "edit");
+  await pageAccess((a) => isOn(a, "vendors") && allows(a, "customers", "edit"));
   return (
     <main className="narrow">
       <div className="page-header">

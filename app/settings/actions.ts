@@ -340,7 +340,6 @@ export async function saveHubSettings(formData: FormData) {
   const alertBelow = readCount(String(formData.get("supplyAlertBelow") ?? ""));
   const types = lines(formData, "needTypes").filter((type) => type.trim());
   if (alertBelow === null || types.length === 0) redirect("/settings/hub?error=1");
-  await setSetting("hub.openToEveryone", formData.get("openTo") === "everyone", session.userId);
   await setSetting("hub.companyToolPrefix", String(formData.get("companyToolPrefix") ?? ""), session.userId);
   await setSetting("hub.supplyAlertBelow", alertBelow, session.userId);
   await setSetting("hub.needTypes", types, session.userId);

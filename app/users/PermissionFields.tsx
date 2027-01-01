@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { groupsFor } from "@/components/nav-items";
 import {
   LEVELS,
   PRESET_LABELS,
@@ -72,25 +73,29 @@ type Row =
   | { name: Switch; title: string; note: string };
 
 const ROWS: Row[] = [
-  { area: "schedule", title: "Schedule" },
-  { area: "time", title: "Time tracking and timesheets" },
+  { area: "schedule", title: "Schedule", optional: true },
+  { name: "visits", title: "My Visits", note: "The page with their own visits, which also works without signal. Needs the schedule." },
+  { area: "time", title: "Time tracking and timesheets", note: "Without it they can't clock in, and there is no Timesheets page.", optional: true },
   { area: "notes", title: "Notes and photos" },
   { name: "files", title: "All customer files", note: "Without it they see the files on their own jobs." },
-  { area: "expenses", title: "Expenses" },
+  { area: "expenses", title: "Expenses", optional: true },
   { name: "pricing", title: "Show pricing", note: "Needed for quotes, invoices, and changing line items on jobs." },
   { name: "jobCosting", title: "Job costing", note: "Shows costs and profit. Needs pricing, and everyone's timesheets and expenses." },
-  { area: "customers", title: "Customers and properties", note: "Also decides who can see and edit vendors.", menu: "customers" },
+  { area: "customers", title: "Customers and properties", note: "Who can edit these can also edit vendors, if they can open them.", menu: "customers" },
+  { name: "vendors", title: "Vendors", note: "Open the Vendors page. Needs full customer info. Not in Jobber." },
   { area: "requests", title: "Requests", optional: true, menu: "requests" },
   { area: "quotes", title: "Quotes", optional: true, menu: "quotes" },
   { area: "jobs", title: "Jobs", optional: true, menu: "jobs" },
   { area: "invoices", title: "Invoices", optional: true, menu: "invoices" },
   { name: "payments", title: "Record payments", note: "Needs pricing, and editing customers and invoices." },
   { name: "reports", title: "Reports", note: "They only see the reports their other permissions allow." },
-  { name: "products", title: "Products & Services", note: "Add and change items, prices and costs. Needs pricing. Not in Jobber's list: there only administrators can." },
-  { name: "stock", title: "Change stock counts", note: "Changes are sent to QuickBooks. Needs pricing." },
+  { name: "inventory", title: "Inventory", note: "Open the Inventory page. Needs pricing." },
+  { name: "products", title: "Products & Services", note: "Add and change items, prices and costs. Needs Inventory. Not in Jobber's list: there only administrators can." },
+  { name: "stock", title: "Change stock counts", note: "Changes are sent to QuickBooks. Needs Inventory." },
   { name: "paymentsPage", title: "Payments page", note: "The list of all payments. Needs pricing. In Jobber only administrators see it." },
   { area: "offices", title: "Offices", optional: true },
-  { name: "hub", title: "Manage everyone's Employee Hub", note: "Everyone has their own tools there. With this they also see and change everyone's, and the company tools. Not in Jobber." },
+  { name: "hubPage", title: "Employee Hub", note: "Open the Employee Hub, with their own tasks, tools, supplies and requests. Not in Jobber." },
+  { name: "hub", title: "Manage everyone's Employee Hub", note: "See and change everyone's, and the company tools. Needs Employee Hub. Not in Jobber." },
 ];
 
 export function PermissionFields({ access, self }: { access: Access; self?: boolean }) {
@@ -99,6 +104,7 @@ export function PermissionFields({ access, self }: { access: Access; self?: bool
   const preset = presetOf(chosen);
   // Off, and it would stay off until the permissions it needs are on.
   const blocked = (name: Switch) => !readPermissions({ ...chosen, [name]: true })[name];
+  const pages = groupsFor({ admin, permissions: chosen }).flat().map((page) => page.label);
   const change = (part: Partial<Permissions>) => setChosen((now) => readPermissions({ ...now, ...part }));
 
   return (
@@ -113,6 +119,12 @@ export function PermissionFields({ access, self }: { access: Access; self?: bool
           <span className="meta">They can do everything, including settings, QuickBooks and managing the team.</span>
         </span>
       </label>
+
+      <div role="status">
+        <p className="detail-label">Pages in their menu</p>
+        <p>{pages.join(", ")}</p>
+        {!admin && <p className="meta">Other pages don&apos;t show for them. Change which under Customize permissions.</p>}
+      </div>
 
       {!admin && (
         <>

@@ -49,6 +49,28 @@ test("only managers and administrators see profit; only administrators change st
   for (const name of ["stock", "products", "paymentsPage"] as const) assert.equal(isOn(as("manager"), name), false);
 });
 
+test("someone saved before pages had their own permission keeps the pages they could open", () => {
+  const { visits, inventory, vendors, hubPage, ...before } = PRESETS.manager;
+  const pages = (value: object) => {
+    const p = readPermissions(value);
+    return [p.visits, p.inventory, p.vendors, p.hubPage];
+  };
+  assert.deepEqual(pages(before), [visits, inventory, vendors, hubPage]);
+  assert.deepEqual(pages({ ...before, menu: [] }), [true, true, false, true]);
+  assert.deepEqual(pages({ ...before, pricing: false, schedule: null }), [false, false, true, true]);
+  // Turned off since then: stays off.
+  assert.deepEqual(pages({ ...PRESETS.manager, visits: false, inventory: false, vendors: false, hubPage: false }), [false, false, false, false]);
+});
+
+test("a page's permission goes off with what it needs", () => {
+  assert.equal(readPermissions({ ...PRESETS.manager, schedule: null }).visits, false);
+  assert.equal(readPermissions({ ...PRESETS.manager, pricing: false }).inventory, false);
+  const noInventory = readPermissions({ ...PRESETS.manager, products: true, stock: true, inventory: false });
+  assert.deepEqual([noInventory.products, noInventory.stock], [false, false]);
+  assert.equal(readPermissions({ ...PRESETS.manager, customers: "limited" }).vendors, false);
+  assert.equal(readPermissions({ ...PRESETS.manager, hubPage: false }).hub, false);
+});
+
 test("one changed permission makes someone Custom", () => {
   assert.equal(accessLabel(as("manager")), "Manager");
   assert.equal(accessLabel({ admin: false, permissions: { ...PRESETS.manager, reports: false } }), "Custom");

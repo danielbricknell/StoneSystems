@@ -87,7 +87,10 @@ export async function clockInFromTimesheets(formData: FormData) {
 // button (which sends `resume`) goes back to General time.
 export async function clockOut(timeEntryId: string, formData: FormData) {
   const { userId } = await prisma.timeEntry.findUniqueOrThrow({ where: { id: timeEntryId } });
-  await requireTimeAccess(userId, "own_timers");
+  // Anyone may stop their own, also when time tracking was taken away while it ran.
+  const session = await requireSession();
+  if (userId !== session.userId) await requireTimeAccess(userId, "own_timers");
+  const mayResume = await can(userId, "time", "own_timers");
 
   const { entry, resumed } = await prisma.$transaction(async (tx) => {
     await lockTimers(tx, userId);
@@ -107,7 +110,7 @@ export async function clockOut(timeEntryId: string, formData: FormData) {
         ...(formData.has("notes") ? { notes: str(formData, "notes") } : {}),
       },
     });
-    const resume = entry.resumeGeneral && formData.get("resume") === "on";
+    const resume = mayResume && entry.resumeGeneral && formData.get("resume") === "on";
     if (resume) await createTimer(tx, userId, GENERAL_WORK, end);
     return { entry, resumed: resume };
   });
@@ -118,7 +121,7 @@ export async function clockOut(timeEntryId: string, formData: FormData) {
 
 // Clock Out on the bar shown on every page: whatever I'm timing, I'm done.
 export async function clockOutNow() {
-  const session = await requireLevel("time", "own_timers");
+  const session = await requireSession();
   const stopped = await prisma.$transaction(async (tx) => {
     await lockTimers(tx, session.userId);
     const open = await openTimers(tx, session.userId);

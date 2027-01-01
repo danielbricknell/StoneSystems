@@ -36,3 +36,31 @@ test("clocking in on an assessment without signal", { skip: !url }, async () => 
   assert.deepEqual(bad.map((r) => r.status), ["rejected", "rejected"]);
   assert.equal(await prisma.timeEntry.count({ where: { userId: user.id } }), 3);
 });
+
+test("without time tracking you can stop your timer but not start one; without My Visits the phone gets no visits", { skip: !url }, async () => {
+  const [{ applyFieldChanges }, { buildWorkPack }, { prisma }] = await Promise.all([import("./field-sync"), import("./work-pack"), import("./prisma")]);
+  const role = await prisma.role.create({ data: { name: "No time", permissions: {} } });
+  const depot = await prisma.depot.create({ data: { name: "No time depot" } });
+  const may = (permissions: object) => ({ ...PRESETS.fieldCrew, ...permissions });
+  const user = await prisma.user.create({ data: { fullName: "No Time", email: `${randomUUID()}@example.com`, permissions: may({ time: null }), roleId: role.id, depotId: depot.id } });
+  await prisma.serviceRequest.create({
+    data: {
+      source: "office", title: "Gate", receivedAt: new Date(),
+      assessment: { create: { startTime: new Date(), endTime: new Date(Date.now() + 3_600_000), team: { create: { userId: user.id } } } },
+    },
+  });
+  const entry = await prisma.timeEntry.create({ data: { userId: user.id, category: "General", clockIn: new Date(Date.now() - 600_000) } });
+  const change = (type: string, more: object) => ({ id: randomUUID(), userId: user.id, type, jobId: null, at: new Date().toISOString(), ...more });
+  const results = await applyFieldChanges(user.id, [
+    change("clock-in", {}),
+    change("clock-out", { timeEntryId: entry.id, then: "general" }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status), ["rejected", "applied"]);
+  // Stopped, and General time didn't go on.
+  assert.equal(await prisma.timeEntry.count({ where: { userId: user.id, clockOut: null } }), 0);
+
+  const pack = await buildWorkPack({ userId: user.id, fullName: user.fullName });
+  assert.deepEqual([pack.visits.length, pack.canTrackTime], [1, false]);
+  await prisma.user.update({ where: { id: user.id }, data: { permissions: may({ visits: false }) } });
+  assert.equal((await buildWorkPack({ userId: user.id, fullName: user.fullName })).visits.length, 0);
+});

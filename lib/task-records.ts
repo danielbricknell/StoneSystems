@@ -7,7 +7,7 @@ import { Prisma } from "@prisma/client";
 import { SYSTEM_USER_EMAIL } from "./constants";
 import { oneAtATime } from "./one-at-a-time";
 import { prisma } from "./prisma";
-import { getSetting } from "./settings";
+import { isOn, readPermissions } from "./permission-rules";
 import { countTasks, firstDue, keptDay, nextDue, taskProblem, textProblem, UNDO_MINUTES, type Item, type Repeat, type TaskInput } from "./tasks";
 import { businessDateString, calendarDayOfMonth } from "./time";
 import { toolLabel } from "./tools";
@@ -94,20 +94,32 @@ export const mayTick = (task: TaskView, who: Who): boolean => who.manages || tas
 export const mayChange = (task: TaskView, who: Who): boolean =>
   !task.auto && (who.manages || (task.userId === who.userId && task.setBy.id === who.userId));
 
+/** Everyone who can open the hub: nobody else would see a task. */
+export async function hubPeople(userIds?: string[], db: Db = prisma) {
+  const people = await db.user.findMany({
+    where: { ...ACTIVE, ...(userIds ? { id: { in: userIds } } : {}) },
+    select: {
+      id: true,
+      isAdmin: true,
+      permissions: true,
+      hubTasks: { select: { autoTaskId: true } },
+      _count: { select: { assignedDepots: { where: { type: "vehicle" } } } },
+    },
+  });
+  return people.filter((person) => isOn({ admin: person.isAdmin, permissions: readPermissions(person.permissions) }, "hubPage"));
+}
+
 /** One task, for someone who may see it. */
 export async function getTask(taskId: string, who: Who): Promise<TaskView | null> {
   const task = await find(prisma, taskId);
   return task && mayTick(task, who) ? task : null;
 }
 
-/** Gives people the automatic tasks they don't have yet, once the hub is open to everyone. */
+/** Gives people the automatic tasks they don't have yet. */
 export async function addCopies(userIds?: string[]): Promise<void> {
   const autoTasks = await prisma.autoTask.findMany();
-  if (autoTasks.length === 0 || !(await getSetting("hub.openToEveryone"))) return;
-  const people = await prisma.user.findMany({
-    where: { ...ACTIVE, ...(userIds ? { id: { in: userIds } } : {}) },
-    select: { id: true, hubTasks: { select: { autoTaskId: true } }, _count: { select: { assignedDepots: { where: { type: "vehicle" } } } } },
-  });
+  if (autoTasks.length === 0) return;
+  const people = await hubPeople(userIds);
   const today = businessDateString();
   const missing = people.flatMap((person) =>
     autoTasks
@@ -134,8 +146,8 @@ export async function taskCounts(userIds: string[]): Promise<Map<string, ReturnT
 // ---- Adding and changing ----
 
 async function peopleProblem(db: Db, userIds: string[]): Promise<Result> {
-  const found = await db.user.count({ where: { ...ACTIVE, id: { in: userIds } } });
-  return found === userIds.length && found > 0 ? null : "Choose someone who is active in Manage Team.";
+  const found = (await hubPeople(userIds, db)).length;
+  return found === userIds.length && found > 0 ? null : "Choose someone who is active and can open the Employee Hub in Manage Team.";
 }
 
 /** Adds a task to someone's list, or to everyone's. Who doesn't manage the hub adds only to their own. */
@@ -144,7 +156,7 @@ export async function addTask(input: TaskInput, forWho: string | "everyone", who
   if (!who.manages && forWho !== who.userId) return stop("You can only add tasks to your own list.");
   const wrong = taskProblem(input);
   if (wrong) return stop(wrong);
-  const userIds = forWho === "everyone" ? (await prisma.user.findMany({ where: ACTIVE, select: { id: true } })).map(({ id }) => id) : [forWho];
+  const userIds = forWho === "everyone" ? (await hubPeople()).map(({ id }) => id) : [forWho];
   const unknown = await peopleProblem(prisma, userIds);
   if (unknown) return stop(unknown);
   const data = { ...input, title: input.title.trim(), day: calendarDayOfMonth(input.dueOn), setById: who.userId };

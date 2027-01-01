@@ -3,11 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { money, unitMoney } from "@/lib/money";
 import { StockBadge } from "@/components/StockBadge";
 import { STOCK_FILTERS, type StockFilter, stockReport } from "@/lib/stock-report";
-import { pageOn } from "@/lib/permissions";
+import { isOn } from "@/lib/permission-rules";
+import { pageAccess } from "@/lib/permissions";
 
 // Inventory → Stock Report (from the 8 Dec meeting; Jobber has no stock
 // report). Stock on hand comes from QuickBooks. Values are financial, so the
-// report needs the "view financials" permission.
+// report needs job costing as well as the Inventory page.
 
 const FILTER_LABELS: Record<StockFilter, string> = { all: "All", low: "Low stock", out: "Out of stock" };
 
@@ -25,7 +26,7 @@ export default async function StockReportPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
-  await pageOn("jobCosting");
+  await pageAccess((a) => isOn(a, "inventory") && isOn(a, "jobCosting"));
 
   const status: StockFilter = STOCK_FILTERS.includes(searchParams.status as StockFilter)
     ? (searchParams.status as StockFilter)

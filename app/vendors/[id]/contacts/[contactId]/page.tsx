@@ -4,10 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { VendorContactFields } from "../../../VendorContactFields";
 import { deleteVendorContact, updateVendorContact } from "../../../actions";
-import { pageLevel } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
+import { pageAccess } from "@/lib/permissions";
 
 export default async function EditVendorContactPage({ params }: { params: { id: string; contactId: string } }) {
-  await pageLevel("customers", "edit");
+  await pageAccess((a) => isOn(a, "vendors") && allows(a, "customers", "edit"));
   const contact = await prisma.vendorContact
     .findFirst({ where: { id: params.contactId, vendorId: params.id }, include: { vendor: true } })
     .catch(() => null);

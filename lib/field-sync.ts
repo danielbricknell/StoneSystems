@@ -112,6 +112,7 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
   const allowed =
     change.type === "note" ? allows(access, "notes", "edit")
     : change.type === "visit-status" || change.type === "assessment-status" ? allows(access, "schedule", "complete_own")
+    : change.type === "clock-out" ? true // anyone may stop their own timer
     : allows(access, "time", "own_timers");
   if (!allowed) return { id, status: "rejected", message: "You don't have permission to do that." };
   if (change.userId !== userId) {
@@ -189,7 +190,9 @@ async function applyOne(userId: string, change: FieldChange, now: Date): Promise
     });
   }
 
-  return prisma.$transaction((tx) => applyClockOut(tx, userId, change, now));
+  // General time only goes on for who may still track time.
+  const stop = allows(access, "time", "own_timers") ? change : { ...change, then: "off" as const };
+  return prisma.$transaction((tx) => applyClockOut(tx, userId, stop, now));
 }
 
 async function applyClockOut(

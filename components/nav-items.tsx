@@ -138,11 +138,16 @@ export type IconName = keyof typeof PATHS;
 export const icon = (name: IconName, size = 18) => svg(PATHS[name], size);
 
 // Team and Settings live in the gear menu (top right), as in Jobber.
-// `hub`: whether the Employee Hub is open to them, and how many needs are new (lib/hub.ts).
-export function groupsFor(access: Access, hub: { open: boolean; needs: number }): NavItem[][] {
+// What someone may not open isn't here, and the page itself sends them Home.
+// `newNeeds`: how many needs are new in the Employee Hub (lib/hub.ts).
+export function groupsFor(access: Access, newNeeds = 0): NavItem[][] {
   const item = (href: string, label: string, name: IconName, shown = true) => (shown ? [{ href, label, icon: icon(name) }] : []);
   return [
-    [...item("/", "Home", "home"), ...item("/schedule", "Schedule", "schedule"), ...item("/visits", "My Visits", "visits")],
+    [
+      ...item("/", "Home", "home"),
+      ...item("/schedule", "Schedule", "schedule", allows(access, "schedule", "view_own")),
+      ...item("/visits", "My Visits", "visits", isOn(access, "visits")),
+    ],
     [
       ...item("/customers", "Customers", "customers", inMenu(access, "customers") && allows(access, "customers", "view")),
       ...item("/service-requests", "Requests", "requests", inMenu(access, "requests")),
@@ -152,11 +157,11 @@ export function groupsFor(access: Access, hub: { open: boolean; needs: number })
       ...item("/payments", "Payments", "payments", isOn(access, "paymentsPage")),
     ],
     [
-      ...item("/inventory", "Inventory", "inventory", isOn(access, "pricing")),
-      ...item("/vendors", "Vendors", "vendors", inMenu(access, "customers") && allows(access, "customers", "view")),
+      ...item("/inventory", "Inventory", "inventory", isOn(access, "inventory")),
+      ...item("/vendors", "Vendors", "vendors", isOn(access, "vendors")),
       ...item("/expenses", "Expenses", "expenses", allows(access, "expenses", "own")),
       ...item("/time", "Timesheets", "time", allows(access, "time", "own_timers")),
-      ...item("/hub", "Employee Hub", "hub", hub.open).map((link) => ({ ...link, count: hub.needs })),
+      ...item("/hub", "Employee Hub", "hub", isOn(access, "hubPage")).map((link) => ({ ...link, count: newNeeds })),
       ...item("/reports", "Reports", "reports", isOn(access, "reports")),
       ...item("/offices", "Offices", "depots", allows(access, "offices", "view")),
       ...item("/testing", "Testing", "testing", access.admin), // TESTING
@@ -185,6 +190,11 @@ export const MOBILE_TABS: { href: string; label: string; icon: IconName }[] = [
   { href: "/search", label: "Search", icon: "search" },
   { href: "/more", label: "More", icon: "more" },
 ];
+
+export function tabsFor(access: Access) {
+  const open = groupsFor(access).flat().map((item) => item.href);
+  return MOBILE_TABS.filter(({ href }) => href === "/search" || href === "/more" || open.includes(href));
+}
 
 export function isActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";

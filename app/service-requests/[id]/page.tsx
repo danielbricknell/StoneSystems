@@ -47,8 +47,8 @@ export default async function ServiceRequestDetailPage({
   const status = requestStatusOf(requestListStatus(request));
   const { assessment } = request;
   // As in Jobber, a completed assessment is reopened before it's timed again.
-  const canClockIn = isOpen && assessment !== null && !assessment.completedAt;
   const access = await getAccess(session.userId);
+  const canClockIn = isOpen && assessment !== null && !assessment.completedAt && allows(access, "time", "own_timers");
   const canComplete =
     canSchedule || (allows(access, "schedule", "complete_own") && assessment?.team.some((member) => member.userId === session.userId));
   const canConvert = canEdit && (canQuote || allows(access, "jobs", "edit"));
@@ -185,6 +185,7 @@ export default async function ServiceRequestDetailPage({
           entries={request.timeEntries}
           openEntry={openEntry}
           clockIn={canClockIn ? clockInOnRequest.bind(null, request.id) : undefined}
+          access={access}
           showCost={seesCosts}
           justStopped={searchParams.timer === "general"}
         />

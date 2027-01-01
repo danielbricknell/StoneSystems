@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
+import { allows, type Access } from "@/lib/permission-rules";
 import { LiveTimer } from "@/components/LiveTimer";
 import { statusBadgeClass } from "@/lib/format";
 import { formatHoursMinutes, regularMinutes, workedMinutes } from "@/lib/hours";
@@ -19,6 +20,7 @@ export function LaborCard({
   entries,
   openEntry,
   clockIn,
+  access,
   showCost,
   justStopped,
 }: {
@@ -28,6 +30,7 @@ export function LaborCard({
   openEntry: OpenEntry | null;
   /** Left out when nobody can clock in here any more. */
   clockIn?: () => Promise<void>;
+  access: Access;
   showCost: boolean;
   /** The timer here was just stopped, and General time went on. */
   justStopped: boolean;
@@ -40,6 +43,8 @@ export function LaborCard({
   const missingRates = Array.from(
     new Set(entries.filter((entry) => laborCost(entry) === null).map((entry) => entry.user.fullName)),
   );
+  // Afterwards General time goes on, for who may track time.
+  const resumes = !!openEntry?.resumeGeneral && allows(access, "time", "own_timers");
   const timingHere = openEntry !== null && workValue(openEntry) === workValue(work);
 
   return (
@@ -120,9 +125,11 @@ export function LaborCard({
           <p className="timer-row">
             <LiveTimer since={openEntry.clockIn} className="live-timer-large" />
             <span className="meta">Clocked in at {formatTime(openEntry.clockIn)}</span>
-            <Link href={editStartHref(openEntry.id, page)} className="btn-text">
-              Edit start time
-            </Link>
+            {allows(access, "time", "own") && (
+              <Link href={editStartHref(openEntry.id, page)} className="btn-text">
+                Edit start time
+              </Link>
+            )}
           </p>
           <form action={clockOut.bind(null, openEntry.id)} className="form-inline">
             <div className="field">
@@ -139,12 +146,12 @@ export function LaborCard({
               <label htmlFor="notes">Notes</label>
               <input id="notes" name="notes" />
             </div>
-            {openEntry.resumeGeneral && <input type="hidden" name="resume" value="on" />}
+            {resumes && <input type="hidden" name="resume" value="on" />}
             <button type="submit" className="btn">
-              {openEntry.resumeGeneral ? "Stop Timer" : "Clock Out"}
+              {resumes ? "Stop Timer" : "Clock Out"}
             </button>
           </form>
-          {openEntry.resumeGeneral && (
+          {resumes && (
             <p className="meta">You&apos;ll go back to General time. Done working? Use Clock Out at the top instead.</p>
           )}
         </div>

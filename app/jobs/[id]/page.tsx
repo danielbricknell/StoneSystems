@@ -475,12 +475,13 @@ export default async function JobDetailPage({
         work={onJob(job.id)}
         entries={job.timeEntries}
         openEntry={openEntry}
-        clockIn={clockIn.bind(null, job.id)}
+        clockIn={allows(access, "time", "own_timers") ? clockIn.bind(null, job.id) : undefined}
+        access={access}
         showCost={seesCosts}
         justStopped={searchParams.timer === "general"}
       />
 
-      <div className="card no-print">
+      {allows(access, "expenses", "own") && <div className="card no-print">
         <p className="section-title">{seesAllExpenses ? "Expenses" : "My expenses"}</p>
         {job.expenses.length === 0 ? (
           <p className="empty">No expenses yet.</p>
@@ -527,7 +528,7 @@ export default async function JobDetailPage({
         <Link href={`/expenses/new?job=${job.id}`} className="btn btn-secondary add-panel">
           New Expense
         </Link>
-      </div>
+      </div>}
 
       <div className="card">
         <p className="section-title">Notes</p>

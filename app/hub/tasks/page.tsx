@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ListFilters } from "@/components/ListFilters";
 import { activePeople, pageHub } from "@/lib/hub";
 import { param, type SearchParams } from "@/lib/list-params";
-import { lastTicked, tasksOf } from "@/lib/task-records";
+import { hubPeople, lastTicked, tasksOf } from "@/lib/task-records";
 import { countTasks, dueLabel, groupTasks, isRepeat } from "@/lib/tasks";
 import { businessDateString } from "@/lib/time";
 import { ActionButton } from "../ActionButton";
@@ -20,10 +20,14 @@ export default async function TasksPage({ searchParams }: { searchParams: Search
   const others = manages ? (await activePeople()).filter((p) => p.id !== userId) : [];
   const person = others.find((p) => p.id === param(searchParams, "show"));
   const ownerId = person?.id ?? userId;
-  const [tasks, ticked] = await Promise.all([tasksOf([ownerId]), lastTicked(hub)]);
+  const [tasks, ticked, open] = await Promise.all([tasksOf([ownerId]), lastTicked(hub), manages ? hubPeople() : []]);
+  const canOpen = new Set(open.map((p) => p.id));
   const today = businessDateString();
   const groups = groupTasks(tasks.filter((task) => !repeats || task.repeats === repeats), today);
   const people = [{ value: userId, label: "Me" }, ...others.map((p) => ({ value: p.id, label: p.fullName }))];
+
+  // A task for someone who can't open the hub would never be seen.
+  const assignable = people.filter((p) => canOpen.has(p.value));
 
   return (
     <>
@@ -74,7 +78,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Search
           key={ownerId}
           action={newTask}
           dueOn={today}
-          assign={manages ? { value: ownerId, options: [...people, { value: "everyone", label: `Everyone (${people.length})` }] } : undefined}
+          assign={manages ? { value: canOpen.has(ownerId) ? ownerId : userId, options: [...assignable, { value: "everyone", label: `Everyone (${assignable.length})` }] } : undefined}
         />
       </details>
 

@@ -10,8 +10,8 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { AddPartVendorFields, PriceCell, VENDOR_ERRORS } from "@/components/PartVendors";
 import { addPartVendor, addVendorContact, deleteVendor, setVendorActive } from "../actions";
 import { VendorContactFields } from "../VendorContactFields";
-import { getAccess, pageAccess } from "@/lib/permissions";
-import { allows, inMenu, isOn } from "@/lib/permission-rules";
+import { getAccess, pageOn } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
 
 const EXPENSES_SHOWN = 10;
 
@@ -24,7 +24,7 @@ export default async function VendorPage({
   params: { id: string };
   searchParams: { vendorError?: string };
 }) {
-  const session = await pageAccess((a) => inMenu(a, "customers"));
+  const session = await pageOn("vendors");
   const access = await getAccess(session.userId);
   const canEdit = allows(access, "customers", "edit");
   const canEditParts = isOn(access, "products");
