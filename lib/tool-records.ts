@@ -5,7 +5,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { SYSTEM_USER_EMAIL } from "./constants";
-import { prisma } from "./prisma";
+import { oneAtATime } from "./one-at-a-time";
 import { getSetting } from "./settings";
 import { holdProblem, nextNumber, sameNumber, tidyNumber } from "./tools";
 
@@ -14,11 +14,7 @@ type Result = string | null;
 
 const GONE = "That tool is no longer on the list.";
 
-const oneAtATime = (change: (tx: Tx) => Promise<Result>): Promise<Result> =>
-  prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('tools'))`;
-    return change(tx);
-  });
+const changing = (change: (tx: Tx) => Promise<Result>) => oneAtATime("tools", change);
 
 /** The tools that can't share a number: the truck's own, or all company tools. */
 const sharing = (depotId: string, company: boolean): Prisma.ToolWhereInput =>
@@ -53,7 +49,7 @@ export function addTool(input: {
   const { depotId, company, by } = input;
   const description = input.description.trim();
   const holderId = company ? input.holderId : null;
-  return oneAtATime(async (tx) => {
+  return changing(async (tx) => {
     if (!description) return "Enter a description.";
     const problem = (await placeProblem(tx, depotId, company)) ?? (holderId ? await personProblem(tx, holderId) : null);
     if (problem) return problem;
@@ -82,7 +78,7 @@ export function addTool(input: {
 export function changeTool(toolId: string, input: { depotId: string; number: string; description: string }): Promise<Result> {
   const number = tidyNumber(input.number);
   const description = input.description.trim();
-  return oneAtATime(async (tx) => {
+  return changing(async (tx) => {
     if (!number) return "Enter a number.";
     if (!description) return "Enter a description.";
     const tool = await tx.tool.findUnique({ where: { id: toolId } });
@@ -98,7 +94,7 @@ export function changeTool(toolId: string, input: { depotId: string; number: str
 
 /** Takes a tool off the list, or puts it back. Who had it is kept. */
 export function setToolActive(toolId: string, active: boolean): Promise<Result> {
-  return oneAtATime(async (tx) => {
+  return changing(async (tx) => {
     const tool = await tx.tool.findUnique({ where: { id: toolId } });
     if (!tool) return GONE;
     const problem = active
@@ -120,7 +116,7 @@ export function moveTool(
   to: string | null,
   by: { userId: string; manages: boolean; from?: string | null },
 ): Promise<Result> {
-  return oneAtATime(async (tx) => {
+  return changing(async (tx) => {
     const tool = await tx.tool.findUnique({ where: { id: toolId }, include: { holder: { select: { fullName: true } } } });
     if (!tool?.active || !tool.company) return GONE;
     if (tool.holderId === to) return null;

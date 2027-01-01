@@ -156,6 +156,8 @@ model Depot {
   users          User[]
   inventoryItems InventoryItem[]
   tools          Tool[]
+  supplies       TruckSupply[]
+  needs          Need[]
 
   @@map("depots")
 }
@@ -174,22 +176,24 @@ model Role {
 }
 
 model User {
-  id               String   @id @default(uuid()) @db.Uuid
-  fullName         String   @map("full_name")
-  email            String   @unique
+  id               String    @id @default(uuid()) @db.Uuid
+  fullName         String    @map("full_name")
+  email            String    @unique
   phone            String?
-  passwordHash     String?  @map("password_hash")
-  roleId           String   @map("role_id") @db.Uuid
-  depotId          String   @map("depot_id") @db.Uuid
-  active           Boolean  @default(true)
-  qboEmployeeId    String?  @map("qbo_employee_id")
+  passwordHash     String?   @map("password_hash")
+  roleId           String    @map("role_id") @db.Uuid
+  depotId          String    @map("depot_id") @db.Uuid
+  active           Boolean   @default(true)
+  qboEmployeeId    String?   @map("qbo_employee_id")
   // What an hour of this person's time costs the business (pay, tool
   // allowance and so on). Used for labor cost on jobs.
-  laborCostPerHour Decimal? @map("labor_cost_per_hour") @db.Decimal(10, 2)
+  laborCostPerHour Decimal?  @map("labor_cost_per_hour") @db.Decimal(10, 2)
   // Administrators may do everything; for others it's their own list
   // (lib/permission-rules.ts). The role is only kept as it was.
-  isAdmin          Boolean  @default(false) @map("is_admin")
+  isAdmin          Boolean   @default(false) @map("is_admin")
   permissions      Json?
+  // Employee Hub: the team's needs up to here have been shown to this manager.
+  needsSeenAt      DateTime? @map("needs_seen_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -215,6 +219,9 @@ model User {
   heldTools           Tool[]              @relation("ToolHolder")
   toolMovesTo         ToolMove[]          @relation("ToolMoveTo")
   toolMovesMade       ToolMove[]          @relation("ToolMoveBy")
+  needs               Need[]              @relation("NeedRequestedBy")
+  needRepliesMade     Need[]              @relation("NeedRepliedBy")
+  needStatusesSet     Need[]              @relation("NeedStatusBy")
 
   @@map("users")
 }
@@ -771,6 +778,7 @@ model InventoryItem {
   bundleComponents BundleComponent[] @relation("BundleComponents")
   inBundles        BundleComponent[] @relation("BundleComponentItem")
   vendors          PartVendor[]
+  truckSupplies    TruckSupply[]
 
   @@unique([qboRealmId, qboItemId])
   @@map("inventory_items")
@@ -1207,4 +1215,79 @@ model ToolMove {
 
   @@index([toolId, movedAt])
   @@map("tool_moves")
+}
+
+// Employee Hub: what a truck carries and how many. Nothing to do with the
+// stock in Inventory or QuickBooks. Changed through lib/supply-records.ts.
+model TruckSupply {
+  id         String  @id @default(uuid()) @db.Uuid
+  depotId    String  @map("depot_id") @db.Uuid
+  // The Products & Services item, whose name is shown. Without one: `name`.
+  itemId     String? @map("item_id") @db.Uuid
+  name       String
+  unit       String?
+  count      Int     @default(0)
+  alertBelow Int     @map("alert_below")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  depot Depot          @relation(fields: [depotId], references: [id])
+  item  InventoryItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  needs Need[]
+
+  @@unique([depotId, itemId])
+  @@index([itemId])
+  @@map("truck_supplies")
+}
+
+enum NeedStatus {
+  requested
+  ordered
+  ready
+  done
+  declined
+}
+
+enum NeedUrgency {
+  whenever
+  week
+  urgent
+}
+
+// Employee Hub: something a team member asked for. The migration also allows
+// one open restock per supply. Changed through lib/need-records.ts.
+model Need {
+  id            String      @id @default(uuid()) @db.Uuid
+  requestedById String      @map("requested_by") @db.Uuid
+  what          String
+  type          String? // one of the types in Settings; a restock has none
+  quantity      Int?
+  urgency       NeedUrgency @default(whenever)
+  notes         String?
+  // Asked for with "Request restocking": for which truck, and which supply
+  // (empty once that's taken off the truck).
+  restock       Boolean     @default(false)
+  depotId       String?     @map("depot_id") @db.Uuid
+  supplyId      String?     @map("supply_id") @db.Uuid
+
+  status      NeedStatus @default(requested)
+  statusById  String?    @map("status_by") @db.Uuid
+  statusAt    DateTime?  @map("status_at")
+  reply       String?
+  repliedById String?    @map("replied_by") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  requestedBy User         @relation("NeedRequestedBy", fields: [requestedById], references: [id])
+  statusBy    User?        @relation("NeedStatusBy", fields: [statusById], references: [id], onDelete: Restrict)
+  repliedBy   User?        @relation("NeedRepliedBy", fields: [repliedById], references: [id], onDelete: Restrict)
+  depot       Depot?       @relation(fields: [depotId], references: [id], onDelete: Restrict)
+  supply      TruckSupply? @relation(fields: [supplyId], references: [id], onDelete: SetNull)
+
+  @@index([requestedById])
+  @@index([status])
+  @@index([supplyId])
+  @@map("needs")
 }

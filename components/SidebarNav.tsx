@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type FocusEvent, type MouseEvent } from "react";
 import type { Access } from "@/lib/permission-rules";
 import { CreateMenu } from "@/components/CreateMenu";
-import { groupsFor, isActive, svg } from "@/components/nav-items";
+import { groupsFor, isActive, NewCount, svg } from "@/components/nav-items";
 
 // Jobber-style left sidebar: grouped icon + label items that read as plain
 // text at rest and become rounded buttons on hover; the current page is a
@@ -15,7 +15,7 @@ import { groupsFor, isActive, svg } from "@/components/nav-items";
 
 const COLLAPSED_KEY = "sidebar-collapsed";
 
-export default function SidebarNav({ access, hub }: { access: Access; hub: boolean }) {
+export default function SidebarNav({ access, hub }: { access: Access; hub: { open: boolean; needs: number } }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -102,6 +102,7 @@ export default function SidebarNav({ access, hub }: { access: Access; hub: boole
                   >
                     {item.icon}
                     <span>{item.label}</span>
+                    {!!item.count && <NewCount count={item.count} />}
                   </Link>
                 </li>
               );

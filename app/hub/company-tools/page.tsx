@@ -9,7 +9,8 @@ import { formatShortDate } from "@/lib/time";
 import { nextNumber } from "@/lib/tools";
 import { addCompanyTool, holdTool, putToolBack } from "../actions";
 import { ToolForm } from "../ToolForm";
-import { ToolButton, ToolHold } from "../ToolHold";
+import { ActionButton } from "../ActionButton";
+import { ToolHold } from "../ToolHold";
 
 const PATH = "/hub/company-tools";
 
@@ -110,7 +111,7 @@ export default async function CompanyToolsPage({ searchParams }: { searchParams:
                   </span>
                 </span>
                 {removed ? (
-                  <ToolButton action={putToolBack.bind(null, tool.id)} label="Put back" secondary />
+                  <ActionButton action={putToolBack.bind(null, tool.id)} label="Put back" secondary />
                 ) : (
                   <ToolHold
                     action={holdTool.bind(null, tool.id)}

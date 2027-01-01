@@ -38,6 +38,9 @@ async function depotProblem(data: ReturnType<typeof depotData>, depotId?: string
         ? "Company tools belong to this office, so it can't become a vehicle. Move them to another office first."
         : "Tools are kept in this vehicle, so it can't become an office. Move them to another vehicle first.";
     }
+    if (type !== "vehicle" && (await prisma.truckSupply.count({ where: { depotId } })) > 0) {
+      return "This vehicle has supplies, so it can't become an office. Take them off it in the Employee Hub first.";
+    }
   }
   return null;
 }
