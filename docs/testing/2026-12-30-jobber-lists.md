@@ -66,7 +66,13 @@ New Job has One-off and Recurring. A recurring job has a start date, times (or A
 - Recurring job: repeats daily, weekly, every 2 weeks, monthly, as needed, or custom (every N days, weeks, months or years, on chosen weekdays);
   ends after a time or on a date. Billing is per visit or a fixed price, with invoice reminders monthly, after each visit, as needed, when the job
   is closed, or custom.
-- Still to read: timesheet labels, and how a request's source is shown.
+- Timers (Timesheets > Settings): Break, Driving, Office and Supplies, all switched on, and your own; General is always there. A break is unpaid: it's listed as
+  "Excluded from regular time", with its duration in brackets, and left out of the hours of the day and the week. Hours are added up to the second and rounded once.
+  **Built on January 1** (`claude/timers-like-jobber`): the same list as the default in Settings > Timesheets, and breaks and totals work the same in
+  Timesheets, Approve time and the export. Before, we had "15-minute break", counted breaks as hours worked, and some days were a minute off.
+- A request doesn't show its source. It has Requested (the date) and Used for (its quote and job). **Built on January 1**, same branch. We still store the source.
+- Also in the Timesheets settings, for later: pay periods start on the 1st and 16th; all four overtime rules are off; totals are in hours and minutes.
+  Jobber has a Confirm payroll page for those periods. We don't.
 
 ### Billing (built December 31)
 

@@ -14,7 +14,7 @@ import { storedBilling } from "../recurring-billing";
 import { getSetting } from "../settings";
 import { businessDateString, calendarDaysBetween, formatTime } from "../time";
 import { allows, isOn, type Access } from "../permission-rules";
-import { BREAK, WITH_WORK, isGeneral, workTitle } from "../time-work";
+import { WITH_WORK, isBreak, isGeneral, workTitle } from "../time-work";
 import { toNumber, totalsFor, formatRate } from "../totals";
 import { hasDate } from "../visits";
 import { invoiceStatusLabel } from "../work-status";
@@ -645,7 +645,7 @@ const timesheets: Report = {
     }));
     const people = new Map<string, number>();
     // As in Jobber, breaks are in the list and its total, but not in the hours worked.
-    const worked = rows.filter((_, i) => entries[i]!.category !== BREAK);
+    const worked = rows.filter((_, i) => !isBreak(entries[i]!));
     for (const { cells } of worked) people.set(String(cells.name), (people.get(String(cells.name)) ?? 0) + Number(cells.time));
     const totals = sumCells(rows, "time");
     return {

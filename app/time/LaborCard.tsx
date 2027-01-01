@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { LiveTimer } from "@/components/LiveTimer";
 import { statusBadgeClass } from "@/lib/format";
-import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
+import { formatHoursMinutes, regularMinutes, workedMinutes } from "@/lib/hours";
 import { laborCost } from "@/lib/job-costs";
 import { money } from "@/lib/money";
 import { formatDateTime, formatTime } from "@/lib/time";
@@ -35,7 +35,7 @@ export function LaborCard({
   const isJob = work.jobId !== null; // only time on a job can be billable
   const page = workHref(work)!;
   const openHref = openEntry && workHref(openEntry);
-  const minutes = entries.reduce((sum, entry) => sum + workedMinutes(entry), 0);
+  const minutes = regularMinutes(entries);
   const total = entries.reduce((sum, entry) => sum + (laborCost(entry) ?? 0), 0);
   const missingRates = Array.from(
     new Set(entries.filter((entry) => laborCost(entry) === null).map((entry) => entry.user.fullName)),
