@@ -65,6 +65,7 @@ export default async function InventoryItemPage({
             error={searchParams.error}
             canEditItem={isOn(access, "products")}
             canCount={isOn(access, "stock")}
+            seesCosts={isOn(access, "products") || isOn(access, "jobCosting")}
           />
           {isOn(access, "products") && <PartVendors itemId={item.id} error={searchParams.vendorError} />}
         </>

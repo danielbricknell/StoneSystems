@@ -121,6 +121,8 @@ export function readPermissions(value: unknown): Permissions {
     p.invoices = null;
     p.menu = p.menu.filter((menu) => menu !== "quotes" && menu !== "invoices");
   }
+  // These pages are lists of prices and amounts.
+  if (!p.pricing) p.products = p.stock = p.paymentsPage = false;
   if (!p.pricing || !allows(access, "customers", "edit") || !allows(access, "invoices", "edit")) p.payments = false;
   if (!p.pricing || p.time !== "all" || p.expenses !== "all" || p.jobs === null) p.jobCosting = false;
   return p;

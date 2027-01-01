@@ -3411,7 +3411,7 @@ div.workflow-card:hover {
 }
 
 /* ---- Permissions on a team member's page ---- */
-.permissions { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 0.9rem; }
+.permissions { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
 .permission-switch { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; }
 .permission-switch input, .preset-name input { margin-top: 0.2rem; flex: none; }
 .permission-switch .meta, .permission-row .meta { display: block; }
@@ -3424,7 +3424,7 @@ div.workflow-card:hover {
 .preset-name { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
 .permission-list > summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
 .permission-list > .permission-switch, .permission-row { padding: 0.8rem 0; border-top: 1px solid var(--border, #d5dae1); }
-.permission-row select { max-width: 26rem; }
-.permission-row select:disabled { opacity: 0.55; }
+.permission-row select { width: 100%; max-width: 26rem; }
+.permission-row select:disabled, .permission-switch:has(input:disabled) { opacity: 0.55; cursor: default; }
 .permission-menu { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.5rem; }
 .plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }

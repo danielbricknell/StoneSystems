@@ -35,8 +35,9 @@ test("presets survive being stored, so none breaks its own rules", () => {
   }
 });
 
-test("without prices there are no quotes, invoices, payments or job costing", () => {
-  const p = readPermissions({ ...PRESETS.manager, pricing: false });
+test("without prices there are no quotes, invoices, payments, job costing, products, stock or Payments page", () => {
+  const p = readPermissions({ ...PRESETS.manager, pricing: false, products: true, stock: true, paymentsPage: true });
+  assert.deepEqual([p.products, p.stock, p.paymentsPage], [false, false, false]);
   assert.deepEqual([p.quotes, p.invoices, p.payments, p.jobCosting], [null, null, false, false]);
   assert.deepEqual(p.menu, ["customers", "requests", "jobs"]);
 });

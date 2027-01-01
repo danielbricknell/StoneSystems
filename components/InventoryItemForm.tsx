@@ -15,6 +15,7 @@ export function InventoryItemForm({
   error,
   canEditItem,
   canCount,
+  seesCosts,
 }: {
   item?: InventoryItem;
   depots: Depot[];
@@ -24,6 +25,7 @@ export function InventoryItemForm({
   error?: string;
   canEditItem: boolean;
   canCount: boolean;
+  seesCosts: boolean;
 }) {
   const fromQuickBooks = !!item?.qboItemId;
   const typeLabel =
@@ -72,13 +74,15 @@ export function InventoryItemForm({
         </div>
       </div>
 
-      <div className="card stack">
-        <p className="section-title">Costs</p>
-        <ItemCostFields
-          unitCost={item?.unitCost?.toString() ?? ""}
-          unitPrice={item?.unitPrice?.toString() ?? ""}
-        />
-      </div>
+      {seesCosts && (
+        <div className="card stack">
+          <p className="section-title">Costs</p>
+          <ItemCostFields
+            unitCost={item?.unitCost?.toString() ?? ""}
+            unitPrice={item?.unitPrice?.toString() ?? ""}
+          />
+        </div>
+      )}
       </fieldset>
 
       <div className="card stack">

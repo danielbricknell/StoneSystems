@@ -61,6 +61,7 @@ export default async function NewInventoryItemPage({
         error={searchParams.error}
         canEditItem
         canCount={isOn(access, "stock")}
+        seesCosts
       />
     </main>
   );

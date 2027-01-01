@@ -86,9 +86,9 @@ const ROWS: Row[] = [
   { area: "invoices", title: "Invoices", optional: true, menu: "invoices" },
   { name: "payments", title: "Record payments", note: "Needs pricing, and editing customers and invoices." },
   { name: "reports", title: "Reports", note: "They only see the reports their other permissions allow." },
-  { name: "products", title: "Products & Services", note: "Add and change items, prices and costs. Not in Jobber's list: there only administrators can." },
-  { name: "stock", title: "Change stock counts", note: "Changes are sent to QuickBooks." },
-  { name: "paymentsPage", title: "Payments page", note: "The list of all payments. In Jobber only administrators see it." },
+  { name: "products", title: "Products & Services", note: "Add and change items, prices and costs. Needs pricing. Not in Jobber's list: there only administrators can." },
+  { name: "stock", title: "Change stock counts", note: "Changes are sent to QuickBooks. Needs pricing." },
+  { name: "paymentsPage", title: "Payments page", note: "The list of all payments. Needs pricing. In Jobber only administrators see it." },
   { area: "offices", title: "Offices", optional: true },
 ];
 
@@ -96,6 +96,8 @@ export function PermissionFields({ access, self }: { access: Access; self?: bool
   const [admin, setAdmin] = useState(access.admin);
   const [chosen, setChosen] = useState<Permissions>(access.permissions);
   const preset = presetOf(chosen);
+  // Off, and it would stay off until the permissions it needs are on.
+  const blocked = (name: Switch) => !readPermissions({ ...chosen, [name]: true })[name];
   const change = (part: Partial<Permissions>) => setChosen((now) => readPermissions({ ...now, ...part }));
 
   return (
@@ -134,7 +136,7 @@ export function PermissionFields({ access, self }: { access: Access; self?: bool
             {ROWS.map((row) =>
               "name" in row ? (
                 <label key={row.name} className="permission-switch">
-                  <input type="checkbox" checked={chosen[row.name]} onChange={(e) => change({ [row.name]: e.target.checked })} />
+                  <input type="checkbox" checked={chosen[row.name]} disabled={blocked(row.name)} onChange={(e) => change({ [row.name]: e.target.checked })} />
                   <span>
                     <strong>{row.title}</strong>
                     <span className="meta">{row.note}</span>
