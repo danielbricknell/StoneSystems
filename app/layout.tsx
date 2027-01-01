@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import localFont from "next/font/local";
-import Link from "next/link";
 import "./globals.css";
 import { getSession } from "@/lib/auth";
 import { accessLabel } from "@/lib/permission-rules";
@@ -118,11 +117,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <>
             <ClearOfflineData />
             <nav className="topnav">
-              <Link href="/" className="brand-logo">
+              {/* Not a link: a customer would only end up at the sign-in page. */}
+              <span className="brand-logo">
                 {/* eslint-disable-next-line @next/next/no-img-element -- small static
                     asset; not worth routing through the image optimizer */}
                 <img src="/logo.png" alt="Stone Systems" width={85} height={36} />
-              </Link>
+              </span>
             </nav>
             {children}
           </>
