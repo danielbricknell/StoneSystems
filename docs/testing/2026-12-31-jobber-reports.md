@@ -6,7 +6,7 @@ Jobber's Reports pages were read in Connor's account (looked at only) and in its
 ## Built
 
 Projected income, Transaction list, Invoices, Taxation, Aged receivables, Bad debt, Customer balance summary, Team productivity,
-Timesheets and Expenses. The Stock report is linked from the same page. They need the "view financials" permission.
+Timesheets and Expenses. The Stock report is linked from the same page. Who sees which report follows from their permissions (`maySeeReport`).
 
 ## Jobber's rules, as found there
 
@@ -16,24 +16,43 @@ Timesheets and Expenses. The Stock report is linked from the same page. They nee
 - Client balance summary: "Invoiced" includes voided invoices and leaves out drafts. Checked on two clients: the difference between
   Invoiced, Paid and Balance was exactly their voided invoices.
 - Invoices report: goes by the created date and leaves out voided ones, unless you choose otherwise.
-- Team productivity: a one-off job counts in the period of its last visit, a recurring one billed per visit counts each visit.
-  Revenue is before tax, shared by tracked time, or equally when nobody tracked any.
+- Projected income: an invoice due in exactly 7 days counts as "less than 7 days".
+- Timesheets: the list and its total include breaks; the overview and Total hours don't. Hours are added up to the second.
+- Team productivity (worked out from the figures on January 1, 2027, when all 14 people matched to the cent):
+  - A one-off job's revenue, before tax and after discount, is divided equally over **all** its visits, including those without a date.
+    A recurring job billed per visit counts in full for each visit. Visits in the date range count, done or not.
+  - Each visit's share goes to the people on it, by the time they tracked **on that visit**, or equally when nobody did. Time put on the
+    job by hand doesn't count for this. In Jobber's data, time on a visit carries the visit's title and time on only the job has none.
+  - General time is only what's labeled General: not driving, the office, breaks or assessments.
+  - Someone with only General time isn't listed.
 
 ## Different from Jobber
 
 - **Taxation** lists each tax rate whole (for example Wake County 7.25%). Jobber splits it into state, county and district. We store the
   parts of a rate but not their names; naming them needs a database change and a change to the copy.
-- Time here is on a job, not on a visit, so for a recurring job it's the time tracked on the visit's days.
+- Time here is on a job. `on_visit` says whether it was tracked on a visit: a timer is, time typed in isn't. Which visit follows from the day
+  and the person.
+- Cash tax report: Jobber rounds each part of a tax rate (state, county, district) by itself, so its tax can be a few cents off the tax on
+  its own invoices. Ours is exactly the tax on the invoices.
 - No postal code or tip columns, no column picker and no Growth or Cumulative charts. Customer balances have no date range, payment time,
   last contacted or card on file.
 - Transaction list: no deposits, as we don't have them.
 - Extra: invoice number on the Transaction list, customer and vendor on Expenses.
 
-## To compare once it's live
+## Compared with Jobber (January 1, 2027, last 30 days)
 
-The local database has no Jobber data, so the totals still have to be compared on the live site, right after a copy. Jobber's figures of
-December 31 aren't here, as this repository is public. Team productivity is the least certain: how Jobber shares revenue between people
-couldn't be fully confirmed.
+The live site against Jobber, about half an hour after a copy. The figures themselves aren't here, as this repository is public.
+
+| Report | Result |
+| --- | --- |
+| Aged receivables, Bad debt, Transaction list, Invoices, Customer balance summary, Expenses | Same |
+| Projected income | Total the same; three invoices due in exactly 7 days were in the wrong group. Fixed |
+| Timesheets | One break was counted in the overview, and seconds were rounded away. Fixed |
+| Team productivity | Revenue, visits and General time followed other rules than Jobber's. Fixed |
+| Taxation, cash | Same total; tax differs by 2 cents because of Jobber's rounding (see above) |
+| Taxation, accrual | Total invoiced is the same as on the Transaction list; the split by rate wasn't compared |
+
+The fixes were checked by running the new reports on a backup of the night before.
 
 ## Not built yet
 

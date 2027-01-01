@@ -2,7 +2,7 @@
 // what's returned here, so they always show the same rows. Server-only.
 
 import { prisma } from "../prisma";
-import { workedMinutes } from "../hours";
+import { exactMinutes } from "../hours";
 import {
   invoiceBalance,
   invoiceDisplayStatus,
@@ -14,7 +14,7 @@ import { storedBilling } from "../recurring-billing";
 import { getSetting } from "../settings";
 import { businessDateString, calendarDaysBetween, formatTime } from "../time";
 import { allows, isOn, type Access } from "../permission-rules";
-import { WITH_WORK, workTitle } from "../time-work";
+import { BREAK, WITH_WORK, isGeneral, workTitle } from "../time-work";
 import { toNumber, totalsFor, formatRate } from "../totals";
 import { hasDate } from "../visits";
 import { invoiceStatusLabel } from "../work-status";
@@ -27,6 +27,7 @@ import {
   shareRevenue,
   taxOf,
   taxOfPayments,
+  visitOf,
   type TaxSplit,
 } from "./figures";
 import { daysIn, inRange, instantsIn, type Range } from "./ranges";
@@ -539,56 +540,52 @@ const teamProductivity: Report = {
     const people = new Map(users.map((user) => [user.id, { visits: 0, revenue: 0, jobTime: 0, generalTime: 0 }]));
     for (const entry of entries) {
       const person = people.get(entry.userId)!;
-      if (entry.jobId) person.jobTime += workedMinutes(entry);
-      else person.generalTime += workedMinutes(entry);
+      if (entry.jobId) person.jobTime += exactMinutes(entry);
+      // Only General: not driving, the office, a break or an assessment.
+      else if (isGeneral(entry)) person.generalTime += exactMinutes(entry);
     }
-
-    const minutesBy = (list: typeof entries) => {
-      const minutes = new Map<string, number>();
-      for (const entry of list) minutes.set(entry.userId, (minutes.get(entry.userId) ?? 0) + workedMinutes(entry));
-      return minutes;
-    };
-    const share = (revenue: number, team: string[], minutes: Map<string, number>) => {
-      for (const [id, amount] of shareRevenue(revenue, team, minutes)) people.get(id)!.revenue += amount;
-    };
 
     for (const job of jobs) {
       const { subtotal, discount } = totalsFor(job.lineItems, job);
       const revenue = round(subtotal - discount);
+      const perVisit =
+        job.type !== "recurring"
+          ? revenue / job.appointments.length // over all its visits, those without a date too
+          : storedBilling(job.billing).type === "visit"
+            ? revenue
+            : 0;
       const visits = job.appointments.filter(hasDate).map((visit) => ({
+        start: visit.startTime,
         day: businessDateString(visit.startTime),
         lastDay: businessDateString(visit.endTime),
-        done: visit.status === "done",
         team: visit.team.map((member) => member.userId),
+        minutes: new Map<string, number>(),
       }));
-      const inPeriod = visits.filter((visit) => inRange(visit.day, range));
-      for (const visit of inPeriod) if (visit.done) for (const id of visit.team) people.get(id)!.visits += 1;
-
-      if (job.type !== "recurring") {
-        // Counts in the period its last visit falls in.
-        const last = visits.reduce((day, visit) => (visit.day > day ? visit.day : day), "");
-        if (inRange(last, range)) share(revenue, visits.flatMap((visit) => visit.team), minutesBy(job.timeEntries));
-      } else if (storedBilling(job.billing).type === "visit") {
-        // Time is on the job here, not on a visit, so it's what was tracked on the visit's days.
-        for (const visit of inPeriod) {
-          const during = job.timeEntries.filter((entry) => inRange(businessDateString(entry.clockIn), { from: visit.day, to: visit.lastDay }));
-          share(revenue, visit.team, minutesBy(during));
-        }
+      for (const entry of job.timeEntries) {
+        if (!entry.onVisit) continue;
+        const minutes = visitOf(visits, { ...entry, day: businessDateString(entry.clockIn) })?.minutes;
+        minutes?.set(entry.userId, (minutes.get(entry.userId) ?? 0) + exactMinutes(entry));
+      }
+      for (const visit of visits) {
+        if (!inRange(visit.day, range)) continue;
+        for (const id of visit.team) people.get(id)!.visits += 1;
+        for (const [id, amount] of shareRevenue(perVisit, visit.team, visit.minutes)) people.get(id)!.revenue += amount;
       }
     }
 
     const rows: Row[] = users.flatMap((user) => {
-      const { visits, revenue, jobTime, generalTime } = people.get(user.id)!;
+      const { visits, jobTime, generalTime, ...person } = people.get(user.id)!;
+      const revenue = round(person.revenue);
       const total = jobTime + generalTime;
-      // Someone who has left, or an account that isn't a person, only when there's something to show.
-      if (!visits && !revenue && !total) return [];
+      // As in Jobber, someone with only General time isn't listed.
+      if (!visits && !jobTime) return [];
       return [
         {
           id: user.id,
           cells: {
             name: user.fullName,
             visits,
-            revenue: round(revenue),
+            revenue,
             jobTime,
             generalTime,
             totalTime: total,
@@ -641,13 +638,15 @@ const timesheets: Report = {
         date: businessDateString(entry.clockIn),
         start: formatTime(entry.clockIn),
         end: entry.clockOut ? formatTime(entry.clockOut) : "Still running",
-        time: workedMinutes(entry),
+        time: exactMinutes(entry),
         work: entry.job ? `Job #${entry.job.number} - ${entry.job.customer.name}` : workTitle(entry),
         note: entry.notes,
       },
     }));
     const people = new Map<string, number>();
-    for (const { cells } of rows) people.set(String(cells.name), (people.get(String(cells.name)) ?? 0) + Number(cells.time));
+    // As in Jobber, breaks are in the list and its total, but not in the hours worked.
+    const worked = rows.filter((_, i) => entries[i]!.category !== BREAK);
+    for (const { cells } of worked) people.set(String(cells.name), (people.get(String(cells.name)) ?? 0) + Number(cells.time));
     const totals = sumCells(rows, "time");
     return {
       columns: [
@@ -659,7 +658,7 @@ const timesheets: Report = {
         column("work", "Working on"),
         column("note", "Note"),
       ],
-      cards: [{ label: "Total hours", value: totals.time!, kind: "hours", count: rows.length }],
+      cards: [{ label: "Total hours", value: sumCells(worked, "time").time!, kind: "hours", count: worked.length }],
       overview: {
         title: "Hours",
         lines: [...people].sort(([a], [b]) => a.localeCompare(b)).map(([label, value]) => ({ label, value, kind: "hours" })),

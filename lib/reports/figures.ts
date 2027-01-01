@@ -41,7 +41,7 @@ export type DueGroup = (typeof DUE_GROUPS)[number]["value"];
 
 export function dueGroup(dueDate: string, today: string): DueGroup {
   const days = calendarDaysBetween(today, dueDate);
-  return days < 0 ? "late" : days === 0 ? "today" : days < 7 ? "within7" : days <= 30 ? "7to30" : "over30";
+  return days < 0 ? "late" : days === 0 ? "today" : days <= 7 ? "within7" : days <= 30 ? "7to30" : "over30";
 }
 
 // ---- Tax -----------------------------------------------------------------------
@@ -84,22 +84,24 @@ export function taxOfPayments(invoice: TaxedInvoice): (TaxSplit & { id?: string;
 
 // ---- Team productivity ----------------------------------------------------------
 
-/** Shares revenue by the time each person tracked, or equally when nobody did. To the cent. */
+/** Shares revenue by the time each person tracked, or equally when nobody did. Not rounded: round each person's sum. */
 export function shareRevenue(revenue: number, people: string[], minutes: Map<string, number>): Map<string, number> {
   const shares = new Map<string, number>();
   const everyone = [...new Set(people)];
   const tracked = everyone.reduce((sum, id) => sum + (minutes.get(id) ?? 0), 0);
-  const cents = Math.round(revenue * 100);
-  let weightSoFar = 0;
-  let given = 0;
-  for (const id of everyone) {
-    weightSoFar += tracked > 0 ? (minutes.get(id) ?? 0) / tracked : 1 / everyone.length;
-    const upTo = Math.round(cents * weightSoFar);
-    shares.set(id, (upTo - given) / 100);
-    given = upTo;
-  }
+  for (const id of everyone) shares.set(id, tracked > 0 ? (revenue * (minutes.get(id) ?? 0)) / tracked : revenue / everyone.length);
   return shares;
 }
 
-/** Revenue for an hour, or nothing to show without hours. */
-export const perHour = (revenue: number, minutes: number): number | null => (minutes > 0 ? round(revenue / (minutes / 60)) : null);
+type Visit = { start: Date; day: string; lastDay: string; team: string[] };
+
+/** The visit time was tracked on: one of that person's on the day, the nearest when there are several. */
+export function visitOf<V extends Visit>(visits: V[], entry: { userId: string; clockIn: Date; day: string }): V | undefined {
+  const away = (visit: V) => Math.abs(visit.start.getTime() - entry.clockIn.getTime());
+  return visits
+    .filter((visit) => visit.team.includes(entry.userId) && visit.day <= entry.day && entry.day <= visit.lastDay)
+    .sort((a, b) => away(a) - away(b))[0];
+}
+
+/** Revenue for an hour, or nothing to show without revenue or hours. */
+export const perHour = (revenue: number, minutes: number): number | null => (revenue !== 0 && minutes > 0 ? round(revenue / (minutes / 60)) : null);

@@ -664,6 +664,9 @@ model TimeEntry {
   jobId             String?                 @map("job_id") @db.Uuid
   requestId         String?                 @map("request_id") @db.Uuid
   category          String?
+  // Tracked on a visit of the job, not only on the job (time typed in by hand).
+  // Team productivity shares a visit's revenue by it, as Jobber does.
+  onVisit           Boolean                 @default(false) @map("on_visit")
   // The person's labor cost per hour when the entry was made.
   laborRate         Decimal?                @map("labor_rate") @db.Decimal(10, 2)
   clockIn           DateTime                @map("clock_in")
