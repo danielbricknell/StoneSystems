@@ -339,3 +339,28 @@ export async function saveHubSettings(formData: FormData) {
   revalidatePath("/", "layout");
   redirect("/settings/hub?saved=1");
 }
+
+// ---- Emails ------------------------------------------------------------------
+
+export async function saveEmailSettings(formData: FormData) {
+  const session = await requireAdmin();
+  const text = (key: string) => String(formData.get(key) ?? "");
+  const sending = { mode: text("mode"), testAddresses: text("testAddresses"), from: text("from"), replyTo: text("replyTo") };
+  // Everything or nothing, so a mistake in one box can't leave half of it saved.
+  const saved = await prisma
+    .$transaction(async (tx) => {
+      await setSetting("email.sending", sending, session.userId, tx);
+      for (const key of ["email.quote", "email.quoteApproved", "email.quoteNotice"] as const) {
+        await setSetting(key, { subject: text(`${key}.subject`), message: text(`${key}.message`) }, session.userId, tx);
+      }
+      const approval = { requireSignature: formData.get("requireSignature") === "on", allowChanges: formData.get("allowChanges") === "on" };
+      await setSetting("quotes.approval", approval, session.userId, tx);
+      return true;
+    })
+    .catch((err) => {
+      console.error("Email settings not saved:", err);
+      return false;
+    });
+  revalidatePath("/quotes", "layout");
+  redirect(`/settings/communication?${saved ? "saved" : "error"}=1`);
+}

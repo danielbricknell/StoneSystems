@@ -4,6 +4,7 @@
 // default, so behaviour can change from Settings without a code change.
 // A missing or invalid row falls back to the default. Server-only.
 
+import { parseAddresses } from "./email-rules";
 import { NO_TERMS, readTerms, sameTerms, termsChoices, type TermsEnd } from "./payment-terms";
 import { prisma } from "./prisma";
 import { readBilling, type JobBilling } from "./recurring-billing";
@@ -130,6 +131,25 @@ export type InvoiceSettings = {
   scheduleSplit: number[]; // percentages a new payment schedule starts with
   paymentName: string; // its payments are called this, numbered
 };
+
+// Emails to customers (Settings → Emails). Nothing leaves the app unless `mode`
+// allows it: off, only to the test addresses, or on for everyone.
+export const EMAIL_MODES = ["off", "test", "on"] as const;
+export type EmailSettings = {
+  mode: (typeof EMAIL_MODES)[number];
+  testAddresses: string[];
+  from: string; // the address they come from; its domain is set up at the sending service
+  replyTo: string | null; // null = whoever sent the email, as in Jobber
+};
+export type EmailText = { subject: string; message: string };
+export type QuoteApprovalSettings = { requireSignature: boolean; allowChanges: boolean };
+
+function emailText(raw: unknown): EmailText | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { subject, message } = raw as Record<string, unknown>;
+  if (typeof subject !== "string" || typeof message !== "string" || !subject.trim() || !message.trim()) return null;
+  return { subject: subject.replace(/\s+/g, " ").trim().slice(0, 200), message: message.replace(/\r\n/g, "\n").trim().slice(0, 5000) };
+}
 
 export const BILLING_LIMITS = { taxRate: { min: 0, max: 100 } } as const;
 
@@ -358,6 +378,52 @@ const DEFINITIONS = {
     default: "C-",
     parse: (raw: unknown) => (typeof raw === "string" ? raw.trim().slice(0, 10) : null),
   } as Definition<string>,
+  "email.sending": {
+    default: { mode: "off", testAddresses: [], from: "", replyTo: null } as EmailSettings,
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      const mode = EMAIL_MODES.find((m) => m === input.mode);
+      const list = (value: unknown) => parseAddresses(Array.isArray(value) ? value.join(",") : String(value ?? ""));
+      const [testAddresses, from, replyTo] = [list(input.testAddresses), list(input.from), list(input.replyTo)];
+      if (!mode || !testAddresses || !from || !replyTo || from.length > 1 || replyTo.length > 1) return null;
+      return { mode, testAddresses, from: from[0] ?? "", replyTo: replyTo[0] ?? null };
+    },
+  } as Definition<EmailSettings>,
+  // The texts start out as Jobber's. What {{...}} can be is in lib/email-rules.ts.
+  "email.quote": {
+    default: {
+      subject: "Quote from {{COMPANY_NAME}} - {{CURRENT_DATE}}",
+      message:
+        "Hi {{CUSTOMER_NAME}},\n\nThank you for asking us to quote on your project.\n\nThe quote total is {{QUOTE_TOTAL}} as of {{CURRENT_DATE}}.\n\nIf you have any questions or concerns regarding this quote, please don't hesitate to get in touch with us at {{REPLY_EMAIL}}.\n\nSincerely,\n\n{{COMPANY_NAME}}",
+    },
+    parse: emailText,
+  } as Definition<EmailText>,
+  "email.quoteApproved": {
+    default: {
+      subject: "Thank you for approving quote {{QUOTE_NUMBER}}",
+      message:
+        "Hi {{CUSTOMER_NAME}},\n\nWe've received your approval of quote {{QUOTE_NUMBER}}. Thank you for choosing us—we'll be in touch soon with next steps.\n\nYou can open the approved quote below.\n\nIf you have any questions or concerns, please don't hesitate to get in touch with us at {{REPLY_EMAIL}}.\n\nWe appreciate your business.\n\nSincerely,\n\n{{COMPANY_NAME}}",
+    },
+    parse: emailText,
+  } as Definition<EmailText>,
+  // To the person the customer's replies go to.
+  "email.quoteNotice": {
+    default: {
+      subject: "{{CUSTOMER_NAME}} {{RESPONSE}} quote {{QUOTE_NUMBER}}",
+      message: "{{CUSTOMER_NAME}} {{RESPONSE}} quote {{QUOTE_NUMBER}} ({{QUOTE_TOTAL}}).\n\n{{RESPONSE_DETAILS}}",
+    },
+    parse: emailText,
+  } as Definition<EmailText>,
+  // What a customer has to and may do on their page of a quote. As in Jobber now.
+  "quotes.approval": {
+    default: { requireSignature: true, allowChanges: true },
+    parse: (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return null;
+      const input = raw as Record<string, unknown>;
+      return { requireSignature: input.requireSignature !== false, allowChanges: input.allowChanges !== false };
+    },
+  } as Definition<QuoteApprovalSettings>,
   // Items at or below this quantity show amber ("low") instead of green.
   "inventory.lowStockThreshold": {
     default: 5,

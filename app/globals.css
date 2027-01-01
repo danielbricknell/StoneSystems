@@ -3451,3 +3451,15 @@ div.workflow-card:hover {
   .tool-number { flex-basis: 3.75rem; }
   .tool-what { flex-basis: 7rem; }
 }
+
+/* The customer's page of a quote: a table that fits a phone. */
+.quote-lines {
+  width: 100%;
+  min-width: 0;
+}
+
+.quote-lines .cell-text {
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

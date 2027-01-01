@@ -200,6 +200,7 @@ model User {
   jobNotes            JobNote[]
   uploadedAttachments JobAttachment[]     @relation("AttachmentUploadedBy")
   createdQuotes       Quote[]             @relation("QuoteCreatedBy")
+  sentEmails          SentEmail[]
   visits              AppointmentMember[]
   assessments         AssessmentMember[]
   timeEntries         TimeEntry[]         @relation("TimeEntryUser")
@@ -256,6 +257,7 @@ model Customer {
   quotes          Quote[]
   serviceRequests ServiceRequest[]
   invoices        Invoice[]
+  emails          SentEmail[]
 
   @@map("customers")
 }
@@ -513,6 +515,9 @@ model Quote {
   createdBy     String         @map("created_by") @db.Uuid
   sentAt        DateTime?      @map("sent_at")
   expiresAt     DateTime?      @map("expires_at")
+  // The secret part of the customer's link to it (app/view-quote). Made with the first email.
+  publicToken   String?        @unique @map("public_token")
+  viewedAt      DateTime?      @map("viewed_at") // last opened by the customer
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -524,8 +529,54 @@ model Quote {
 
   lineItems      QuoteLineItem[]
   serviceRequest ServiceRequest?
+  emails         SentEmail[]
+  responses      QuoteResponse[]
 
   @@map("quotes")
+}
+
+// What the customer answered on their own page of a quote: approved it or asked
+// for changes. Kept as it was then, whatever happens to the quote afterwards.
+model QuoteResponse {
+  id        String   @id @default(uuid()) @db.Uuid
+  quoteId   String   @map("quote_id") @db.Uuid
+  kind      String // "approved" or "changes"
+  name      String? // typed as a signature
+  message   String?
+  total     Decimal? @db.Decimal(12, 2)
+  lines     Json // the lines they saw, with the optional ones they chose
+  createdAt DateTime @default(now()) @map("created_at")
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+  @@map("quote_responses")
+}
+
+// Every email the app sent or tried to send (lib/email.ts).
+model SentEmail {
+  id         String   @id @default(uuid()) @db.Uuid
+  kind       String // "quote", "quote_approved" or "quote_notice"
+  customerId String   @map("customer_id") @db.Uuid
+  quoteId    String?  @map("quote_id") @db.Uuid
+  to         String[] @map("sent_to")
+  cc         String[]
+  replyTo    String?  @map("reply_to")
+  subject    String
+  message    String
+  status     String   @default("sending") // "sending", "sent" or "failed"
+  error      String?
+  providerId String?  @map("provider_id") // the email's id at the sending service
+  sentById   String?  @map("sent_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  quote    Quote?   @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  sentBy   User?    @relation(fields: [sentById], references: [id], onDelete: SetNull)
+
+  @@index([quoteId])
+  @@index([customerId])
+  @@map("sent_emails")
 }
 
 model QuoteLineItem {
