@@ -5,7 +5,7 @@ import { statusBadgeClass } from "@/lib/format";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { businessDateString, formatShortDate, formatTime } from "@/lib/time";
 import { editStartHref } from "@/lib/time-back";
-import { APPROVAL_LABELS, workTitle } from "@/lib/time-work";
+import { APPROVAL_LABELS, workHref, workTitle } from "@/lib/time-work";
 import { needsReview } from "@/lib/time-approval";
 import { approveEntry, undoEntryApproval } from "./actions";
 import { RowApproval } from "./RowApproval";
@@ -14,10 +14,18 @@ import { ReviewFlag } from "./ReviewFlag";
 /** What a time entry has to be loaded with to be listed here. */
 export const entryDetails = {
   job: { include: { customer: true } },
+  request: { include: { matchedCustomer: true } },
   approver: { select: { fullName: true } },
 } satisfies Prisma.TimeEntryInclude;
 
 type Entry = Prisma.TimeEntryGetPayload<{ include: typeof entryDetails }>;
+
+// Time on a request is always on its assessment.
+function customerOf({ job, request }: Entry): string | undefined {
+  if (!request) return job?.customer.name;
+  const name = request.matchedCustomer?.name ?? request.customerName;
+  return name ? `${name} · Assessment` : "Assessment";
+}
 
 // Jobber-style: the day once, then just the times. A time on another day than
 // the start (overnight shift) also shows its date.
@@ -70,8 +78,8 @@ export function EntriesTable({
             {day.entries.map((entry) => (
               <tr key={entry.id}>
                 <td className="cell-text">
-                  {entry.jobId ? <Link href={`/jobs/${entry.jobId}`}>{workTitle(entry)}</Link> : workTitle(entry)}
-                  <div className="row-sub">{entry.notes ?? entry.job?.customer.name}</div>
+                  {workHref(entry) ? <Link href={workHref(entry)!}>{workTitle(entry)}</Link> : workTitle(entry)}
+                  <div className="row-sub">{entry.notes ?? customerOf(entry)}</div>
                 </td>
                 <td className="nowrap">
                   {formatTime(entry.clockIn)}

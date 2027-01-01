@@ -31,8 +31,6 @@ Payment methods were done in PR #72.
 
 ## Not built yet
 
-- Time tracked on a request. In Jobber the crew can clock in on an assessment, and its hours are on the request under
-  Labor. Here time is on a job or a category only, so copied hours like that arrive as General.
 - A request's salesperson, checklists and line items. "Needs approval", which comes from online booking.
 - Reasons for archiving a quote or voiding an invoice; lead source, title and tags on a customer.
 
@@ -42,6 +40,10 @@ A request can have an on-site assessment, as in Jobber: instructions, date and t
 a team. It's on the Schedule (new filter: Type), in My Visits and among today's visits on Home. The request's status follows from it:
 Unscheduled, Today, Upcoming, Overdue, Assessment complete. Converting or archiving a request completes it.
 Several requests in Jobber turned out to have had one (all completed), so the copy brings them too.
+
+The crew can clock in on an assessment (built December 31): on the request, on My Visits (also without signal) or by choosing it on
+Timesheets. The hours are on the request under Labor and in Timesheets. As in Jobber, a completed assessment has to be reopened before it's timed again.
+The hours stay on the request when it's converted, and are never billable (that's for time on a job).
 
 ## Recurring jobs (built December 31)
 

@@ -5,13 +5,14 @@ import { hasPermission } from "@/lib/permissions";
 import { isAdminRole } from "@/lib/roles";
 import { getSetting } from "@/lib/settings";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
+import { assessmentOptions } from "@/lib/assessment-options";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { LiveTimer } from "@/components/LiveTimer";
 import { ListFilters } from "@/components/ListFilters";
 import { WorkSelect } from "@/components/WorkSelect";
 import { editStartHref } from "@/lib/time-back";
-import { GENERAL, workTitle } from "@/lib/time-work";
+import { GENERAL, WITH_WORK, workHref, workTitle } from "@/lib/time-work";
 import {
   addCalendarDays,
   businessDateString,
@@ -51,7 +52,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
   const days = Array.from({ length: dayCount }, (_, i) => addCalendarDays(first, i));
   const personId = canApprove ? param(searchParams, "person") : "";
 
-  const [team, jobs, entries, running] = await Promise.all([
+  const [team, jobs, assessments, entries, running] = await Promise.all([
     prisma.user.findMany({
       where: canApprove ? { email: { not: SYSTEM_USER_EMAIL } } : { id: session.userId },
       orderBy: { fullName: "asc" },
@@ -62,6 +63,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
       orderBy: [{ customer: { name: "asc" } }, { title: "asc" }],
       select: { id: true, number: true, title: true, customer: { select: { name: true } } },
     }),
+    assessmentOptions("clock-in"),
     prisma.timeEntry.findMany({
       where: {
         clockIn: { gte: startOfBusinessDay(first), lt: startOfBusinessDay(addCalendarDays(first, dayCount)) },
@@ -73,7 +75,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
     prisma.timeEntry.findMany({
       where: { clockOut: null, ...(canApprove ? {} : { userId: session.userId }) },
       orderBy: { clockIn: "asc" },
-      include: { job: true, user: true },
+      include: { ...WITH_WORK, user: true },
     }),
   ]);
 
@@ -120,7 +122,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                   <strong>{entry.userId === session.userId ? "You" : entry.user.fullName}</strong>{" "}
                   <LiveTimer since={entry.clockIn} />
                   <div className="meta">
-                    {entry.jobId ? <Link href={`/jobs/${entry.jobId}`}>{workTitle(entry)}</Link> : workTitle(entry)} since{" "}
+                    {workHref(entry) ? <Link href={workHref(entry)!}>{workTitle(entry)}</Link> : workTitle(entry)} since{" "}
                     {businessDateString(entry.clockIn) === today ? "" : `${formatShortDate(entry.clockIn)}, `}
                     {formatTime(entry.clockIn)}
                   </div>
@@ -155,7 +157,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
               </select>
             </div>
           )}
-          <WorkSelect jobs={jobs} categories={categories} defaultValue={`category:${GENERAL}`} />
+          <WorkSelect jobs={jobs} assessments={assessments} categories={categories} defaultValue={`category:${GENERAL}`} />
           <button type="submit" className="btn">
             Clock In
           </button>

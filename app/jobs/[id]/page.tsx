@@ -21,7 +21,8 @@ import {
   updateJobLineItem,
   updateJobPricing,
 } from "../actions";
-import { clockIn, clockOut } from "../../time/actions";
+import { clockIn } from "../../time/actions";
+import { LaborCard } from "../../time/LaborCard";
 import { createInvoice, removePaymentSchedule, savePaymentSchedule } from "../../invoices/actions";
 import { PaymentSchedule } from "./PaymentSchedule";
 import { RecurringBilling } from "./RecurringBilling";
@@ -37,9 +38,7 @@ import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { billedAsRecurring, withInvoices } from "@/lib/job-billing";
 import { laborCost, lineItemsCost } from "@/lib/job-costs";
-import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
-import { editStartHref } from "@/lib/time-back";
-import { APPROVAL_LABELS, isGeneral, workTitle } from "@/lib/time-work";
+import { WITH_WORK, onJob } from "@/lib/time-work";
 import { describeRepeat, storedSchedule } from "@/lib/recurrence";
 import { isActive, scheduleState } from "@/lib/payment-schedule";
 import { reminderIsOpen } from "@/lib/recurring-billing";
@@ -47,11 +46,10 @@ import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, jobTypeLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
-import { businessDateString, formatCalendarDate, formatDate, formatDateTime, formatTime } from "@/lib/time";
+import { businessDateString, formatCalendarDate, formatDate, formatDateTime } from "@/lib/time";
 import { WITH_TEAM, hasDate, teamNames, usualHours, visitEnd, visitStart, visitWhen } from "@/lib/visits";
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
-import { LiveTimer } from "@/components/LiveTimer";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
@@ -108,7 +106,7 @@ export default async function JobDetailPage({
     }),
     prisma.timeEntry.findFirst({
       where: { userId: session.userId, clockOut: null },
-      include: { job: true },
+      include: WITH_WORK,
     }),
     catalogOptions({ withCost: canViewFinancials }),
     getSetting("inventory.lowStockThreshold"),
@@ -122,7 +120,6 @@ export default async function JobDetailPage({
   const addLineItemForJob = addJobLineItem.bind(null, job.id);
   const lastVisit = job.appointments.filter(hasDate).sort((a, b) => b.endTime.getTime() - a.endTime.getTime())[0];
   const scheduleThisJob = scheduleJob.bind(null, job.id);
-  const clockInToThisJob = clockIn.bind(null, job.id);
   const createInvoiceForJob = createInvoice.bind(null, job.id);
   const addNoteForJob = addJobNote.bind(null, job.id);
   const addAttachmentForJob = addJobAttachment.bind(null, job.id);
@@ -144,11 +141,7 @@ export default async function JobDetailPage({
   const price = perInvoice ? job.invoices.filter(isActive).reduce((sum, invoice) => sum + beforeTax(invoice), 0) : oncePrice;
   const materialCost = lineItemsCost(job.lineItems) * (perInvoice && oncePrice > 0 ? price / oncePrice : 1);
   const uncosted = job.lineItems.filter((item) => item.unitCost === null).length;
-  const laborMinutes = job.timeEntries.reduce((sum, entry) => sum + workedMinutes(entry), 0);
   const laborTotal = job.timeEntries.reduce((sum, entry) => sum + (laborCost(entry) ?? 0), 0);
-  const missingRates = Array.from(
-    new Set(job.timeEntries.filter((entry) => laborCost(entry) === null).map((entry) => entry.user.fullName)),
-  );
   const expenseTotal = job.expenses.reduce((sum, expense) => sum + toNumber(expense.amount), 0);
   const profit = price - materialCost - laborTotal - expenseTotal;
 
@@ -479,148 +472,14 @@ export default async function JobDetailPage({
         )}
       </div>
 
-      <div className="card">
-        <p className="section-title">Labor</p>
-
-        {job.timeEntries.length === 0 ? (
-          <p className="empty">No time logged yet.</p>
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Team member</th>
-                  <th>Clock In</th>
-                  <th>Clock Out</th>
-                  <th>Billable</th>
-                  <th>Status</th>
-                  <th className="num">Hours</th>
-                  {canViewFinancials && <th className="num">Cost</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {job.timeEntries.map((entry) => {
-                  const cost = canViewFinancials ? laborCost(entry) : null;
-                  return (
-                    <tr key={entry.id}>
-                      <td>{entry.user.fullName}</td>
-                      <td className="nowrap">{formatDateTime(entry.clockIn)}</td>
-                      <td className="nowrap">
-                        {entry.clockOut ? (
-                          formatDateTime(entry.clockOut)
-                        ) : (
-                          <>
-                            In progress · <LiveTimer since={entry.clockIn} />
-                          </>
-                        )}
-                      </td>
-                      <td>{entry.billable ? "Yes" : "No"}</td>
-                      <td>
-                        <span className={statusBadgeClass(entry.approvalStatus)}>
-                          {APPROVAL_LABELS[entry.approvalStatus]}
-                        </span>
-                      </td>
-                      <td className="num">{entry.clockOut ? formatHoursMinutes(workedMinutes(entry)) : "—"}</td>
-                      {canViewFinancials && (
-                        <td className="num">{!entry.clockOut ? "—" : cost === null ? "No rate" : money(cost)}</td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={5} className="num">
-                    <strong>Total</strong>
-                  </td>
-                  <td className="num">
-                    <strong>{formatHoursMinutes(laborMinutes)}</strong>
-                  </td>
-                  {canViewFinancials && (
-                    <td className="num">
-                      <strong>{money(laborTotal)}</strong>
-                    </td>
-                  )}
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        )}
-        {canViewFinancials && missingRates.length > 0 && (
-          <p className="meta no-print">
-            No labor cost per hour is set for {missingRates.join(", ")}, so their time isn&apos;t in the cost. An admin
-            can set it in Manage Team.
-          </p>
-        )}
-
-        <div className="divider-top">
-          {openEntry && openEntry.jobId === job.id ? (
-            <>
-            <p className="timer-row">
-              <LiveTimer since={openEntry.clockIn} className="live-timer-large" />
-              <span className="meta">Clocked in at {formatTime(openEntry.clockIn)}</span>
-              <Link href={editStartHref(openEntry.id, `/jobs/${job.id}`)} className="btn-text">
-                Edit start time
-              </Link>
-            </p>
-            <form
-              action={clockOut.bind(null, openEntry.id)}
-              className="form-inline"
-            >
-              <div className="field">
-                <label htmlFor="breakMinutes">Break (minutes)</label>
-                <input
-                  id="breakMinutes"
-                  name="breakMinutes"
-                  type="number"
-                  min="0"
-                  defaultValue="0"
-                />
-              </div>
-              <div className="field field-inline">
-                <input id="billable" name="billable" type="checkbox" defaultChecked />
-                <label htmlFor="billable">Billable</label>
-              </div>
-              <div className="field">
-                <label htmlFor="notes">Notes</label>
-                <input id="notes" name="notes" />
-              </div>
-              {openEntry.resumeGeneral && <input type="hidden" name="resume" value="on" />}
-              <button type="submit" className="btn">
-                {openEntry.resumeGeneral ? "Stop Timer" : "Clock Out"}
-              </button>
-            </form>
-            {openEntry.resumeGeneral && (
-              <p className="meta">You&apos;ll go back to General time. Done working? Use Clock Out at the top instead.</p>
-            )}
-            </>
-          ) : (
-            <>
-            {openEntry && isGeneral(openEntry) && searchParams.timer === "general" ? (
-              <p className="notice notice-warning" role="status">
-                <strong>You&apos;re still on the clock.</strong> This job&apos;s timer stopped and General time is running
-                again. Clock out when you&apos;re done working.
-              </p>
-            ) : openEntry ? (
-              <p className="meta">
-                You&apos;re timing{" "}
-                {openEntry.jobId ? (
-                  <Link href={`/jobs/${openEntry.jobId}`}>{workTitle(openEntry)}</Link>
-                ) : (
-                  workTitle(openEntry)
-                )}
-                . Clocking in here stops that timer.
-              </p>
-            ) : null}
-            <form action={clockInToThisJob}>
-              <button type="submit" className="btn">
-                Clock In
-              </button>
-            </form>
-            </>
-          )}
-        </div>
-      </div>
+      <LaborCard
+        work={onJob(job.id)}
+        entries={job.timeEntries}
+        openEntry={openEntry}
+        clockIn={clockIn.bind(null, job.id)}
+        showCost={canViewFinancials}
+        justStopped={searchParams.timer === "general"}
+      />
 
       <div className="card no-print">
         <p className="section-title">{canViewFinancials ? "Expenses" : "My expenses"}</p>

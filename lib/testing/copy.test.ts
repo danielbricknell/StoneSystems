@@ -432,6 +432,40 @@ it("hours and expenses arrive; a timer that's running waits", async () => {
   assert.equal(await prisma.timeEntry.count(), 3, "it's copied once it's stopped");
 });
 
+it("hours on an assessment are on its request; without Jobber's answer they arrive as General", async () => {
+  const { prisma } = await load();
+  const entries = jobber.timeSheetEntries!;
+  const find = async () => prisma.timeEntry.findUniqueOrThrow({
+    where: { id: (await prisma.testingLink.findUniqueOrThrow({ where: { kind_externalId: { kind: "time", externalId: "T4" } } })).localId! },
+    include: { request: { include: { assessment: true } } },
+  });
+  jobber.timeSheetEntries = [...entries, time("T4", { job: null, label: "Assessment", targetItem: { __typename: "Assessment", id: "A1" } })];
+  await copyAll();
+  const onAssessment = await find();
+  assert.deepEqual([onAssessment.jobId, onAssessment.category, onAssessment.request?.assessment?.instructions], [null, null, "Check the door"]);
+
+  // Its request can't go while the hours are still there.
+  const request = jobber.requests!;
+  jobber.requests = [];
+  await copyAll();
+  assert.match((await deletedRow("request", "R1"))!.ours!, /1 time entry/);
+  jobber.requests = request;
+
+  noSuchField = "targetItem";
+  jobber.timeSheetEntries = [...entries, time("T4", { job: null })];
+  await copyAll();
+  noSuchField = null;
+  const without = await find();
+  assert.deepEqual([without.id, without.requestId, without.category], [onAssessment.id, null, "General"]);
+
+  // Of an assessment we don't have: listed, not guessed.
+  jobber.timeSheetEntries = [...entries, time("T4", { job: null, targetItem: { __typename: "Assessment", id: "A9" } })];
+  await copyAll();
+  assert.match((await prisma.testingLink.findUniqueOrThrow({ where: { kind_externalId: { kind: "time", externalId: "T4" } } })).problem!, /assessment/);
+  jobber.timeSheetEntries = entries;
+  await copyAll();
+});
+
 it("a whole customer deleted in Jobber goes with everything on it; something made here keeps its job", async () => {
   const { prisma } = await load();
   const before = await totals();

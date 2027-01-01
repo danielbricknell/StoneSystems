@@ -15,6 +15,7 @@ import {
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { totalsFor } from "@/lib/totals";
+import { requestTitle } from "@/lib/time-work";
 import { waitingForApproval } from "@/lib/time-approval";
 import { clockInGeneral } from "@/app/time/actions";
 import { assessmentStatus, jobListStatus, requestListStatus, visitIsOpen, type RequestListStatus } from "@/lib/work-status";
@@ -89,6 +90,7 @@ export default async function HomePage() {
   const visits = [
     ...found.map((visit) => ({
       ...visit,
+      requestId: null,
       href: `/jobs/${visit.jobId}`,
       title: visit.job.title,
       customer: visit.job.customer.name,
@@ -99,7 +101,7 @@ export default async function HomePage() {
       jobId: null,
       status: assessmentStatus(assessment),
       href: `/service-requests/${assessment.requestId}`,
-      title: `Assessment: ${assessment.request.title ?? "Request"}`,
+      title: `Assessment: ${requestTitle(assessment.request)}`,
       customer: assessment.request.matchedCustomer?.name ?? assessment.request.customerName ?? "No name",
       place: assessment.request.property?.label ?? assessment.request.propertyAddress,
     })),
@@ -108,12 +110,18 @@ export default async function HomePage() {
     .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
 
   const timers = await prisma.timeEntry.findMany({
-    where: { clockOut: null, jobId: { in: visits.flatMap((v) => v.jobId ?? []) } },
-    select: { userId: true, jobId: true },
+    where: {
+      clockOut: null,
+      OR: [{ jobId: { in: visits.flatMap((v) => v.jobId ?? []) } }, { requestId: { in: visits.flatMap((v) => v.requestId ?? []) } }],
+    },
+    select: { userId: true, jobId: true, requestId: true },
   });
   const visitState = (visit: (typeof visits)[number]) => {
     if (!visitIsOpen(visit)) return "completed";
-    if (visit.jobId && timers.some((t) => visit.team.some((m) => m.userId === t.userId) && t.jobId === visit.jobId)) return "active";
+    const timed = timers.some(
+      (t) => t.jobId === visit.jobId && t.requestId === visit.requestId && visit.team.some((m) => m.userId === t.userId),
+    );
+    if (timed) return "active";
     return visit.endTime < now ? "overdue" : "remaining";
   };
   const groups = VISIT_GROUPS.map((group) => ({

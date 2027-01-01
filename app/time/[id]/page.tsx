@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
+import { assessmentOptions } from "@/lib/assessment-options";
 import { getSetting } from "@/lib/settings";
 import { businessDateString } from "@/lib/time";
 import { needsReview } from "@/lib/time-approval";
@@ -28,13 +29,14 @@ export default async function EditTimeEntryPage({
   if (!entry) notFound();
   if (!canApprove && (entry.userId !== session.userId || entry.approvalStatus === "approved")) redirect("/time");
 
-  const [jobs, setCategories] = await Promise.all([
+  const [jobs, setCategories, assessments] = await Promise.all([
     prisma.job.findMany({
       where: { OR: [{ status: { not: "closed" } }, ...(entry.jobId ? [{ id: entry.jobId }] : [])] },
       orderBy: [{ customer: { name: "asc" } }, { title: "asc" }],
       select: { id: true, number: true, title: true, customer: { select: { name: true } } },
     }),
     getSetting("timesheets.categories"),
+    assessmentOptions("entry", entry.requestId),
   ]);
   // Keep offering the entry's own category even if it's gone from Settings.
   const categories =
@@ -61,6 +63,7 @@ export default async function EditTimeEntryPage({
         <TimeEntryFields
           personName={entry.user.fullName}
           jobs={jobs}
+          assessments={assessments}
           categories={categories}
           values={entry}
           endRequired={entry.clockOut !== null}

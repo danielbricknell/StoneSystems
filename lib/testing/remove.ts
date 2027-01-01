@@ -95,8 +95,9 @@ const REMOVE: Record<string, { root: string; remove: Remove }> = {
   request: {
     root: "request",
     async remove(tx, id) {
-      await tx.serviceRequest.deleteMany({ where: { id } }); // with its assessment
-      return null;
+      const on = listed(["time entry", "time entries", await tx.timeEntry.count({ where: { requestId: id } })]);
+      if (!on) await tx.serviceRequest.deleteMany({ where: { id } }); // with its assessment
+      return on;
     },
   },
   property: {

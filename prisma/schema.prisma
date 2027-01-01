@@ -567,6 +567,7 @@ model ServiceRequest {
   convertedQuote  Quote?      @relation(fields: [convertedQuoteId], references: [id])
   creator         User?       @relation("RequestCreatedBy", fields: [createdBy], references: [id])
   assessment      Assessment?
+  timeEntries     TimeEntry[]
 
   @@map("service_requests")
 }
@@ -653,9 +654,11 @@ model AssessmentMember {
 model TimeEntry {
   id                String                  @id @default(uuid()) @db.Uuid
   userId            String                  @map("user_id") @db.Uuid
-  // Time is either on a job or under a category from Settings → Timesheets
-  // (driving, supplies, ...) or the built-in "General", never both.
+  // Time is on a job, on a request's assessment, or under a category from
+  // Settings → Timesheets (driving, supplies, ...) or the built-in "General":
+  // always one of the three.
   jobId             String?                 @map("job_id") @db.Uuid
+  requestId         String?                 @map("request_id") @db.Uuid
   category          String?
   // The person's labor cost per hour when the entry was made.
   laborRate         Decimal?                @map("labor_rate") @db.Decimal(10, 2)
@@ -684,10 +687,12 @@ model TimeEntry {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  user     User  @relation("TimeEntryUser", fields: [userId], references: [id])
-  job      Job?  @relation(fields: [jobId], references: [id], onDelete: Restrict)
-  approver User? @relation("TimeEntryApprovedBy", fields: [approvedBy], references: [id])
+  user     User            @relation("TimeEntryUser", fields: [userId], references: [id])
+  job      Job?            @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  request  ServiceRequest? @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  approver User?           @relation("TimeEntryApprovedBy", fields: [approvedBy], references: [id])
 
+  @@index([requestId])
   @@map("time_entries")
 }
 

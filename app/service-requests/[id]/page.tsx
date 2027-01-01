@@ -8,6 +8,9 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { statusBadgeClass } from "@/lib/format";
 import { WITH_TEAM, teamNames, visitWhen } from "@/lib/visits";
 import { assessmentStatus, requestListStatus, requestStatusOf, visitStatusLabel } from "@/lib/work-status";
+import { WITH_WORK, onRequest, requestTitle } from "@/lib/time-work";
+import { clockInOnRequest } from "../../time/actions";
+import { LaborCard } from "../../time/LaborCard";
 import { archiveServiceRequest, setAssessmentDone } from "../actions";
 import { ConvertServiceRequestForm } from "./ConvertServiceRequestForm";
 import { formatDateTime } from "@/lib/time";
@@ -17,14 +20,16 @@ const SOURCES = { email: "Email", web_form: "Website form", office: "Entered by 
 
 export default async function ServiceRequestDetailPage({
   params,
+  searchParams,
 }: {
   params: { id: string };
+  searchParams: { timer?: string };
 }) {
   const session = await requireSession();
-  const [request, customers, canQuote, canEdit] = await Promise.all([
+  const [request, customers, canQuote, canEdit, openEntry] = await Promise.all([
     prisma.serviceRequest.findUnique({
       where: { id: params.id },
-      include: { matchedCustomer: true, convertedJob: true, convertedQuote: true, creator: true, assessment: { include: WITH_TEAM } },
+      include: { matchedCustomer: true, convertedJob: true, convertedQuote: true, creator: true, assessment: { include: WITH_TEAM }, timeEntries: { orderBy: { clockIn: "desc" }, include: { user: true } } },
     }),
     prisma.customer.findMany({
       where: { OR: [canBeChosen(), { serviceRequests: { some: { id: params.id } } }] },
@@ -33,6 +38,7 @@ export default async function ServiceRequestDetailPage({
     }),
     hasPermission(session.userId, "view_financials"),
     hasPermission(session.userId, "edit_jobs"),
+    prisma.timeEntry.findFirst({ where: { userId: session.userId, clockOut: null }, include: WITH_WORK }),
   ]);
 
   if (!request) notFound();
@@ -40,6 +46,8 @@ export default async function ServiceRequestDetailPage({
   const isOpen = request.status !== "converted" && request.status !== "archived";
   const status = requestStatusOf(requestListStatus(request));
   const { assessment } = request;
+  // As in Jobber, a completed assessment is reopened before it's timed again.
+  const canClockIn = isOpen && assessment !== null && !assessment.completedAt;
   const canComplete = canEdit || assessment?.team.some((member) => member.userId === session.userId);
 
   return (
@@ -70,7 +78,7 @@ export default async function ServiceRequestDetailPage({
       </div>
       <h1 className="record-title">
         <span className="record-number">Request</span>
-        {request.title ?? `Request from ${request.customerName ?? "someone"}`}
+        {requestTitle(request)}
       </h1>
       <CopiedFromJobber kind="request" id={request.id} />
 
@@ -171,6 +179,17 @@ export default async function ServiceRequestDetailPage({
             </form>
           )}
         </div>
+      )}
+
+      {(canClockIn || request.timeEntries.length > 0) && (
+        <LaborCard
+          work={onRequest(request.id)}
+          entries={request.timeEntries}
+          openEntry={openEntry}
+          clockIn={canClockIn ? clockInOnRequest.bind(null, request.id) : undefined}
+          showCost={canQuote}
+          justStopped={searchParams.timer === "general"}
+        />
       )}
 
       {isOpen && (

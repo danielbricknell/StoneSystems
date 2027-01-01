@@ -3,7 +3,7 @@
 // no signal (see .claude/offline-field-work-plan.md). Server-only.
 
 import { prisma } from "./prisma";
-import { workTitle } from "./time-work";
+import { WITH_WORK, requestTitle, workTitle } from "./time-work";
 import { getSetting, type OfflineSettings } from "./settings";
 import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
 import { WITH_TEAM, hasDate } from "./visits";
@@ -45,9 +45,9 @@ export type WorkPack = {
   window: { from: string; to: string }; // Eastern calendar dates, inclusive
   refreshMinutes: number;
   keepOffline?: boolean; // set by the endpoint
-  // My time entry that's clocked in right now, if any. jobId is null for time
-  // under a category; jobTitle is then the category.
-  openEntry: { id: string; jobId: string | null; jobTitle: string; clockIn: string; resumeGeneral?: boolean } | null;
+  // My time entry that's clocked in right now, if any. Without a job it's on a
+  // request, or under a category; jobTitle is then the request's title or the category.
+  openEntry: { id: string; jobId: string | null; requestId?: string | null; jobTitle: string; clockIn: string; resumeGeneral?: boolean } | null;
   visits: WorkPackVisit[];
 };
 
@@ -89,7 +89,7 @@ export async function buildWorkPack(
   const open = await prisma.timeEntry.findFirst({
     where: { userId: user.userId, clockOut: null },
     orderBy: { clockIn: "desc" },
-    include: { job: { select: { title: true } } },
+    include: WITH_WORK,
   });
 
   const phone = (value: string | null) => (config.includePhones ? value : null);
@@ -119,7 +119,7 @@ export async function buildWorkPack(
       ...booking(a),
       kind: "assessment",
       status: assessmentStatus(a),
-      job: { id: request.id, title: request.title ?? "Request", description: request.description, type: "assessment", status: request.status },
+      job: { id: request.id, title: requestTitle(request), description: request.description, type: "assessment", status: request.status },
       customer: {
         name: customer?.name ?? request.customerName ?? "No name",
         phone: phone(customer?.phone ?? request.customerPhone),
@@ -148,6 +148,7 @@ export async function buildWorkPack(
       ? {
           id: open.id,
           jobId: open.jobId,
+          requestId: open.requestId,
           jobTitle: workTitle(open),
           clockIn: open.clockIn.toISOString(),
           resumeGeneral: open.resumeGeneral,

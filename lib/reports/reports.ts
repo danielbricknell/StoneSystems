@@ -13,7 +13,7 @@ import {
 import { storedBilling } from "../recurring-billing";
 import { getSetting } from "../settings";
 import { businessDateString, calendarDaysBetween, formatTime } from "../time";
-import { workTitle } from "../time-work";
+import { WITH_WORK, workTitle } from "../time-work";
 import { toNumber, totalsFor, formatRate } from "../totals";
 import { hasDate } from "../visits";
 import { invoiceStatusLabel } from "../work-status";
@@ -630,7 +630,7 @@ const timesheets: Report = {
     const entries = await prisma.timeEntry.findMany({
       where: { clockIn: instantsIn(range) },
       orderBy: { clockIn: "asc" },
-      include: { user: { select: { fullName: true } }, job: { select: { number: true, title: true, customer: { select: { name: true } } } } },
+      include: { user: { select: { fullName: true } }, request: WITH_WORK.request, job: { select: { number: true, title: true, customer: { select: { name: true } } } } },
     });
     const rows: Row[] = entries.map((entry) => ({
       id: entry.id,

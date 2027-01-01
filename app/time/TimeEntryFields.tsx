@@ -1,10 +1,12 @@
 import { WorkSelect } from "@/components/WorkSelect";
+import type { AssessmentOption } from "@/lib/assessment-options";
 import { toBusinessDateTimeInput } from "@/lib/time";
 import { workValue } from "@/lib/time-work";
 
 type Values = {
   userId: string;
   jobId: string | null;
+  requestId: string | null;
   category: string | null;
   clockIn: Date | string; // a string is already an input value
   clockOut: Date | string | null;
@@ -22,6 +24,7 @@ export function TimeEntryFields({
   people,
   personName,
   jobs,
+  assessments,
   categories,
   values,
   endRequired,
@@ -29,6 +32,7 @@ export function TimeEntryFields({
   people?: { id: string; fullName: string }[];
   personName: string;
   jobs: { id: string; number: number; title: string; customer: { name: string } }[];
+  assessments: AssessmentOption[];
   categories: string[];
   values: Values;
   endRequired: boolean;
@@ -55,7 +59,7 @@ export function TimeEntryFields({
             </>
           )}
         </div>
-        <WorkSelect jobs={jobs} categories={categories} defaultValue={workValue(values)} label="Job or category *" />
+        <WorkSelect jobs={jobs} assessments={assessments} categories={categories} defaultValue={workValue(values)} label="Job or category *" />
       </div>
       <div className="form-grid">
         <div className="field">

@@ -3,7 +3,7 @@
 const ID = "[0-9a-f-]{36}";
 const DAY = "\\d{4}-\\d{2}-\\d{2}";
 const ALLOWED = new RegExp(
-  `^/(time|jobs/${ID}|visits\\?open=${ID}|time/by-person\\?person=${ID}&from=${DAY}&to=${DAY})$`,
+  `^/(time|jobs/${ID}|service-requests/${ID}|visits\\?open=${ID}|time/by-person\\?person=${ID}&from=${DAY}&to=${DAY})$`,
 );
 
 export function readBack(value: unknown): string | null {
