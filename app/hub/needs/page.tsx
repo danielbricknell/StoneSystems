@@ -6,6 +6,7 @@ import { isOpen, sortNeeds } from "@/lib/needs";
 import { prisma } from "@/lib/prisma";
 import { getSetting } from "@/lib/settings";
 import { askFor } from "../need-actions";
+import { MyFigures } from "../Figures";
 import { NeedItem, WITH_PEOPLE } from "../NeedItem";
 import { NeedForm } from "./NeedForm";
 
@@ -24,6 +25,7 @@ export default async function NeedsPage({ searchParams }: { searchParams: Search
 
   return (
     <>
+      <MyFigures userId={userId} />
       <NeedForm action={askFor} types={types} />
       <ListHeading title={status === "all" ? "All my requests" : status === "closed" ? "Done or declined" : "My open requests"} count={filtered.length} />
       <ListFilters

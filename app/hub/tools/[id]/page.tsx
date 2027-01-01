@@ -26,8 +26,8 @@ export default async function ToolPage({ params }: { params: { id: string } }) {
 
   return (
     <div className="narrow">
-      <Link href={toolList(tool)} className="back-link">
-        ← {tool.company ? "Company Tools" : `Tools in ${tool.depot.name}`}
+      <Link href={toolList(tool)} className="back-link" aria-label={`Back to ${tool.company ? "Company Tools" : `Tools in ${tool.depot.name}`}`}>
+        ‹
       </Link>
       <h2>
         {tool.company ? tool.number : toolLabel(tool.number, tool.depot.toolPrefix)} {tool.description}

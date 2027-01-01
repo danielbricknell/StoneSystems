@@ -8,6 +8,7 @@ import { getSetting } from "@/lib/settings";
 import { formatShortDate } from "@/lib/time";
 import { nextNumber } from "@/lib/tools";
 import { addCompanyTool, holdTool, putToolBack } from "../actions";
+import { MyFigures } from "../Figures";
 import { ToolForm } from "../ToolForm";
 import { ActionButton } from "../ActionButton";
 import { ToolHold } from "../ToolHold";
@@ -46,6 +47,7 @@ export default async function CompanyToolsPage({ searchParams }: { searchParams:
 
   return (
     <>
+      <MyFigures userId={userId} />
       <p className="page-intro">
         Tools the company owns and who has each one.{" "}
         {removed ? "These were taken off the list." : `${out} of ${tools.length} signed out.`}

@@ -5,6 +5,7 @@ import { PAGE_SIZE, param, rowsToShow, type SearchParams } from "@/lib/list-para
 import { isOpen, sortNeeds } from "@/lib/needs";
 import { prisma } from "@/lib/prisma";
 import { getSetting } from "@/lib/settings";
+import { MyFigures } from "../Figures";
 import { NeedItem, WITH_PEOPLE } from "../NeedItem";
 
 const PATH = "/hub/team-needs";
@@ -37,6 +38,7 @@ export default async function TeamNeedsPage({ searchParams }: { searchParams: Se
 
   return (
     <>
+      <MyFigures userId={userId} />
       <ListHeading title={isFiltered(searchParams, ["status", "person", "type"]) ? "Filtered requests" : "Open requests"} count={filtered.length} />
       <ListFilters
         action={PATH}

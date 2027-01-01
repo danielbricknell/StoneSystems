@@ -8,6 +8,7 @@ import { nextNumber, toolLabel } from "@/lib/tools";
 import { addTruckTool, holdTool } from "../actions";
 import { ToolForm } from "../ToolForm";
 import { ActionButton } from "../ActionButton";
+import { Figures } from "../Figures";
 import { NoTruck } from "../NoTruck";
 
 const PATH = "/hub/tools";
@@ -33,6 +34,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Search
 
   return (
     <>
+      <Figures personId={personId} trucks={where} show={filters[0]?.value} />
       <ListFilters action={PATH} q={q} searchLabel="Search tools" filters={filters} />
 
       {signedOut.length > 0 && (

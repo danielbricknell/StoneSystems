@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useFormState } from "react-dom";
 import { NEED_STATUSES, STATUS_LABELS, type Status } from "@/lib/needs";
-import { SmallSubmit, START, type Action } from "./ActionButton";
+import { SmallSubmit, useHubForm, type Action } from "./ActionButton";
 
 /** Saves as soon as another status is chosen. */
 export function NeedStatus({ action, status, what }: { action: Action; status: Status; what: string }) {
-  const [{ problem, saved }, run] = useFormState(action, START);
+  const [{ problem, saved }, run] = useHubForm(action);
   return (
     <form action={run} className="tool-action">
       {/* Keyed so the box always shows the real status, also when a change was refused. */}
@@ -31,7 +30,7 @@ export function NeedStatus({ action, status, what }: { action: Action; status: S
 
 export function NeedReply({ action, reply }: { action: Action; reply: string | null }) {
   const [open, setOpen] = useState(false);
-  const [{ problem, saved }, run] = useFormState(action, START);
+  const [{ problem, saved }, run] = useHubForm(action);
   useEffect(() => setOpen(false), [saved]);
   if (!open) {
     return (

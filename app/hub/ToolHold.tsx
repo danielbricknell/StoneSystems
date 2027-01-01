@@ -1,7 +1,6 @@
 "use client";
 
-import { useFormState } from "react-dom";
-import { SmallSubmit, START, type Action } from "./ActionButton";
+import { SmallSubmit, useHubForm, type Action } from "./ActionButton";
 
 /**
  * Who has a company tool. Managers choose anyone; crew get Sign out or Sign
@@ -20,7 +19,7 @@ export function ToolHold({
   me: string;
   people: { id: string; fullName: string }[] | null; // null: not a manager
 }) {
-  const [{ problem, saved }, run] = useFormState(action, START);
+  const [{ problem, saved }, run] = useHubForm(action);
   return (
     <form action={run} className="tool-action">
       <input type="hidden" name="from" value={holderId ?? ""} />

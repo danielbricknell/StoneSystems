@@ -37,8 +37,8 @@ export default async function SupplyPage({ params }: { params: { id: string } })
 
   return (
     <div className="narrow">
-      <Link href={truckHref("/hub/supplies", supply.depotId, supply.depot.assignedUser)} className="back-link">
-        ← Supplies in {supply.depot.name}
+      <Link href={truckHref("/hub/supplies", supply.depotId, supply.depot.assignedUser)} className="back-link" aria-label={`Back to Supplies in ${supply.depot.name}`}>
+        ‹
       </Link>
       <h2>{name}</h2>
       <ItemNames names={items.map((item) => item.name)} />

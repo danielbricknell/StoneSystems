@@ -223,6 +223,12 @@ model User {
   needs               Need[]              @relation("NeedRequestedBy")
   needRepliesMade     Need[]              @relation("NeedRepliedBy")
   needStatusesSet     Need[]              @relation("NeedStatusBy")
+  hubTasks            HubTask[]           @relation("HubTaskOwner")
+  hubTasksSet         HubTask[]           @relation("HubTaskSetBy")
+  hubTasksDone        HubTask[]           @relation("HubTaskDoneBy")
+  autoTasksMade       AutoTask[]
+  taskChecks          TaskCheck[]         @relation("TaskCheckOwner")
+  taskChecksDone      TaskCheck[]         @relation("TaskCheckDoneBy")
 
   @@map("users")
 }
@@ -1341,4 +1347,92 @@ model Need {
   @@index([status])
   @@index([supplyId])
   @@map("needs")
+}
+
+enum TaskRepeat {
+  never
+  weekly
+  monthly
+}
+
+// Employee Hub: a task that goes on everyone's list by itself.
+model AutoTask {
+  id           String     @id @default(uuid()) @db.Uuid
+  title        String
+  instructions String?
+  repeats      TaskRepeat // weekly or monthly
+  day          Int        @default(1) // of the month, for monthly ones
+  checklist    String[]
+  // The checklist is the tools in each person's truck instead.
+  truckTools   Boolean    @default(false) @map("truck_tools")
+  // Only for people with a truck.
+  needsTruck   Boolean    @default(false) @map("needs_truck")
+  createdById  String     @map("created_by") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  createdBy User      @relation(fields: [createdById], references: [id])
+  copies    HubTask[]
+
+  @@map("auto_tasks")
+}
+
+// Something someone has to do. For a copy of an automatic task, what it says
+// and how it repeats is read from there; the fields here stay empty.
+model HubTask {
+  id           String     @id @default(uuid()) @db.Uuid
+  userId       String     @map("user_id") @db.Uuid
+  autoTaskId   String?    @map("auto_task_id") @db.Uuid
+  title        String     @default("")
+  instructions String?
+  repeats      TaskRepeat @default(never)
+  dueOn        String     @map("due_on") // Eastern "YYYY-MM-DD"
+  // The day of the month a monthly one goes back to after a shorter month.
+  day          Int
+  checklist    String[]
+  // What's ticked so far: the checklist's texts, or the tools' ids.
+  ticked       String[]
+  problems     String?
+  done         Boolean    @default(false)
+  lastDoneAt   DateTime?  @map("last_done_at")
+  lastDoneById String?    @map("last_done_by") @db.Uuid
+  // How it was before it was last ticked, for Undo.
+  undo         Json?
+  setById      String     @map("set_by") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user       User        @relation("HubTaskOwner", fields: [userId], references: [id])
+  setBy      User        @relation("HubTaskSetBy", fields: [setById], references: [id])
+  lastDoneBy User?       @relation("HubTaskDoneBy", fields: [lastDoneById], references: [id], onDelete: Restrict)
+  autoTask   AutoTask?   @relation(fields: [autoTaskId], references: [id], onDelete: Cascade)
+  checks     TaskCheck[]
+
+  @@unique([userId, autoTaskId])
+  @@index([autoTaskId])
+  @@map("hub_tasks")
+}
+
+// A finished checklist. Kept as it was, also when the task is changed or deleted.
+model TaskCheck {
+  id       String   @id @default(uuid()) @db.Uuid
+  taskId   String?  @map("task_id") @db.Uuid
+  userId   String   @map("user_id") @db.Uuid
+  title    String
+  truck    String?
+  total    Int
+  missed   String[]
+  problems String?
+  doneById String   @map("done_by") @db.Uuid
+  doneAt   DateTime @default(now()) @map("done_at")
+
+  task   HubTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  user   User     @relation("TaskCheckOwner", fields: [userId], references: [id])
+  doneBy User     @relation("TaskCheckDoneBy", fields: [doneById], references: [id])
+
+  @@index([taskId])
+  @@index([userId, doneAt])
+  @@map("task_checks")
 }
