@@ -4,7 +4,8 @@ import localFont from "next/font/local";
 import Link from "next/link";
 import "./globals.css";
 import { getSession } from "@/lib/auth";
-import { isAdminRole, isFieldTechRole } from "@/lib/roles";
+import { accessLabel } from "@/lib/permission-rules";
+import { getAccess } from "@/lib/permissions";
 import SidebarNav from "@/components/SidebarNav";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { SettingsMenu } from "@/components/SettingsMenu";
@@ -71,6 +72,7 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
+  const access = session && (await getAccess(session.userId));
   const asOf = new Date().toISOString();
   const timer = session
     ? await prisma.timeEntry.findFirst({
@@ -84,10 +86,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en" className={`${montserrat.variable} ${montserratExtended.variable}`}>
       <body>
         <ServiceWorkerRegister />
-        {session ? (
+        {session && access ? (
           <div className="app-shell">
             <OfflineSync userId={session.userId} />
-            <SidebarNav isFieldTech={isFieldTechRole(session.roleName)} isAdmin={isAdminRole(session.roleName)} />
+            <SidebarNav access={access} />
             <div className="app-main">
               <header className="topbar">
                 <form action="/search" method="get" className="topbar-search">
@@ -97,8 +99,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                   <SettingsMenu
                     fullName={session.fullName}
                     email={session.email}
-                    roleName={session.roleName}
-                    isAdmin={isAdminRole(session.roleName)}
+                    roleName={accessLabel(access)}
+                    isAdmin={access.admin}
                   />
                 </div>
               </header>
@@ -108,7 +110,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               />
               <div className="app-content">{children}</div>
             </div>
-            <MobileTabBar canCreate={!isFieldTechRole(session.roleName)} />
+            <MobileTabBar access={access} />
           </div>
         ) : (
           <>

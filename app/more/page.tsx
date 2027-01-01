@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/auth";
-import { isAdminRole, isFieldTechRole } from "@/lib/roles";
+import { accessLabel } from "@/lib/permission-rules";
+import { getAccess } from "@/lib/permissions";
 import { groupsFor, icon, MOBILE_TABS, type NavItem } from "@/components/nav-items";
 import { logout } from "@/app/logout/actions";
 
@@ -28,9 +29,10 @@ function MoreList({ items }: { items: NavItem[] }) {
 
 export default async function MorePage() {
   const session = await requireSession();
-  const isAdmin = isAdminRole(session.roleName);
+  const access = await getAccess(session.userId);
+  const isAdmin = access.admin;
 
-  const groups = groupsFor(isFieldTechRole(session.roleName), isAdmin)
+  const groups = groupsFor(access)
     .map((group) => group.filter((item) => !TAB_HREFS.has(item.href)))
     .filter((group) => group.length > 0);
 
@@ -54,7 +56,7 @@ export default async function MorePage() {
         <span className="account-menu-who">
           <strong>{session.fullName}</strong>
           <span title={session.email}>{session.email}</span>
-          <span className="meta">{session.roleName}</span>
+          <span className="meta">{accessLabel(access)}</span>
         </span>
       </div>
 

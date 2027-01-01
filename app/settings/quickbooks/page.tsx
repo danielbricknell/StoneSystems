@@ -14,6 +14,7 @@ import {
   testQuickBooks,
 } from "../actions";
 import { formatDateTime } from "@/lib/time";
+import { pageAdmin } from "@/lib/permissions";
 
 const MESSAGES: Record<string, { text: string; tone: "success" | "danger" }> = {
   connected: { text: "QuickBooks connected.", tone: "success" },
@@ -46,6 +47,7 @@ export default async function QuickBooksSettingsPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const config = qboConfig();
   const [connection, importTypes, itemAccounts, lastSync, syncedCount, invoiceSettings, paymentSync] = await Promise.all([
     getConnection(),

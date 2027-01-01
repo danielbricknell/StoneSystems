@@ -4,18 +4,18 @@ import { randomUUID } from "crypto";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isAdminRole } from "@/lib/roles";
 import { TESTING_KINDS, setSetting } from "@/lib/settings";
 import { saveUploadedFile } from "@/lib/storage";
 import { disconnectJobber } from "@/lib/testing/jobber";
 import { disconnectRealQuickBooks } from "@/lib/testing/quickbooks";
 import { STATUSES } from "@/lib/testing/labels";
+import { getAccess } from "@/lib/permissions";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024; // what the server accepts in one form
 
 async function requireAdmin() {
   const session = await requireSession();
-  if (!isAdminRole(session.roleName)) throw new Error("Only administrators can use the Testing page.");
+  if (!(await getAccess(session.userId)).admin) throw new Error("Only administrators can use the Testing page.");
   const user = await prisma.user.findUniqueOrThrow({ where: { id: session.userId }, select: { fullName: true } });
   return { userId: session.userId, author: user.fullName };
 }

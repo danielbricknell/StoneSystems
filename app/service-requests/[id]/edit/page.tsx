@@ -1,10 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { canBeChosen } from "@/lib/customers";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { updateServiceRequest } from "../../actions";
 import { RequestForm } from "../../RequestForm";
 import { assessmentFormData } from "../../form-data";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function EditRequestPage({
   params,
@@ -13,7 +13,7 @@ export default async function EditRequestPage({
   params: { id: string };
   searchParams: { error?: string };
 }) {
-  await requirePermissionOrRedirect("edit_jobs", "/service-requests");
+  await pageLevel("requests", "edit");
   const [request, customers] = await Promise.all([
     prisma.serviceRequest
       .findUnique({ where: { id: params.id }, include: { assessment: { include: { team: true } } } })

@@ -2,8 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { canBeChosen } from "@/lib/customers";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { MoreMenu } from "@/components/MoreMenu";
 import { statusBadgeClass } from "@/lib/format";
 import { WITH_TEAM, teamNames, visitWhen } from "@/lib/visits";
@@ -14,6 +12,8 @@ import { LaborCard } from "../../time/LaborCard";
 import { archiveServiceRequest, setAssessmentDone } from "../actions";
 import { ConvertServiceRequestForm } from "./ConvertServiceRequestForm";
 import { formatDateTime } from "@/lib/time";
+import { can, getAccess, has, pageLevel } from "@/lib/permissions";
+import { allows } from "@/lib/permission-rules";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const SOURCES = { email: "Email", web_form: "Website form", office: "Entered by the office" } as const;
@@ -25,8 +25,8 @@ export default async function ServiceRequestDetailPage({
   params: { id: string };
   searchParams: { timer?: string };
 }) {
-  const session = await requireSession();
-  const [request, customers, canQuote, canEdit, openEntry] = await Promise.all([
+  const session = await pageLevel("requests", "view");
+  const [request, customers, canQuote, canEdit, canSchedule, seesCosts, openEntry] = await Promise.all([
     prisma.serviceRequest.findUnique({
       where: { id: params.id },
       include: { matchedCustomer: true, convertedJob: true, convertedQuote: true, creator: true, assessment: { include: WITH_TEAM }, timeEntries: { orderBy: { clockIn: "desc" }, include: { user: true } } },
@@ -36,8 +36,10 @@ export default async function ServiceRequestDetailPage({
       orderBy: { name: "asc" },
       include: { properties: { orderBy: { createdAt: "asc" } } },
     }),
-    hasPermission(session.userId, "view_financials"),
-    hasPermission(session.userId, "edit_jobs"),
+    can(session.userId, "quotes", "edit"),
+    can(session.userId, "requests", "edit"),
+    can(session.userId, "schedule", "edit_all"),
+    has(session.userId, "jobCosting"),
     prisma.timeEntry.findFirst({ where: { userId: session.userId, clockOut: null }, include: WITH_WORK }),
   ]);
 
@@ -48,13 +50,17 @@ export default async function ServiceRequestDetailPage({
   const { assessment } = request;
   // As in Jobber, a completed assessment is reopened before it's timed again.
   const canClockIn = isOpen && assessment !== null && !assessment.completedAt;
-  const canComplete = canEdit || assessment?.team.some((member) => member.userId === session.userId);
+  const access = await getAccess(session.userId);
+  const canComplete =
+    canSchedule || (allows(access, "schedule", "complete_own") && assessment?.team.some((member) => member.userId === session.userId));
+  const canConvert = canEdit && (canQuote || allows(access, "jobs", "edit"));
+  const fullInfo = allows(access, "customers", "view");
 
   return (
     <main>
       <div className="record-header">
         <span className={status.badge}>{status.label}</span>
-        {isOpen && (
+        {isOpen && canEdit && (
           <div className="record-actions">
             <Link href={`/service-requests/${request.id}/edit`} className="btn btn-secondary">
               Edit
@@ -68,7 +74,7 @@ export default async function ServiceRequestDetailPage({
             </MoreMenu>
           </div>
         )}
-        {request.status === "archived" && (
+        {request.status === "archived" && canEdit && (
           <form action={archiveServiceRequest.bind(null, request.id, false)}>
             <button type="submit" className="btn btn-secondary">
               Unarchive
@@ -86,18 +92,20 @@ export default async function ServiceRequestDetailPage({
         <div>
           <p className="detail-label">Customer</p>
           <p>
-            {request.matchedCustomer ? (
+            {request.matchedCustomer && !fullInfo ? (
+              request.matchedCustomer.name
+            ) : request.matchedCustomer ? (
               <Link href={`/customers/${request.matchedCustomer.id}`}>{request.matchedCustomer.name}</Link>
             ) : (
               (request.customerName ?? "—")
             )}
           </p>
-          {request.customerPhone && (
+          {fullInfo && request.customerPhone && (
             <p>
               <a href={`tel:${request.customerPhone}`}>{request.customerPhone}</a>
             </p>
           )}
-          {request.customerEmail && (
+          {fullInfo && request.customerEmail && (
             <p>
               <a href={`mailto:${request.customerEmail}`}>{request.customerEmail}</a>
             </p>
@@ -123,7 +131,7 @@ export default async function ServiceRequestDetailPage({
                 <dd>{visitWhen(assessment)}</dd>
               </>
             )}
-            {request.convertedQuote && (
+            {request.convertedQuote && allows(access, "quotes", "view") && (
               <>
                 <dt>Quote</dt>
                 <dd>
@@ -187,12 +195,12 @@ export default async function ServiceRequestDetailPage({
           entries={request.timeEntries}
           openEntry={openEntry}
           clockIn={canClockIn ? clockInOnRequest.bind(null, request.id) : undefined}
-          showCost={canQuote}
+          showCost={seesCosts}
           justStopped={searchParams.timer === "general"}
         />
       )}
 
-      {isOpen && (
+      {isOpen && canConvert && (
         <div className="card">
           <p className="section-title">Convert to a quote or job</p>
           <ConvertServiceRequestForm
@@ -212,6 +220,7 @@ export default async function ServiceRequestDetailPage({
             customerId={request.matchedCustomerId}
             propertyId={request.propertyId}
             canQuote={canQuote}
+            canJob={allows(access, "jobs", "edit")}
           />
         </div>
       )}

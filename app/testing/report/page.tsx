@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { reportProblem } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 const ERRORS: Record<string, string> = {
   what: "Say in a few words what's wrong.",
   file: "The picture must be a PNG, JPG, WebP, GIF or HEIC file of 4 MB at most.",
 };
 
-export default function ReportProblemPage({ searchParams }: { searchParams: { error?: string } }) {
+export default async function ReportProblemPage({ searchParams }: { searchParams: { error?: string } }) {
+  await pageAdmin();
   const error = searchParams.error && ERRORS[searchParams.error];
   return (
     <main>

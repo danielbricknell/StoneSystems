@@ -1,5 +1,6 @@
 import { getSetting, SCHEDULE_LIMITS } from "@/lib/settings";
 import { saveScheduleSettings } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 function hourLabel(hour: number) {
   if (hour === 0 || hour === 24) return "12 AM (midnight)";
@@ -12,6 +13,7 @@ export default async function ScheduleSettingsPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const settings = await getSetting("schedule.view");
   const { min, max } = SCHEDULE_LIMITS.visitMinutes;
   const months = SCHEDULE_LIMITS.recurringMonths;

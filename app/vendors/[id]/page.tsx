@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { BUNDLE_TYPE } from "@/lib/bundles";
 import { money } from "@/lib/money";
 import { NEWEST_FIRST, websiteHref } from "@/lib/part-vendors";
@@ -12,6 +10,8 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { AddPartVendorFields, PriceCell, VENDOR_ERRORS } from "@/components/PartVendors";
 import { addPartVendor, addVendorContact, deleteVendor, setVendorActive } from "../actions";
 import { VendorContactFields } from "../VendorContactFields";
+import { getAccess, pageAccess } from "@/lib/permissions";
+import { allows, inMenu, isOn } from "@/lib/permission-rules";
 
 const EXPENSES_SHOWN = 10;
 
@@ -24,8 +24,10 @@ export default async function VendorPage({
   params: { id: string };
   searchParams: { vendorError?: string };
 }) {
-  const session = await requireSession();
-  const canViewFinancials = await hasPermission(session.userId, "view_financials");
+  const session = await pageAccess((a) => inMenu(a, "customers"));
+  const access = await getAccess(session.userId);
+  const canEdit = allows(access, "customers", "edit");
+  const canEditParts = isOn(access, "products");
   const vendor = await prisma.vendor
     .findUnique({
       where: { id: params.id },
@@ -65,16 +67,19 @@ export default async function VendorPage({
       <div className="record-header">
         <span className={vendor.active ? "badge badge-success" : "badge"}>{vendor.active ? "Active" : "Inactive"}</span>
         <div className="record-actions no-print">
+          {canEdit && (
           <Link href={`/vendors/${vendor.id}/edit`} className="btn btn-secondary">
             Edit
           </Link>
+          )}
+          {canEdit && (
           <MoreMenu>
             <form action={setVendorActive.bind(null, vendor.id, !vendor.active)}>
               <button type="submit" className="row-menu-item">
                 {vendor.active ? "Make inactive" : "Reactivate"}
               </button>
             </form>
-            {canDelete && (
+            {canDelete && allows(access, "customers", "delete") && (
               <ConfirmButton
                 action={deleteVendor.bind(null, vendor.id)}
                 label="Delete"
@@ -83,6 +88,7 @@ export default async function VendorPage({
               />
             )}
           </MoreMenu>
+          )}
         </div>
       </div>
       <h1 className="record-title">{vendor.name}</h1>
@@ -165,6 +171,7 @@ export default async function VendorPage({
                         </td>
                         <td>{contact.email ? <a href={`mailto:${contact.email}`}>{contact.email}</a> : "—"}</td>
                         <td className="row-actions">
+                          {canEdit && (
                           <Link
                             href={`/vendors/${vendor.id}/contacts/${contact.id}`}
                             className="btn-text"
@@ -172,6 +179,7 @@ export default async function VendorPage({
                           >
                             Edit
                           </Link>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -179,6 +187,7 @@ export default async function VendorPage({
                 </table>
               </div>
             )}
+            {canEdit && (
             <details className="add-panel" key={`c${vendor.contacts.length}`}>
               <summary className="btn btn-secondary">Add Contact</summary>
               <form action={addVendorContact.bind(null, vendor.id)} className="stack divider-top">
@@ -190,8 +199,10 @@ export default async function VendorPage({
                 </div>
               </form>
             </details>
+            )}
           </div>
 
+          {(canEditParts || isOn(access, "jobCosting")) && (
           <div className="card" id="part-vendors">
             <p className="section-title">Parts</p>
             {searchParams.vendorError && (
@@ -219,7 +230,7 @@ export default async function VendorPage({
                     {vendor.parts.map(({ id, inventoryItem, isDefault, prices }) => (
                       <tr key={id}>
                         <td className="cell-text">
-                          <Link href={`/inventory/${inventoryItem.id}`}>{inventoryItem.name}</Link>{" "}
+                          {canEditParts ? <Link href={`/inventory/${inventoryItem.id}`}>{inventoryItem.name}</Link> : inventoryItem.name}{" "}
                           {isDefault && <span className="badge badge-info">Default</span>}{" "}
                           {!inventoryItem.active && <span className="badge">Inactive</span>}
                           {inventoryItem.sku && <div className="row-sub">{inventoryItem.sku}</div>}
@@ -229,6 +240,7 @@ export default async function VendorPage({
                           {prices[1]?.price ? `${money(prices[1].price)} (${formatDate(prices[1].setAt)})` : "—"}
                         </td>
                         <td className="row-actions">
+                          {canEditParts && (
                           <Link
                             href={`/inventory/${inventoryItem.id}/vendors/${vendor.id}?from=vendor`}
                             className="btn-text"
@@ -236,6 +248,7 @@ export default async function VendorPage({
                           >
                             Edit
                           </Link>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -243,7 +256,7 @@ export default async function VendorPage({
                 </table>
               </div>
             )}
-            {vendor.active && (
+            {canEditParts && vendor.active && (
               <details className="add-panel" key={`p${vendor.parts.length}`} open={!!searchParams.vendorError}>
                 <summary className="btn btn-secondary">Add Part</summary>
                 <form action={addPartVendor.bind(null, "vendor", vendor.id)} className="stack divider-top">
@@ -264,8 +277,9 @@ export default async function VendorPage({
               </details>
             )}
           </div>
+          )}
 
-          {canViewFinancials && (
+          {allows(access, "expenses", "all") && (
             <div className="card">
               <p className="section-title">Expenses</p>
               {vendor.expenses.length === 0 ? (
@@ -315,9 +329,11 @@ export default async function VendorPage({
           <div className="card">
             <p className="section-title">Notes</p>
             {vendor.notes ? <p className="pre-line">{vendor.notes}</p> : <p className="empty">No notes yet.</p>}
+            {canEdit && (
             <Link href={`/vendors/${vendor.id}/edit`} className="btn btn-secondary btn-small">
               Edit notes
             </Link>
+            )}
           </div>
         </aside>
       </div>

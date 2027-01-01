@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, toBusinessDateTimeInput } from "@/lib/time";
@@ -10,6 +9,7 @@ import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { removeAppointment, updateAppointment } from "../../../actions";
+import { can, pageLevel } from "@/lib/permissions";
 
 export default async function EditVisitPage({
   params,
@@ -18,12 +18,13 @@ export default async function EditVisitPage({
   params: { id: string; visitId: string };
   searchParams: { error?: string };
 }) {
-  await requirePermissionOrRedirect("edit_jobs", "/jobs");
+  const session = await pageLevel("schedule", "edit_own", `/jobs/${params.id}`);
   const visit = await prisma.appointment
     .findFirst({ where: { id: params.visitId, jobId: params.id }, include: { job: true, team: true } })
     .catch(() => null);
   if (!visit) notFound();
   const onIt = visit.team.map((member) => member.userId);
+  if (!onIt.includes(session.userId) && !(await can(session.userId, "schedule", "edit_all"))) redirect(`/jobs/${params.id}`);
   const [team, settings] = await Promise.all([
     prisma.user.findMany({
       where: { OR: [{ active: true, email: { not: SYSTEM_USER_EMAIL } }, { id: { in: onIt } }] },

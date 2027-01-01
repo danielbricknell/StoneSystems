@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { businessDateString, formatTime } from "@/lib/time";
 import { APPROVAL_LABELS, WITH_WORK, workTitle } from "@/lib/time-work";
 import { workedMinutes } from "@/lib/hours";
 import { clockedInDuring, quickRanges, readRange } from "../range";
+import { can } from "@/lib/permissions";
 
 // Timesheets → By person → Export: time entries as CSV, for one person or
 // (with no person in the address) everyone,
@@ -21,7 +21,7 @@ function csvCell(value: string | number): string {
 
 export async function GET(request: NextRequest) {
   const session = await requireSession();
-  if (!(await hasPermission(session.userId, "approve_timesheets"))) {
+  if (!(await can(session.userId, "time", "all"))) {
     return new NextResponse("You don't have permission to do that.", { status: 403 });
   }
 

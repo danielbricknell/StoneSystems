@@ -1,8 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
-import { isAdminRole } from "@/lib/roles";
 import { getSetting } from "@/lib/settings";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { assessmentOptions } from "@/lib/assessment-options";
@@ -28,15 +25,17 @@ import { TimesheetsHeader } from "./TimesheetsHeader";
 import { EntriesTable, entryDetails } from "./EntriesTable";
 import { TIME_ENTRY_ERRORS } from "./entry-errors";
 import { clockInFromTimesheets, clockOut } from "./actions";
+import { can, getAccess, pageLevel } from "@/lib/permissions";
 
 const PATH = "/time";
 
 // Timesheets, after Jobber's: a Day or Week of time per team member with
 // totals. People who approve time see everyone; others see their own.
 export default async function TimesheetsPage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await requireSession();
+  const session = await pageLevel("time", "own_timers");
+  const canType = await can(session.userId, "time", "own");
   const [canApprove, settings, categories] = await Promise.all([
-    hasPermission(session.userId, "approve_timesheets"),
+    can(session.userId, "time", "all"),
     getSetting("schedule.view"),
     getSetting("timesheets.categories"),
   ]);
@@ -105,7 +104,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
 
   return (
     <main>
-      <TimesheetsHeader active="timesheets" canApprove={canApprove} isAdmin={isAdminRole(session.roleName)} />
+      <TimesheetsHeader active="timesheets" canApprove={canApprove} isAdmin={(await getAccess(session.userId)).admin} />
 
       {TIME_ENTRY_ERRORS[errorCode] && (
         <p className="notice notice-danger" role="alert">
@@ -191,9 +190,11 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
               </Link>
             ))}
           </nav>
+          {canType && (
           <Link href={`/time/new?date=${view === "day" ? first : today}${personId ? `&person=${personId}` : ""}`} className="btn">
             New Entry
           </Link>
+          )}
         </div>
       </div>
 
@@ -288,7 +289,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
             {row.entries.length === 0 ? (
               <p className="empty">No time on this day.</p>
             ) : (
-              <EntriesTable days={[{ entries: row.entries }]} canApprove={canApprove} loadedAt={loadedAt} />
+              <EntriesTable canType={canType} days={[{ entries: row.entries }]} canApprove={canApprove} loadedAt={loadedAt} />
             )}
           </details>
         ))

@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
-import { findReport, type Cell, type Kind } from "@/lib/reports/reports";
+import { findReport, maySeeReport, type Cell, type Kind } from "@/lib/reports/reports";
 import { runReport } from "@/lib/reports/run";
 import { businessDateString } from "@/lib/time";
+import { getAccess } from "@/lib/permissions";
 
 // Reports → Export (CSV): every row of the report, with the same filters and sorting.
 
@@ -18,7 +18,7 @@ function csvCell(value: Cell | undefined, kind?: Kind): string {
 
 export async function GET(request: NextRequest, { params }: { params: { report: string } }) {
   const session = await requireSession();
-  if (!(await hasPermission(session.userId, "view_financials"))) {
+  if (!maySeeReport(await getAccess(session.userId), params.report)) {
     return new NextResponse("You don't have permission to do that.", { status: 403 });
   }
   const report = findReport(params.report);

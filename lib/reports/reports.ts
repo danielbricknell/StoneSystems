@@ -13,6 +13,7 @@ import {
 import { storedBilling } from "../recurring-billing";
 import { getSetting } from "../settings";
 import { businessDateString, calendarDaysBetween, formatTime } from "../time";
+import { allows, isOn, type Access } from "../permission-rules";
 import { WITH_WORK, workTitle } from "../time-work";
 import { toNumber, totalsFor, formatRate } from "../totals";
 import { hasDate } from "../visits";
@@ -739,6 +740,15 @@ export const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
   { title: "Work reports", reports: [teamProductivity, timesheets] },
   { title: "Expense reports", reports: [expenses] },
 ];
+
+// What a report shows also needs its own permission, as in Jobber.
+export function maySeeReport(access: Access, slug: string): boolean {
+  if (!isOn(access, "reports")) return false;
+  if (slug === "timesheets") return allows(access, "time", "all");
+  if (slug === "expenses") return allows(access, "expenses", "all");
+  if (slug === "team-productivity") return allows(access, "time", "all") && isOn(access, "pricing");
+  return allows(access, "invoices", "view");
+}
 
 export const findReport = (slug: string): Report | undefined =>
   REPORT_GROUPS.flatMap((group) => group.reports).find((report) => report.slug === slug);

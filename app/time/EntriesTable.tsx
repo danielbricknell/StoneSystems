@@ -41,11 +41,13 @@ function formatBeside(clockIn: Date, other: Date): string {
 export function EntriesTable({
   days,
   canApprove,
+  canType = true,
   loadedAt,
   back,
 }: {
   days: { label?: string; entries: Entry[] }[];
   canApprove: boolean;
+  canType?: boolean; // may change times, not only use the timer
   loadedAt: string;
   back?: string;
 }) {
@@ -116,7 +118,7 @@ export function EntriesTable({
                   {canApprove && entry.approvalStatus === "approved" && (
                     <RowApproval action={undoEntryApproval.bind(null, entry.id)} label="Undo approval" />
                   )}
-                  {(canApprove || entry.approvalStatus !== "approved") && (
+                  {canType && (canApprove || entry.approvalStatus !== "approved") && (
                     <Link href={back ? editStartHref(entry.id, back) : `/time/${entry.id}`} className="btn-text">
                       Edit
                     </Link>

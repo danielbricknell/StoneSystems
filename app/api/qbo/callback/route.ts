@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isAdminRole } from "@/lib/roles";
 import { QBO_STATE_COOKIE, completeConnection } from "@/lib/qbo";
+import { getAccess } from "@/lib/permissions";
 
 // Intuit redirects here after the admin approves (or cancels) the connection.
 export async function GET(request: NextRequest) {
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
 
   const session = await getSession();
   if (!session) return NextResponse.redirect(new URL("/login", request.url));
-  if (!isAdminRole(session.roleName)) return NextResponse.redirect(new URL("/", request.url));
+  if (!(await getAccess(session.userId)).admin) return NextResponse.redirect(new URL("/", request.url));
 
   // User clicked Cancel / Disconnect on Intuit's consent screen.
   if (params.get("error")) return back("error=denied");

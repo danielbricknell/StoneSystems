@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { updateJob } from "../../actions";
 import { JobForm } from "../../new/JobForm";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function EditJobPage({ params }: { params: { id: string } }) {
-  await requirePermissionOrRedirect("edit_jobs", "/jobs");
+  await pageLevel("jobs", "edit");
   const job = await prisma.job
     .findUnique({
       where: { id: params.id },

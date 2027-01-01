@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth";
 import { changeTime, UUID } from "@/lib/field-sync";
 import { prisma } from "@/lib/prisma";
 import { saveUploadedFile } from "@/lib/storage";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export async function POST(request: NextRequest) {
   const reject = (message: string) =>
     NextResponse.json({ id, status: "rejected", message }, { headers: { "Cache-Control": "no-store" } });
 
+  if (!(await can(session.userId, "notes", "edit"))) return reject("You don't have permission to add photos.");
   if (typeof id !== "string" || !UUID.test(id) || typeof jobId !== "string" || !UUID.test(jobId) || typeof at !== "string" || Number.isNaN(Date.parse(at))) {
     return reject("The photo couldn't be read.");
   }

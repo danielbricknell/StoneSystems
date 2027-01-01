@@ -1,11 +1,13 @@
 import { getSetting, OFFLINE_LIMITS } from "@/lib/settings";
 import { saveOfflineSettings } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 export default async function OfflineSettingsPage({
   searchParams,
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const settings = await getSetting("offline.fieldWork");
 
   return (

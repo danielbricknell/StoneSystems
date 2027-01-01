@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { getSetting } from "@/lib/settings";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { ListFilters } from "@/components/ListFilters";
@@ -24,6 +22,7 @@ import {
   toBusinessDateTimeInput,
 } from "@/lib/time";
 import { ScheduleBoard, type BoardGroup, type BoardVisit } from "./ScheduleBoard";
+import { can, pageLevel } from "@/lib/permissions";
 
 const PATH = "/schedule";
 const VIEWS = [
@@ -63,10 +62,10 @@ function rangeTitle(view: View, days: string[]): string {
 }
 
 export default async function SchedulePage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await requireSession();
+  const session = await pageLevel("schedule", "view_own");
   const [settings, canEdit] = await Promise.all([
     getSetting("schedule.view"),
-    hasPermission(session.userId, "edit_jobs"),
+    can(session.userId, "schedule", "edit_all"),
   ]);
 
   // Days are Eastern calendar dates; each runs from Eastern midnight to the
@@ -83,13 +82,14 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
     view === "month" ? addCalendarMonths(first, direction) : addCalendarDays(first, direction * dayCount);
 
   const depotId = param(searchParams, "office");
-  const personId = param(searchParams, "person");
+  // People who may only see their own schedule get just themselves.
+  const personId = canEdit ? param(searchParams, "person") : session.userId;
   const status = param(searchParams, "status");
   const type = param(searchParams, "type");
   const showUnscheduled = param(searchParams, "unscheduled") === "1";
 
   const team = await prisma.user.findMany({
-    where: { active: true, email: { not: SYSTEM_USER_EMAIL } },
+    where: { active: true, email: { not: SYSTEM_USER_EMAIL }, ...(canEdit ? {} : { id: session.userId }) },
     orderBy: { fullName: "asc" },
     include: { depot: true },
   });
@@ -132,9 +132,9 @@ export default async function SchedulePage({ searchParams }: { searchParams: Sea
       include: { ...WITH_TEAM, request: { include: { matchedCustomer: true } } },
     }),
   ]);
-  const unscheduledJobs = type === "requests" ? [] : jobsWithoutVisits;
-  const unscheduledVisits = type === "requests" ? [] : undatedVisits;
-  const unscheduledAssessments = type === "visits" ? [] : undatedAssessments;
+  const unscheduledJobs = type === "requests" || !canEdit ? [] : jobsWithoutVisits;
+  const unscheduledVisits = type === "requests" || !canEdit ? [] : undatedVisits;
+  const unscheduledAssessments = type === "visits" || !canEdit ? [] : undatedAssessments;
   // Assessments are booked like visits, but belong to a request.
   const ofRequest = ({ request }: (typeof foundAssessments)[number]) => ({
     href: `/service-requests/${request.id}`,

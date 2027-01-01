@@ -2,8 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { catalogOptions } from "@/lib/bundles";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import {
   addJobAttachment,
@@ -50,6 +48,8 @@ import { businessDateString, formatCalendarDate, formatDate, formatDateTime } fr
 import { WITH_TEAM, hasDate, teamNames, usualHours, visitEnd, visitStart, visitWhen } from "@/lib/visits";
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
+import { getAccess, pageLevel } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
@@ -71,12 +71,17 @@ export default async function JobDetailPage({
   params: { id: string };
   searchParams: { error?: string; timer?: string };
 }) {
-  const session = await requireSession();
+  const session = await pageLevel("jobs", "view");
 
-  const [canViewFinancials, canEditJobs] = await Promise.all([
-    hasPermission(session.userId, "view_financials"),
-    hasPermission(session.userId, "edit_jobs"),
-  ]);
+  const access = await getAccess(session.userId);
+  const seesPrices = isOn(access, "pricing");
+  const seesCosts = isOn(access, "jobCosting");
+  const seesAllExpenses = allows(access, "expenses", "all");
+  const seesInvoices = allows(access, "invoices", "view");
+  const canInvoice = allows(access, "invoices", "edit");
+  const canEditJobs = allows(access, "jobs", "edit");
+  const canEditLines = canEditJobs && seesPrices;
+  const canSchedule = allows(access, "schedule", "edit_all");
   const [job, technicians, openEntry, inventoryOptions, lowStockThreshold, taxRates, billing, scheduleView] = await Promise.all([
     prisma.job.findUnique({
       where: { id: params.id },
@@ -89,7 +94,7 @@ export default async function JobDetailPage({
         invoices: { orderBy: { createdAt: "desc" }, include: { payments: true, lineItems: true } },
         // Like their time, people without access to the figures see only their own.
         expenses: {
-          where: canViewFinancials ? {} : { enteredBy: session.userId },
+          where: seesAllExpenses ? {} : { enteredBy: session.userId },
           orderBy: { spentOn: "desc" },
           include: { enterer: { select: { fullName: true } } },
         },
@@ -108,7 +113,7 @@ export default async function JobDetailPage({
       where: { userId: session.userId, clockOut: null },
       include: WITH_WORK,
     }),
-    catalogOptions({ withCost: canViewFinancials }),
+    catalogOptions({ withCost: seesCosts }),
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
     getSetting("billing.invoices"),
@@ -117,6 +122,10 @@ export default async function JobDetailPage({
 
   if (!job) notFound();
 
+  const onVisit = (visit: { team: { userId: string }[] }) => visit.team.some((member) => member.userId === session.userId);
+  // Without access to all files: those on their own jobs, and what they added.
+  const attachments =
+    isOn(access, "files") || job.appointments.some(onVisit) ? job.attachments : job.attachments.filter((a) => a.uploadedBy === session.userId);
   const addLineItemForJob = addJobLineItem.bind(null, job.id);
   const lastVisit = job.appointments.filter(hasDate).sort((a, b) => b.endTime.getTime() - a.endTime.getTime())[0];
   const scheduleThisJob = scheduleJob.bind(null, job.id);
@@ -125,7 +134,8 @@ export default async function JobDetailPage({
   const addAttachmentForJob = addJobAttachment.bind(null, job.id);
   const totals = totalsFor(job.lineItems, job);
   const schedule = scheduleState(totals.total, withInvoices(job.paymentSchedule, job.invoices), job.invoices);
-  const hasSchedule = schedule.rows.length > 0;
+  // Without the right to invoice, a schedule shows as the plain list of its invoices.
+  const hasSchedule = canInvoice && schedule.rows.length > 0;
   // Invoices of a schedule are listed on it; only the void ones are listed apart.
   const listedInvoices = hasSchedule ? job.invoices.filter((invoice) => !isActive(invoice)) : job.invoices;
 
@@ -154,7 +164,7 @@ export default async function JobDetailPage({
   const finished = job.status === "completed" || job.status === "closed" || (perInvoice && job.status === "invoiced");
   const isArchived = listStatus === "archived";
   const canDelete =
-    job.timeEntries.length + job.invoices.length + job.expenses.length + job.attachments.length + job.notes.length === 0;
+    job.timeEntries.length + job.invoices.length + job.expenses.length + attachments.length + job.notes.length === 0;
   const address = job.property.address;
 
   return (
@@ -190,7 +200,7 @@ export default async function JobDetailPage({
                 </button>
               </form>
               <PrintButton />
-              {canDelete && (
+              {canDelete && allows(access, "jobs", "delete") && (
                 <ConfirmButton
                   action={deleteJob.bind(null, job.id)}
                   label="Delete"
@@ -229,13 +239,13 @@ export default async function JobDetailPage({
         <div>
           <p className="detail-label">Customer</p>
           <p>
-            {canEditJobs ? (
+            {allows(access, "customers", "view") ? (
               <Link href={`/customers/${job.customer.id}`}>{job.customer.name}</Link>
             ) : (
               job.customer.name
             )}
           </p>
-          {job.customer.phone && (
+          {job.customer.phone && allows(access, "customers", "view") && (
             <p>
               <a href={`tel:${job.customer.phone}`}>{job.customer.phone}</a>
             </p>
@@ -281,7 +291,7 @@ export default async function JobDetailPage({
                   : "—"}</dd>
             <dt>Ends</dt>
             <dd>{recurring && job.scheduledEnd ? formatDate(job.scheduledEnd) : lastVisit ? visitEnd(lastVisit) : job.scheduledEnd ? formatDateTime(job.scheduledEnd) : "—"}</dd>
-            {canViewFinancials && job.quotes[0] && (
+            {allows(access, "quotes", "view") && job.quotes[0] && (
               <>
                 <dt>From quote</dt>
                 <dd>
@@ -295,7 +305,7 @@ export default async function JobDetailPage({
         </div>
       </div>
 
-      {canViewFinancials && (
+      {seesCosts && (
         <div className="card no-print">
           <p className="section-title">Job costing</p>
           <div className="costing">
@@ -337,21 +347,21 @@ export default async function JobDetailPage({
           <p className="empty">No line items yet.</p>
         ) : (
           <LineItemsTable
-            canEdit={canEditJobs}
-            showMoney={canViewFinancials}
+            canEdit={canEditLines}
+            showMoney={seesPrices}
             items={job.lineItems.map((item) => ({
               id: item.id,
               description: item.description,
               quantity: item.quantity.toNumber(),
               // Prices stay on the server for people who may not see them.
-              unitPrice: canViewFinancials ? item.unitPrice.toNumber() : 0,
-              lineTotal: canViewFinancials ? item.lineTotal.toNumber() : 0,
+              unitPrice: seesPrices ? item.unitPrice.toNumber() : 0,
+              lineTotal: seesPrices ? item.lineTotal.toNumber() : 0,
               taxable: item.taxable,
-              unitCost: canViewFinancials ? (item.unitCost?.toNumber() ?? null) : undefined,
+              unitCost: seesCosts ? (item.unitCost?.toNumber() ?? null) : undefined,
               update: updateJobLineItem.bind(null, job.id, item.id),
               remove: deleteJobLineItem.bind(null, job.id, item.id),
             }))}
-            footer={canViewFinancials ? totalsFooter(totals, job) : undefined}
+            footer={seesPrices ? totalsFooter(totals, job) : undefined}
           />
         )}
         {canEditJobs && job.invoices.length > 0 && (
@@ -362,25 +372,23 @@ export default async function JobDetailPage({
           </p>
         )}
 
-        {canEditJobs && (
+        {canEditLines && (
           <div className="no-print">
             <LineItemForm
               key={job.lineItems.length}
               action={addLineItemForJob}
               inventoryItems={inventoryOptions}
               lowStockThreshold={lowStockThreshold}
-              showCost={canViewFinancials}
+              showCost={seesCosts}
             />
-            {canViewFinancials && (
-              <PricingForm action={updateJobPricing.bind(null, job.id)} pricing={job} rates={taxRates.rates} />
-            )}
+            <PricingForm action={updateJobPricing.bind(null, job.id)} pricing={job} rates={taxRates.rates} />
           </div>
         )}
       </div>
 
       <div className="card">
         <p className="section-title">Scheduled visits</p>
-        {recurring && canEditJobs && !isArchived && (
+        {recurring && canSchedule && !isArchived && (
           <p className="no-print">
             <Link href={`/jobs/${job.id}/visits`} className="btn btn-secondary">
               {job.appointments.length > 0 ? "Edit All Visits" : "Schedule Visits"}
@@ -421,7 +429,7 @@ export default async function JobDetailPage({
                             {done ? "Completed" : formatEnum(visit.status)}
                           </span>
                         )}
-                        {canViewFinancials &&
+                        {seesInvoices &&
                           visit.invoices
                             .filter(isActive)
                             .map((invoice) => (
@@ -431,14 +439,14 @@ export default async function JobDetailPage({
                             ))}
                       </td>
                       <td className="row-actions no-print">
-                        {(canEditJobs || visit.team.some((member) => member.userId === session.userId)) && (
+                        {(canSchedule || (allows(access, "schedule", "complete_own") && onVisit(visit))) && (
                           <form action={setVisitDone.bind(null, visit.id, job.id, !done)}>
                             <button type="submit" className="btn-text">
                               {done ? "Mark Incomplete" : "Complete"}
                             </button>
                           </form>
                         )}
-                        {canEditJobs && (
+                        {(canSchedule || (allows(access, "schedule", "edit_own") && onVisit(visit))) && (
                           <Link href={`/jobs/${job.id}/visits/${visit.id}`} className="btn-text">
                             Edit
                           </Link>
@@ -452,7 +460,7 @@ export default async function JobDetailPage({
           </div>
         )}
 
-        {canEditJobs && (
+        {canSchedule && (
           <details className="add-panel no-print" key={job.appointments.length}>
             <summary className="btn btn-secondary">New Visit</summary>
             <form action={scheduleThisJob} className="stack divider-top">
@@ -477,12 +485,12 @@ export default async function JobDetailPage({
         entries={job.timeEntries}
         openEntry={openEntry}
         clockIn={clockIn.bind(null, job.id)}
-        showCost={canViewFinancials}
+        showCost={seesCosts}
         justStopped={searchParams.timer === "general"}
       />
 
       <div className="card no-print">
-        <p className="section-title">{canViewFinancials ? "Expenses" : "My expenses"}</p>
+        <p className="section-title">{seesAllExpenses ? "Expenses" : "My expenses"}</p>
         {job.expenses.length === 0 ? (
           <p className="empty">No expenses yet.</p>
         ) : (
@@ -542,7 +550,7 @@ export default async function JobDetailPage({
                   <p className="meta">
                     <strong>{note.user.fullName}</strong> — {formatDateTime(note.createdAt)}
                   </p>
-                  {(canEditJobs || note.userId === session.userId) && (
+                  {(allows(access, "notes", "delete") || note.userId === session.userId) && (
                     <ConfirmButton
                       action={deleteJobNote.bind(null, note.id)}
                       label="Delete"
@@ -556,6 +564,7 @@ export default async function JobDetailPage({
           </div>
         )}
 
+        {allows(access, "notes", "edit") && (
         <form action={addNoteForJob} className="stack divider-top">
           <div className="field">
             <label htmlFor="body">Add a note</label>
@@ -567,15 +576,16 @@ export default async function JobDetailPage({
             </button>
           </div>
         </form>
+        )}
       </div>
 
       <div className="card">
         <p className="section-title">Attachments</p>
-        {job.attachments.length === 0 ? (
+        {attachments.length === 0 ? (
           <p className="empty">No attachments yet.</p>
         ) : (
           <div className="stack">
-            {job.attachments.map((attachment) => {
+            {attachments.map((attachment) => {
               const isImage = IMAGE_EXTENSIONS.some((ext) =>
                 attachment.fileUrl.toLowerCase().endsWith(ext),
               );
@@ -592,7 +602,7 @@ export default async function JobDetailPage({
                         </>
                       )}
                     </p>
-                    {(canEditJobs || attachment.uploadedBy === session.userId) && (
+                    {(allows(access, "notes", "delete") || attachment.uploadedBy === session.userId) && (
                       <ConfirmButton
                         action={deleteJobAttachment.bind(null, attachment.id)}
                         label="Delete"
@@ -619,6 +629,7 @@ export default async function JobDetailPage({
           </div>
         )}
 
+        {allows(access, "notes", "edit") && (
         <form action={addAttachmentForJob} className="form-inline divider-top">
           <div className="field">
             <label htmlFor="file">File</label>
@@ -628,12 +639,13 @@ export default async function JobDetailPage({
             Upload
           </button>
         </form>
+        )}
       </div>
 
-      {canViewFinancials && (
+      {seesInvoices && (
         <div className="card no-print" id="billing">
           <p className="section-title">{hasSchedule ? "Payment schedule" : perInvoice ? "Billing" : "Invoices"}</p>
-          {perInvoice && <RecurringBilling job={job} reminders={openReminders} />}
+          {canInvoice && perInvoice && <RecurringBilling job={job} reminders={openReminders} />}
           {perInvoice && listedInvoices.length > 0 && <p className="detail-label divider-top">Invoices</p>}
           {hasSchedule && <PaymentSchedule jobId={job.id} totals={totals} state={schedule} />}
           {hasSchedule && listedInvoices.length > 0 && <p className="detail-label divider-top">Void invoices</p>}
@@ -675,14 +687,14 @@ export default async function JobDetailPage({
             </div>
           )}
           {/* One invoice for the whole job, or split it up. */}
-          {!perInvoice && !hasSchedule && !job.invoices.some(isActive) && (
+          {canInvoice && !perInvoice && !hasSchedule && !job.invoices.some(isActive) && (
             <form action={createInvoiceForJob} className={listedInvoices.length > 0 ? "divider-top" : undefined}>
               <button type="submit" className="btn">
                 Create Invoice ({money(totalsFor(job.lineItems, { ...job, sharedDiscount: true }).total)})
               </button>
             </form>
           )}
-          {(hasSchedule || (!recurring && totals.total > 0 && !job.invoices.some(isActive))) && (
+          {canInvoice && (hasSchedule || (!recurring && totals.total > 0 && !job.invoices.some(isActive))) && (
             <ScheduleForm
               // Starts afresh when what's saved or invoiced changes.
               key={JSON.stringify([totals.total, schedule.billed, job.paymentSchedule])}

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 import { SESSION_COOKIE } from "@/lib/session-cookie";
-import { isAdminRole, isFieldTechRole } from "@/lib/roles";
 
 // /logo.png (nav image) and /icon.png (Next's generated favicon route) are
 // public so they render on the public /login and /request-service pages
@@ -26,60 +25,33 @@ const PUBLIC_PATHS = [
   "/icons",
 ];
 
-// Field Techs get "job details, schedule, notes, and time entry only" per
-// the spec (plus their own expenses) — everything else (customers, quotes, invoices, inventory,
-// team/service-request management) is out of reach even by direct URL.
-// "/visits" and "/api/field" are My Visits and the copy of it kept on the
-// phone for offline working. "/more" is the phone's More tab.
-const FIELD_TECH_ALLOWED_PREFIXES = ["/jobs", "/schedule", "/time", "/expenses", "/search", "/visits", "/more", "/api/field", "/api/files"];
-
 function getSecretKey(): Uint8Array {
   const secret = process.env.SESSION_SECRET;
   if (!secret) throw new Error("SESSION_SECRET is not set");
   return new TextEncoder().encode(secret);
 }
 
-async function getSessionRole(request: NextRequest): Promise<string | null> {
+async function isSignedIn(request: NextRequest): Promise<boolean> {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  if (!token) return false;
   try {
     const { payload } = await jwtVerify(token, getSecretKey());
-    return typeof payload.roleName === "string" ? payload.roleName : null;
+    return typeof payload.userId === "string";
   } catch {
-    return null;
+    return false;
   }
 }
 
-function isFieldTechAllowed(pathname: string): boolean {
-  if (pathname === "/") return true;
-  return FIELD_TECH_ALLOWED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
-
+// Only whether someone is signed in. What they may see is checked by every
+// page, action and route itself (lib/permissions.ts), because it's kept in
+// the database, which can't be read here.
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
     return NextResponse.next();
   }
-
-  const roleName = await getSessionRole(request);
-  if (!roleName) {
-    return NextResponse.redirect(new URL("/login", request.url));
-  }
-
-  if (isFieldTechRole(roleName) && !isFieldTechAllowed(pathname)) {
-    return NextResponse.redirect(new URL("/jobs", request.url));
-  }
-
-  // manage_users is Admin-only in every seeded role but Admin itself;
-  // Settings (incl. QuickBooks) are Admin-only too.
-  const adminOnly = ["/users", "/settings", "/quickbooks", "/api/qbo", "/api/backups", "/testing", "/api/testing"].some((prefix) => pathname.startsWith(prefix));
-  if (adminOnly && !isAdminRole(roleName)) {
-    return NextResponse.redirect(new URL("/jobs", request.url));
-  }
-
+  if (!(await isSignedIn(request))) return NextResponse.redirect(new URL("/login", request.url));
   return NextResponse.next();
 }
 

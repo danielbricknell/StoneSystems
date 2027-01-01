@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { DELETE_INVENTORY_PHRASE } from "@/lib/settings";
 import { deleteAllInventory } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 const ERRORS: Record<string, string> = {
   phrase: `Nothing was deleted: type ${DELETE_INVENTORY_PHRASE} exactly.`,
@@ -12,6 +13,7 @@ export default async function DangerZonePage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const [total, fromQuickBooks] = await Promise.all([
     prisma.inventoryItem.count(),
     prisma.inventoryItem.count({ where: { qboItemId: { not: null } } }),

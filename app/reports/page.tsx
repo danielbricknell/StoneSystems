@@ -1,14 +1,16 @@
 import Link from "next/link";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
-import { REPORT_GROUPS } from "@/lib/reports/reports";
+import { maySeeReport, REPORT_GROUPS } from "@/lib/reports/reports";
+import { getAccess, pageOn } from "@/lib/permissions";
+import { isOn } from "@/lib/permission-rules";
 
 // Jobber's Reports page: every report under its heading. They show what
-// everyone earns and owes, so they need the "view financials" permission.
+// everyone earns and owes, so they need the Reports permission.
 export default async function ReportsPage() {
-  await requirePermissionOrRedirect("view_financials", "/");
+  const session = await pageOn("reports");
+  const access = await getAccess(session.userId);
   const groups = REPORT_GROUPS.map(({ title, reports }) => ({
     title,
-    links: reports.map((report) => ({ href: `/reports/${report.slug}`, title: report.title, about: report.about })),
+    links: reports.filter((report) => maySeeReport(access, report.slug)).map((report) => ({ href: `/reports/${report.slug}`, title: report.title, about: report.about })),
   }));
 
   return (
@@ -19,11 +21,11 @@ export default async function ReportsPage() {
       <div className="report-groups">
         {[
           ...groups,
-          {
+          isOn(access, "jobCosting") && {
             title: "Inventory reports",
             links: [{ href: "/inventory/stock-report", title: "Stock report", about: "Stock on hand and what it's worth" }],
           },
-        ].map((group) => (
+        ].map((group) => group && group.links.length > 0 && (
           <section key={group.title} className="card" aria-label={group.title}>
             <h2>{group.title}</h2>
             <ul className="report-links">

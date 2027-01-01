@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { money } from "@/lib/money";
 import { ListFilters } from "@/components/ListFilters";
 import { ListHeading, ListOverview, ShowMore, SortHeader, isFiltered } from "@/components/ListParts";
@@ -20,14 +18,15 @@ import { hasDate } from "@/lib/visits";
 import { JOB_LIST_STATUSES, JOB_STATUS_TONES, JOB_TYPES, jobEndsSoon, jobListDate, jobListStatus, jobStatusLabel } from "@/lib/work-status";
 import { addCalendarDays, businessDateString, formatDate, startOfBusinessDay } from "@/lib/time";
 import { OPEN_REMINDERS } from "@/lib/recurring-billing";
+import { can, has, pageLevel } from "@/lib/permissions";
 
 const PATH = "/jobs";
 const STATUS_ORDER = JOB_LIST_STATUSES.map((s) => s.value as string);
 const ENDING = "ending"; // not a status of its own: a job is also late, upcoming, ...
 
 export default async function JobsPage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await requireSession();
-  const [jobs, canEditJobs, canViewFinancials] = await Promise.all([
+  const session = await pageLevel("jobs", "view");
+  const [jobs, canEditJobs, seesPrices] = await Promise.all([
     prisma.job.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -38,8 +37,8 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
         invoiceReminders: OPEN_REMINDERS,
       },
     }),
-    hasPermission(session.userId, "edit_jobs"),
-    hasPermission(session.userId, "view_financials"),
+    can(session.userId, "jobs", "edit"),
+    has(session.userId, "pricing"),
   ]);
 
   const now = new Date();
@@ -54,7 +53,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
   const status = param(searchParams, "status");
   const type = param(searchParams, "type");
   const q = param(searchParams, "q");
-  const sortKeys = ["customer", "number", "schedule", "status", ...(canViewFinancials ? ["total"] : [])];
+  const sortKeys = ["customer", "number", "schedule", "status", ...(seesPrices ? ["total"] : [])];
   const sort = sortFrom(searchParams, sortKeys, { key: "status", dir: "asc" });
 
   const filtered = rows.filter(
@@ -168,7 +167,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
                 <SortHeader path={PATH} params={searchParams} sort={sort} column="status">
                   Status
                 </SortHeader>
-                {canViewFinancials && (
+                {seesPrices && (
                   <SortHeader path={PATH} params={searchParams} sort={sort} column="total" className="num">
                     Total
                   </SortHeader>
@@ -190,7 +189,7 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
                   <td>
                     <span className={JOB_STATUS_TONES[row.status]}>{jobStatusLabel(row.status)}</span>
                   </td>
-                  {canViewFinancials && <td className="num">{money(row.total)}</td>}
+                  {seesPrices && <td className="num">{money(row.total)}</td>}
                 </tr>
               ))}
             </tbody>

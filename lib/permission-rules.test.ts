@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { accessLabel, allows, inMenu, isOn, PRESETS, presetOf, readPermissions, type Preset } from "./permission-rules";
+
+const as = (preset: Preset) => ({ admin: false, permissions: PRESETS[preset] });
+
+test("a level includes the ones below it and not the ones above", () => {
+  assert.equal(allows(as("crewLead"), "jobs", "view"), true);
+  assert.equal(allows(as("crewLead"), "jobs", "edit"), true);
+  assert.equal(allows(as("crewLead"), "jobs", "delete"), false);
+  assert.equal(allows(as("fieldCrew"), "quotes", "view"), false);
+});
+
+test("an administrator may do everything, whatever is stored", () => {
+  const admin = { admin: true, permissions: readPermissions(null) };
+  assert.equal(allows(admin, "invoices", "delete"), true);
+  assert.equal(isOn(admin, "stock"), true);
+  assert.equal(inMenu(admin, "invoices"), true);
+});
+
+test("nothing stored, or nonsense, allows nothing", () => {
+  for (const value of [null, "x", [], { jobs: "everything", pricing: "true", menu: "jobs" }]) {
+    const p = readPermissions(value);
+    assert.equal(p.jobs, null);
+    assert.equal(p.pricing, false);
+    assert.deepEqual(p.menu, []);
+  }
+});
+
+test("presets survive being stored, so none breaks its own rules", () => {
+  for (const key of Object.keys(PRESETS) as Preset[]) {
+    assert.deepEqual(readPermissions(JSON.parse(JSON.stringify(PRESETS[key]))), PRESETS[key]);
+    assert.equal(presetOf(PRESETS[key]), key);
+  }
+});
+
+test("without prices there are no quotes, invoices, payments, job costing, products, stock or Payments page", () => {
+  const p = readPermissions({ ...PRESETS.manager, pricing: false, products: true, stock: true, paymentsPage: true });
+  assert.deepEqual([p.products, p.stock, p.paymentsPage], [false, false, false]);
+  assert.deepEqual([p.quotes, p.invoices, p.payments, p.jobCosting], [null, null, false, false]);
+  assert.deepEqual(p.menu, ["customers", "requests", "jobs"]);
+});
+
+test("only managers and administrators see profit; only administrators change stock, products and open Payments", () => {
+  assert.equal(isOn(as("crewLead"), "jobCosting"), false);
+  assert.equal(isOn(as("manager"), "jobCosting"), true);
+  for (const name of ["stock", "products", "paymentsPage"] as const) assert.equal(isOn(as("manager"), name), false);
+});
+
+test("one changed permission makes someone Custom", () => {
+  assert.equal(accessLabel(as("manager")), "Manager");
+  assert.equal(accessLabel({ admin: false, permissions: { ...PRESETS.manager, reports: false } }), "Custom");
+  assert.equal(accessLabel({ admin: true, permissions: PRESETS.fieldCrew }), "Administrator");
+});
+
+test("the migration gives office staff the Manager preset and crew what Jobber's crew have", () => {
+  const sql = readFileSync("prisma/migrations/20270101180000_add_user_permissions/migration.sql", "utf8");
+  const [office, crew] = [...sql.matchAll(/'(\{[^']*\})'::jsonb/g)].map((m) => JSON.parse(m[1]!));
+  assert.deepEqual(readPermissions(office), PRESETS.manager);
+  assert.deepEqual(readPermissions(crew), { ...PRESETS.fieldCrew, time: "own" });
+});

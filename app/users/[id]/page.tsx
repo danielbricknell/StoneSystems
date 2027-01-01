@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { setUserActive, updateUser } from "../actions";
 import { UserFields } from "../UserFields";
 import { USER_ERRORS } from "../errors";
+import { readPermissions } from "@/lib/permission-rules";
+import { pageAdmin } from "@/lib/permissions";
 
 export default async function EditUserPage({
   params,
@@ -15,11 +16,8 @@ export default async function EditUserPage({
   params: { id: string };
   searchParams: { error?: string };
 }) {
-  const session = await requireSession();
-  const [user, roles] = await Promise.all([
-    prisma.user.findUnique({ where: { id: params.id } }).catch(() => null),
-    prisma.role.findMany({ orderBy: { name: "asc" } }),
-  ]);
+  const session = await pageAdmin();
+  const user = await prisma.user.findUnique({ where: { id: params.id } }).catch(() => null);
   if (!user || user.email === SYSTEM_USER_EMAIL) notFound();
   const depots = await prisma.depot.findMany({
     where: { OR: [{ type: "office" }, { id: user.depotId }] },
@@ -43,8 +41,7 @@ export default async function EditUserPage({
         </p>
       )}
       <form action={updateUser.bind(null, user.id)} className="card stack">
-        <UserFields user={{ ...user, laborCostPerHour: user.laborCostPerHour?.toNumber() ?? null }} roles={roles} depots={depots} />
-        <p className="meta">A changed role takes full effect the next time they log in.</p>
+        <UserFields user={{ ...user, laborCostPerHour: user.laborCostPerHour?.toNumber() ?? null }} depots={depots} access={{ admin: user.isAdmin, permissions: readPermissions(user.permissions) }} self={user.id === session.userId} />
         <div>
           <button type="submit" className="btn">
             Save Changes

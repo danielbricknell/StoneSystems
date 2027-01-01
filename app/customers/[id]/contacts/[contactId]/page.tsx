@@ -4,8 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ContactFields } from "../../../ContactFields";
 import { deleteContact, updateContact } from "../../../actions";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function EditContactPage({ params }: { params: { id: string; contactId: string } }) {
+  await pageLevel("customers", "edit");
   const contact = await prisma.contact
     .findFirst({
       where: { id: params.contactId, customerId: params.id },

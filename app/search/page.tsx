@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
-import { isFieldTechRole } from "@/lib/roles";
 import { formatEnum } from "@/lib/format";
 import { invoiceDisplayStatus, invoiceTitle } from "@/lib/invoices";
 import { invoiceStatusLabel, quoteStatusLabel } from "@/lib/work-status";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
+import { getAccess } from "@/lib/permissions";
+import { allows, inMenu, isOn } from "@/lib/permission-rules";
 
 const RESULT_LIMIT = 10;
 const insensitive = { mode: "insensitive" as const };
@@ -23,14 +23,19 @@ export default async function SearchPage({
   const byNumber = number ? [{ number: Number(number[1]) }] : [];
   const canSearch = query.length >= 2 || number !== null;
 
-  const isFieldTech = isFieldTechRole(session.roleName);
-  const canSearchGeneral = canSearch && !isFieldTech;
-  const canSearchMoney = canSearchGeneral && (await hasPermission(session.userId, "view_financials"));
-  const canSearchUsers = canSearchGeneral && (await hasPermission(session.userId, "manage_users"));
+  const access = await getAccess(session.userId);
+  const canSearchJobs = canSearch && allows(access, "jobs", "view");
+  const canSearchCustomers = canSearch && inMenu(access, "customers");
+  const canSearchRequests = canSearch && inMenu(access, "requests");
+  const canSearchQuotes = canSearch && allows(access, "quotes", "view");
+  const canSearchInvoices = canSearch && allows(access, "invoices", "view");
+  const canSearchItems = canSearch && isOn(access, "pricing");
+  const canSearchOffices = canSearch && allows(access, "offices", "view");
+  const canSearchUsers = canSearch && access.admin;
 
   const [jobs, customers, properties, contacts, quotes, invoices, serviceRequests, inventoryItems, depots, users, vendors] =
     await Promise.all([
-      canSearch
+      canSearchJobs
         ? prisma.job.findMany({
             where: {
               OR: [
@@ -44,7 +49,7 @@ export default async function SearchPage({
             orderBy: { createdAt: "desc" },
           })
         : [],
-      canSearchGeneral
+      canSearchCustomers
         ? prisma.customer.findMany({
             where: {
               OR: [
@@ -59,7 +64,7 @@ export default async function SearchPage({
             orderBy: { name: "asc" },
           })
         : [],
-      canSearchGeneral
+      canSearchCustomers
         ? prisma.property.findMany({
             where: {
               OR: [
@@ -73,7 +78,7 @@ export default async function SearchPage({
             orderBy: { createdAt: "desc" },
           })
         : [],
-      canSearchGeneral
+      canSearchCustomers
         ? prisma.contact.findMany({
             where: {
               OR: [
@@ -88,7 +93,7 @@ export default async function SearchPage({
             orderBy: { createdAt: "desc" },
           })
         : [],
-      canSearchMoney
+      canSearchQuotes
         ? prisma.quote.findMany({
             where: {
               OR: [
@@ -103,7 +108,7 @@ export default async function SearchPage({
             orderBy: { createdAt: "desc" },
           })
         : [],
-      canSearchMoney
+      canSearchInvoices
         ? prisma.invoice.findMany({
             where: {
               OR: [
@@ -117,7 +122,7 @@ export default async function SearchPage({
             orderBy: { createdAt: "desc" },
           })
         : [],
-      canSearchGeneral
+      canSearchRequests
         ? prisma.serviceRequest.findMany({
             where: {
               OR: [
@@ -133,7 +138,7 @@ export default async function SearchPage({
             orderBy: { receivedAt: "desc" },
           })
         : [],
-      canSearchGeneral
+      canSearchItems
         ? prisma.inventoryItem.findMany({
             where: {
               OR: [
@@ -145,7 +150,7 @@ export default async function SearchPage({
             orderBy: { name: "asc" },
           })
         : [],
-      canSearchGeneral
+      canSearchOffices
         ? prisma.depot.findMany({
             where: {
               OR: [
@@ -170,7 +175,7 @@ export default async function SearchPage({
             orderBy: { fullName: "asc" },
           })
         : [],
-      canSearchGeneral
+      canSearchCustomers
         ? prisma.vendor.findMany({
             where: {
               OR: [

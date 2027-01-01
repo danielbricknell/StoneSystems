@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { JobStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { hasPermission, requirePermission } from "@/lib/permissions";
+import { can, requireAccess, requireLevel } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
 import { saveUploadedFile } from "@/lib/storage";
 import { str } from "@/lib/form-data";
 import { billedAsRecurring, planReminders, syncJobBilling, visitsChanged } from "@/lib/job-billing";
@@ -35,13 +36,21 @@ function billingFrom(formData: FormData) {
   }
 }
 
+// People who may only edit their own schedule can change the visits they're on.
+async function requireVisitEdit(appointmentId: string) {
+  const session = await requireSession();
+  if (await can(session.userId, "schedule", "edit_all")) return;
+  const own = await prisma.appointmentMember.count({ where: { appointmentId, userId: session.userId } });
+  if (own === 0 || !(await can(session.userId, "schedule", "edit_own"))) throw new Error("You don't have permission to do that.");
+}
+
 async function requireOwnProperty(customerId: string, propertyId: string) {
   const property = await prisma.property.findFirst({ where: { id: propertyId, customerId } });
   if (!property) throw new Error("That property belongs to another customer");
 }
 
 export async function createJob(formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("jobs", "edit");
 
   const customerId = str(formData, "customerId");
   const propertyId = str(formData, "propertyId");
@@ -99,7 +108,7 @@ export async function createJob(formData: FormData) {
 }
 
 export async function updateJob(jobId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("jobs", "edit");
   const propertyId = str(formData, "propertyId");
   const title = str(formData, "title");
   if (!propertyId || !title) throw new Error("Property and title are required");
@@ -134,7 +143,7 @@ export async function updateJob(jobId: string, formData: FormData) {
 // Jobber's "Create Similar Job": same customer, property and line items, not
 // scheduled yet.
 export async function createSimilarJob(jobId: string) {
-  await requirePermission("edit_jobs");
+  await requireLevel("jobs", "edit");
   const job = await prisma.job.findUniqueOrThrow({
     where: { id: jobId },
     include: { lineItems: { orderBy: { createdAt: "asc" } } },
@@ -169,7 +178,7 @@ export async function createSimilarJob(jobId: string) {
 // Only for a job made by mistake. Once there's time, files, costs or an invoice on
 // it, it can be closed but not deleted.
 export async function deleteJob(jobId: string) {
-  await requirePermission("edit_jobs");
+  await requireLevel("jobs", "delete");
   await prisma.$transaction(async (tx) => {
     const job = await tx.job.findUniqueOrThrow({
       where: { id: jobId },
@@ -202,7 +211,7 @@ export async function deleteJob(jobId: string) {
 const clearCopiedTax = (jobId: string) => prisma.job.update({ where: { id: jobId }, data: { taxAmount: null } });
 
 export async function addJobLineItem(jobId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireAccess((a) => allows(a, "jobs", "edit") && isOn(a, "pricing"));
   const lines = await newLineItemsData(formData);
   await prisma.$transaction([
     prisma.jobLineItem.createMany({ data: lines.map((line) => ({ jobId, ...line })) }),
@@ -212,7 +221,7 @@ export async function addJobLineItem(jobId: string, formData: FormData) {
 }
 
 export async function updateJobLineItem(jobId: string, itemId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireAccess((a) => allows(a, "jobs", "edit") && isOn(a, "pricing"));
   await prisma.$transaction([
     prisma.jobLineItem.update({
       where: { id: itemId, jobId },
@@ -224,13 +233,13 @@ export async function updateJobLineItem(jobId: string, itemId: string, formData:
 }
 
 export async function updateJobPricing(jobId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireAccess((a) => allows(a, "jobs", "edit") && isOn(a, "pricing"));
   await prisma.job.update({ where: { id: jobId }, data: { ...(await readPricing(formData)), taxAmount: null } });
   refreshJob(jobId);
 }
 
 export async function deleteJobLineItem(jobId: string, itemId: string) {
-  await requirePermission("edit_jobs");
+  await requireAccess((a) => allows(a, "jobs", "edit") && isOn(a, "pricing"));
   await prisma.$transaction([prisma.jobLineItem.delete({ where: { id: itemId, jobId } }), clearCopiedTax(jobId)]);
   refreshJob(jobId);
 }
@@ -241,7 +250,7 @@ const SETTABLE: JobStatus[] = ["scheduled", "completed", "closed"];
 
 // `openVisits`: what happens to visits that aren't completed, when it's finished.
 export async function setJobStatus(jobId: string, status: JobStatus, openVisits?: "complete" | "remove") {
-  await requirePermission("edit_jobs");
+  await requireLevel("jobs", "edit");
   if (!SETTABLE.includes(status)) throw new Error("Unknown job status");
   await prisma.$transaction(async (tx) => {
     await tx.job.update({ where: { id: jobId }, data: { status } });
@@ -259,7 +268,7 @@ export async function setJobStatus(jobId: string, status: JobStatus, openVisits?
 
 // Back to open: Scheduled or New, depending on its visits.
 export async function reopenJob(jobId: string) {
-  await requirePermission("edit_jobs");
+  await requireLevel("jobs", "edit");
   await prisma.$transaction(async (tx) => {
     const job = await tx.job.update({
       where: { id: jobId },
@@ -275,7 +284,7 @@ export async function reopenJob(jobId: string) {
 // ---- Visits -------------------------------------------------------------------
 
 export async function scheduleJob(jobId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("schedule", "edit_all");
 
   const times = visitTimesFrom(formData);
   if (typeof times === "string") redirect(`/jobs/${jobId}?error=visit-${times}`);
@@ -291,7 +300,7 @@ export async function scheduleJob(jobId: string, formData: FormData) {
 
 /** Jobber's "Edit All Visits" of a recurring job. */
 export async function updateIncompleteVisits(jobId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("schedule", "edit_all");
   const schedule = visitScheduleFrom(formData);
   if (typeof schedule === "string") redirect(`/jobs/${jobId}/visits?error=${schedule}`);
   await prisma.$transaction(async (tx) => {
@@ -305,7 +314,7 @@ export async function updateIncompleteVisits(jobId: string, formData: FormData) 
 }
 
 export async function updateAppointment(appointmentId: string, jobId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireVisitEdit(appointmentId);
   const times = visitTimesFrom(formData);
   if (typeof times === "string") {
     redirect(`/jobs/${jobId}/visits/${appointmentId}?error=1`);
@@ -330,12 +339,12 @@ export async function updateAppointment(appointmentId: string, jobId: string, fo
 // Completes a visit for everyone on it. The office can complete any visit; a
 // technician only one they're on.
 export async function setVisitDone(appointmentId: string, jobId: string, done: boolean) {
-  const session = await requireSession();
+  const session = await requireLevel("schedule", "complete_own");
   const visit = await prisma.appointment.findFirstOrThrow({
     where: { id: appointmentId, jobId },
     include: { team: true },
   });
-  if (!visit.team.some((member) => member.userId === session.userId)) await requirePermission("edit_jobs");
+  if (!visit.team.some((member) => member.userId === session.userId)) await requireLevel("schedule", "edit_all");
   await prisma.$transaction(async (tx) => {
     await tx.appointment.update({
       where: { id: visit.id },
@@ -347,7 +356,7 @@ export async function setVisitDone(appointmentId: string, jobId: string, done: b
 }
 
 export async function removeAppointment(appointmentId: string, jobId: string) {
-  await requirePermission("edit_jobs");
+  await requireVisitEdit(appointmentId);
 
   await prisma.$transaction(async (tx) => {
     await tx.appointment.delete({ where: { id: appointmentId, jobId } });
@@ -360,7 +369,7 @@ export async function removeAppointment(appointmentId: string, jobId: string) {
 // ---- Billing of a recurring job ------------------------------------------------------
 
 export async function updateJobBilling(jobId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const billing = billingFrom(formData);
   if (!billing) redirect(`/jobs/${jobId}?error=billing#billing`);
   await prisma.$transaction(async (tx) => {
@@ -379,7 +388,7 @@ export async function updateJobBilling(jobId: string, formData: FormData) {
 }
 
 export async function addInvoiceReminder(jobId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const dueOn = str(formData, "dueOn");
   if (!isReminderDay(dueOn)) redirect(`/jobs/${jobId}?error=reminder#billing`);
   await prisma.$transaction(async (tx) => {
@@ -392,7 +401,7 @@ export async function addInvoiceReminder(jobId: string, formData: FormData) {
 
 /** Nothing to invoice this time. It's kept as dismissed, so it isn't made again. */
 export async function dismissInvoiceReminder(jobId: string, reminderId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   await prisma.$transaction(async (tx) => {
     await tx.jobInvoiceReminder.updateMany({ where: { id: reminderId, jobId, dismissedAt: null }, data: { dismissedAt: new Date() } });
     await syncJobBilling(tx, jobId);
@@ -401,7 +410,7 @@ export async function dismissInvoiceReminder(jobId: string, reminderId: string) 
 }
 
 export async function addJobNote(jobId: string, formData: FormData) {
-  const session = await requireSession();
+  const session = await requireLevel("notes", "edit");
   const body = str(formData, "body");
 
   if (!body) throw new Error("Note body is required");
@@ -414,17 +423,17 @@ export async function addJobNote(jobId: string, formData: FormData) {
 }
 
 // Notes and photos can be removed by whoever added them, or by anyone who
-// can edit jobs (as in Jobber, where office staff tidy up crew uploads).
-async function requireAuthorOrEditor(authorId: string) {
+// may delete all notes.
+async function requireAuthorOrNotes(authorId: string) {
   const session = await requireSession();
-  if (authorId !== session.userId && !(await hasPermission(session.userId, "edit_jobs"))) {
+  if (authorId !== session.userId && !(await can(session.userId, "notes", "delete"))) {
     throw new Error("You don't have permission to do that.");
   }
 }
 
 export async function deleteJobNote(noteId: string) {
   const note = await prisma.jobNote.findUniqueOrThrow({ where: { id: noteId } });
-  await requireAuthorOrEditor(note.userId);
+  await requireAuthorOrNotes(note.userId);
   await prisma.jobNote.delete({ where: { id: noteId } });
   revalidatePath(`/jobs/${note.jobId}`);
 }
@@ -433,13 +442,13 @@ export async function deleteJobNote(noteId: string) {
 // restoring a backup (which holds the records, not the files) still shows it.
 export async function deleteJobAttachment(attachmentId: string) {
   const attachment = await prisma.jobAttachment.findUniqueOrThrow({ where: { id: attachmentId } });
-  await requireAuthorOrEditor(attachment.uploadedBy);
+  await requireAuthorOrNotes(attachment.uploadedBy);
   await prisma.jobAttachment.delete({ where: { id: attachmentId } });
   refreshJob(attachment.jobId);
 }
 
 export async function addJobAttachment(jobId: string, formData: FormData) {
-  const session = await requireSession();
+  const session = await requireLevel("notes", "edit");
   const file = formData.get("file");
 
   if (!(file instanceof File) || file.size === 0) {

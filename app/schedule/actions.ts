@@ -3,7 +3,7 @@
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/permissions";
+import { requireLevel } from "@/lib/permissions";
 import { getSetting } from "@/lib/settings";
 import { syncJobSchedule } from "@/lib/job-schedule";
 import {
@@ -91,7 +91,7 @@ export async function moveVisit(
   from: { userId: string | null; day: string },
   target: DropTarget,
 ): Promise<DropResult> {
-  await requirePermission("edit_jobs");
+  await requireLevel("schedule", "edit_all");
   if (!validTarget(target) || !isDateString(from.day)) return { ok: false, message: "That isn't a valid date." };
 
   const moved = await prisma.$transaction(async (tx) => {
@@ -128,7 +128,7 @@ export async function moveVisit(
 
 // Books a visit for a job dragged in from the unscheduled list.
 export async function bookJob(jobId: string, target: DropTarget): Promise<DropResult> {
-  await requirePermission("edit_jobs");
+  await requireLevel("schedule", "edit_all");
   if (!validTarget(target)) return { ok: false, message: "That isn't a valid date." };
   const [times, job, person] = await Promise.all([
     timesAt(target),
@@ -153,7 +153,7 @@ export async function bookJob(jobId: string, target: DropTarget): Promise<DropRe
 // Gives a date to a visit dragged in from the unscheduled list. Whoever is on
 // it stays; dropped in someone's row, that person joins them.
 export async function scheduleVisit(booking: Booking, target: DropTarget): Promise<DropResult> {
-  await requirePermission("edit_jobs");
+  await requireLevel("schedule", "edit_all");
   if (!validTarget(target)) return { ok: false, message: "That isn't a valid date." };
   const times = await timesAt(target);
 
@@ -178,7 +178,7 @@ export async function scheduleVisit(booking: Booking, target: DropTarget): Promi
 // Dragged back to the unscheduled list: the visit loses its date and time, and
 // keeps its team and instructions.
 export async function unscheduleVisit(booking: Booking): Promise<DropResult> {
-  await requirePermission("edit_jobs");
+  await requireLevel("schedule", "edit_all");
   const saved = await prisma.$transaction(async (tx) => {
     const here = bookings(tx, booking);
     const visit = await here.find();

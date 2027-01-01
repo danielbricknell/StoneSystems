@@ -2,9 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { requirePermission } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
 import { QBO_NAME_MAX, linkCustomer } from "@/lib/qbo-invoices";
+import { requireAdmin } from "@/lib/permissions";
 
 const PATH = "/invoices/quickbooks-review";
 
@@ -13,7 +13,7 @@ const PATH = "/invoices/quickbooks-review";
  * ("Use this customer") or a new one with the legal name typed here.
  */
 export async function reviewCustomer(customerId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireAdmin();
   const existingId = str(formData, "qboCustomerId");
   const legalName = str(formData, "legalName")?.replace(/\s+/g, " ").trim() ?? "";
   if (!existingId && (!legalName || legalName.length > QBO_NAME_MAX)) {

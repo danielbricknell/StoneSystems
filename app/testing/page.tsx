@@ -14,6 +14,7 @@ import { realQuickBooks, realQuickBooksConfigured } from "@/lib/testing/quickboo
 import { disconnectFromJobber, disconnectFromQuickBooks, saveTestingSettings, updateFindings } from "./actions";
 import { CopyNow } from "./CopyNow";
 import { StatusFields } from "./StatusForm";
+import { pageAdmin } from "@/lib/permissions";
 
 const PATH = "/testing";
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ const DONE = ["connected", "disconnected", "updated", "saved", "qb_connected", "
 // Admins only (middleware.ts). Errors and differences found while Stone
 // Systems is tested against Jobber; removed at the switch from Jobber.
 export default async function TestingPage({ searchParams }: { searchParams: SearchParams }) {
+  await pageAdmin();
   const [connection, findings, runs, due, settings, notes, quickBooks] = await Promise.all([
     jobberConnection(),
     prisma.testingFinding.findMany(),
