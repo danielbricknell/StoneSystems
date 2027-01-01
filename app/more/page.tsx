@@ -2,8 +2,8 @@ import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import { accessLabel } from "@/lib/permission-rules";
 import { getAccess } from "@/lib/permissions";
-import { hubIsOpenTo } from "@/lib/hub";
-import { groupsFor, icon, MOBILE_TABS, type NavItem } from "@/components/nav-items";
+import { hubMenu } from "@/lib/hub";
+import { groupsFor, icon, NewCount, MOBILE_TABS, type NavItem } from "@/components/nav-items";
 import { logout } from "@/app/logout/actions";
 
 // The More tab of Jobber's mobile app: who's signed in, every page that
@@ -20,6 +20,7 @@ function MoreList({ items }: { items: NavItem[] }) {
           <Link href={item.href} className="mobile-list-item">
             {item.icon}
             <span>{item.label}</span>
+            {!!item.count && <NewCount count={item.count} />}
             <span className="mobile-list-chevron">{icon("chevron", 16)}</span>
           </Link>
         </li>
@@ -33,7 +34,7 @@ export default async function MorePage() {
   const access = await getAccess(session.userId);
   const isAdmin = access.admin;
 
-  const groups = groupsFor(access, await hubIsOpenTo(access))
+  const groups = groupsFor(access, await hubMenu(access))
     .map((group) => group.filter((item) => !TAB_HREFS.has(item.href)))
     .filter((group) => group.length > 0);
 

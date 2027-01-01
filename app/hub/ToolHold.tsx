@@ -1,31 +1,7 @@
 "use client";
 
-import { useFormState, useFormStatus } from "react-dom";
-import type { FormResult } from "./actions";
-
-type Action = (last: FormResult, formData: FormData) => Promise<FormResult>;
-const START: FormResult = { problem: null, saved: 0 };
-
-function HoldSubmit({ label, secondary }: { label: string; secondary: boolean }) {
-  const { pending } = useFormStatus();
-  return (
-    <button type="submit" className={`btn btn-small${secondary ? " btn-secondary" : ""}`} disabled={pending}>
-      {label}
-    </button>
-  );
-}
-
-/** One button: sign a company tool back in (`from` whom), or put a removed one back. */
-export function ToolButton({ action, label, from, secondary = false }: { action: Action; label: string; from?: string; secondary?: boolean }) {
-  const [{ problem }, run] = useFormState(action, START);
-  return (
-    <form action={run} className="tool-action">
-      {from && <input type="hidden" name="from" value={from} />}
-      <HoldSubmit label={label} secondary={secondary} />
-      {problem && <span role="alert" className="error-text">{problem}</span>}
-    </form>
-  );
-}
+import { useFormState } from "react-dom";
+import { SmallSubmit, START, type Action } from "./ActionButton";
 
 /**
  * Who has a company tool. Managers choose anyone; crew get Sign out or Sign
@@ -68,7 +44,7 @@ export function ToolHold({
         (holderId === null || holderId === me) && (
           <>
             <input type="hidden" name="to" value={holderId === me ? "" : me} />
-            <HoldSubmit label={holderId === me ? "Sign in" : "Sign out"} secondary={holderId === me} />
+            <SmallSubmit label={holderId === me ? "Sign in" : "Sign out"} secondary={holderId === me} />
           </>
         )
       )}

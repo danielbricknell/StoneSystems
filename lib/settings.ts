@@ -348,9 +348,9 @@ const DEFINITIONS = {
     default: ["Break", "Driving", "Office", "Supplies"], // as in Jobber
     parse: nameList,
   } as Definition<string[]>,
-  // Employee Hub: open to everyone, or only to administrators until then.
+  // Employee Hub: open to everyone, or only to administrators.
   "hub.openToEveryone": {
-    default: false,
+    default: true,
     parse: (raw: unknown) => (typeof raw === "boolean" ? raw : null),
   } as Definition<boolean>,
   // What the numbers given to company tools start with.
@@ -358,6 +358,19 @@ const DEFINITIONS = {
     default: "C-",
     parse: (raw: unknown) => (typeof raw === "string" ? raw.trim().slice(0, 10) : null),
   } as Definition<string>,
+  // The "alert below" level a new truck supply starts with.
+  "hub.supplyAlertBelow": {
+    default: 5,
+    parse: (raw: unknown) => (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw <= 99_999 ? raw : null),
+  } as Definition<number>,
+  // What someone can ask for in Things I Need. Restocking a truck is separate.
+  "hub.needTypes": {
+    default: ["Supplies", "Tool", "Other"],
+    parse: (raw: unknown) => {
+      const names = nameList(raw);
+      return names && names.length > 0 ? names : null;
+    },
+  } as Definition<string[]>,
   // Items at or below this quantity show amber ("low") instead of green.
   "inventory.lowStockThreshold": {
     default: 5,

@@ -19,3 +19,5 @@ export function numberOrNull(formData: FormData, key: string): number | null {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
+
+export const isId = (value: string | null): value is string => !!value && /^[0-9a-f-]{36}$/i.test(value);
