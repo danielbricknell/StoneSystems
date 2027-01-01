@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { PRESETS } from "./permission-rules";
 import type { TaskInput } from "./tasks";
 import { addCalendarDays, businessDateString } from "./time";
 
@@ -19,7 +20,7 @@ async function load() {
   const role = await prisma.role.create({ data: { name: "Tasks", permissions: {} } });
   const office = await prisma.depot.create({ data: { name: "Tasks office" } });
   const person = async (fullName: string, active = true) => {
-    const user = await prisma.user.create({ data: { fullName, active, email: `${randomUUID()}@example.com`, roleId: role.id, depotId: office.id } });
+    const user = await prisma.user.create({ data: { fullName, active, email: `${randomUUID()}@example.com`, roleId: role.id, depotId: office.id, permissions: PRESETS.fieldCrew } });
     return { ...user, who: { userId: user.id, manages: false } };
   };
   const [crew, other, manager] = [await person("Crew"), await person("Other"), await person("Manager")];
@@ -178,16 +179,15 @@ it("the tools checklist follows the truck, and waits while there is none", async
   assert.deepEqual([task.lastCheck?.truck, task.lastCheck?.missed.length], ["Van 1, Van 2", 2]);
 });
 
-it("no copies while the hub is only open to administrators", async () => {
-  const { prisma, addAutoTask, crew, boss, list } = await load();
-  await prisma.appSetting.upsert({ where: { key: "hub.openToEveryone" }, create: { key: "hub.openToEveryone", value: false }, update: { value: false } });
-  try {
-    await addAutoTask({ title: "Later", instructions: null, repeats: "weekly", day: null, checklist: [], truckTools: false, needsTruck: false }, boss.userId);
-    assert.equal((await list(crew)).length, 0);
-  } finally {
-    await prisma.appSetting.delete({ where: { key: "hub.openToEveryone" } });
-  }
-  assert.equal((await list(crew)).length, 1);
+it("automatic tasks and tasks for everyone leave out who can't open the hub", async () => {
+  const { prisma, addAutoTask, addTask, crew, other, boss, list } = await load();
+  const open = (hubPage: boolean) => prisma.user.update({ where: { id: crew.id }, data: { permissions: { ...PRESETS.fieldCrew, hubPage } } });
+  await open(false);
+  await addAutoTask({ title: "Later", instructions: null, repeats: "weekly", day: null, checklist: [], truckTools: false, needsTruck: false }, boss.userId);
+  await addTask(some("All of us"), "everyone", boss);
+  assert.deepEqual([(await list(crew)).length, (await list(other)).length], [0, 2]);
+  await open(true);
+  assert.deepEqual((await list(crew)).map((task) => task.title), ["Later"]);
 });
 
 it("an edit from an old page doesn't undo a tick; a new date on a completed one opens it again", async () => {

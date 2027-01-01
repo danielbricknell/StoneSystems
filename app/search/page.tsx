@@ -29,7 +29,8 @@ export default async function SearchPage({
   const canSearchRequests = canSearch && inMenu(access, "requests");
   const canSearchQuotes = canSearch && allows(access, "quotes", "view");
   const canSearchInvoices = canSearch && allows(access, "invoices", "view");
-  const canSearchItems = canSearch && isOn(access, "pricing");
+  const canSearchItems = canSearch && isOn(access, "inventory");
+  const canSearchVendors = canSearch && isOn(access, "vendors");
   const canSearchOffices = canSearch && allows(access, "offices", "view");
   const canSearchUsers = canSearch && access.admin;
 
@@ -175,7 +176,7 @@ export default async function SearchPage({
             orderBy: { fullName: "asc" },
           })
         : [],
-      canSearchCustomers
+      canSearchVendors
         ? prisma.vendor.findMany({
             where: {
               OR: [

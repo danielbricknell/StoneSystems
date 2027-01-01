@@ -368,12 +368,7 @@ const DEFINITIONS = {
     default: ["Break", "Driving", "Office", "Supplies"], // as in Jobber
     parse: nameList,
   } as Definition<string[]>,
-  // Employee Hub: open to everyone, or only to administrators.
-  "hub.openToEveryone": {
-    default: true,
-    parse: (raw: unknown) => (typeof raw === "boolean" ? raw : null),
-  } as Definition<boolean>,
-  // What the numbers given to company tools start with.
+  // Employee Hub: what the numbers given to company tools start with.
   "hub.companyToolPrefix": {
     default: "C-",
     parse: (raw: unknown) => (typeof raw === "string" ? raw.trim().slice(0, 10) : null),

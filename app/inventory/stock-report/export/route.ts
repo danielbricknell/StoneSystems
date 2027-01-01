@@ -22,7 +22,7 @@ const unitAmount = (n: number | null) => (n === null ? null : Number(n.toFixed(4
 
 export async function GET(request: NextRequest) {
   const session = await requireSession();
-  if (!(await has(session.userId, "jobCosting"))) {
+  if (!(await has(session.userId, "inventory")) || !(await has(session.userId, "jobCosting"))) {
     return new NextResponse("You don't have permission to do that.", { status: 403 });
   }
 

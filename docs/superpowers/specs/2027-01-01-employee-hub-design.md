@@ -76,7 +76,7 @@ takes its unfinished copies off everyone's list; finished checks are kept.
   copy back if they have one again.
 - The tools checklist always matches the truck's current tools. Someone with two vehicles has one checklist covering
   both, grouped by truck.
-- No copies are made until the hub is opened to everyone.
+- No copies are made for people who can't open the hub.
 
 ### Truck Supplies
 
@@ -153,29 +153,12 @@ included. Migrations run on the live database when a PR is merged.
 
 ## Moving the old hub's data
 
-Once, at switch-over, after everything else is live:
-
-1. Connor gets Editor access to the old page and confirms it's the latest version.
-2. Its data is read into a file on this Mac, never into the repository, which is public.
-3. Its people are matched to Manage Team, its trucks to vehicles and its supplies to Products & Services. Connor checks
-   the matches. Missing people and vehicles are added in the app first. Supplies without a match keep their typed name.
-4. A trial run on a local database shows what would be added and anything that doesn't fit, then it runs for real.
-   Running it twice must not add anything twice.
-5. Tasks, supplies, tools and needs of people who were taken off the old team are still stored there, and so may be an
-   older shared truck list. These are looked for and listed, and Connor says where each goes. Anything not brought over
-   stays in the file.
-6. Everything else comes across: tasks with due dates and ticks, last checks, automatic tasks, supplies, tools, company tools
-   with their history, and needs with replies. Counts on both sides are compared.
-7. The hub is opened to everyone in Settings, and everyone stops using the old page that day. It's left as it is, not
-   deleted.
-
-Until then administrators only try the hub out. Anything they entered as a test is removed before the real copy, after
-Connor has seen the list.
+Not needed: everything in it was test data (Connor, 2027-01-01). The old page is left as it is.
 
 ## Order of work
 
-Each is its own PR, merged one at a time and seen only by administrators until the switch-over: (1) the hub, its permission, Tools and Company Tools,
-(2) Truck Supplies, Things I Need and Team Needs, (3) Tasks and automatic tasks, (4) moving the data.
+Each is its own PR, merged one at a time and open to everyone who can sign in, unless turned off for them in Manage Team: (1) the hub, its permission, Tools and Company Tools,
+(2) Truck Supplies, Things I Need and Team Needs, (3) Tasks and automatic tasks. (4) was moving the data.
 
 ## Different from Jobber
 

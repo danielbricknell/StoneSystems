@@ -3,14 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { ListFilters } from "@/components/ListFilters";
 import { ListHeading, ShowMore, SortHeader, isFiltered } from "@/components/ListParts";
 import { PAGE_SIZE, matchesSearch, param, rowsToShow, sortFrom, sortRows, type SearchParams } from "@/lib/list-params";
-import { can, pageAccess } from "@/lib/permissions";
-import { inMenu } from "@/lib/permission-rules";
+import { can, pageOn } from "@/lib/permissions";
 
 const PATH = "/vendors";
 
 // Who the business buys from. Jobber has no such page, so it follows Customers.
 export default async function VendorsPage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await pageAccess((a) => inMenu(a, "customers"));
+  const session = await pageOn("vendors");
   const canEdit = await can(session.userId, "customers", "edit");
   const vendors = await prisma.vendor.findMany({
     include: {

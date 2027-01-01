@@ -96,7 +96,7 @@ export default async function InventoryPage({
       prisma.inventoryItem.count({ where: { active: false } }),
       getSetting("inventory.lowStockThreshold"),
       getItemSyncSummary(),
-      pageOn("pricing"),
+      pageOn("inventory"),
       getConnection(),
     ]);
   const access = await getAccess(session.userId);

@@ -50,6 +50,8 @@ export default async function HomePage() {
   const seesEveryone = allows(access, "schedule", "edit_all");
   const canSeeMoney = isOn(access, "pricing");
   const canApproveTime = allows(access, "time", "all");
+  // Everyone's visits are on Schedule; their own on My Visits, if they may open it.
+  const visitsPage = !seesEveryone && isOn(access, "visits") ? { href: "/visits", label: "My Visits" } : { href: "/schedule", label: "View Schedule" };
 
   const now = new Date();
   const today = businessDateString(now);
@@ -245,7 +247,7 @@ export default async function HomePage() {
           {greeting(now)}, {firstName}
         </h1>
         {/* While I'm on the clock, the bar at the top has Clock Out. */}
-        {myTimers === 0 && (
+        {myTimers === 0 && allows(access, "time", "own_timers") && (
           <form action={clockInGeneral}>
             <button type="submit" className="btn">
               Clock In
@@ -257,7 +259,7 @@ export default async function HomePage() {
       {oldTimers.map((timer) => (
         <p key={timer.id} className="notice notice-warning">
           {timer.userId === session.userId ? "You've" : `${timer.user.fullName} has`} been clocked in since{" "}
-          {formatDateTime(timer.clockIn)}. <Link href={`/time/${timer.id}`}>Fix the time entry</Link>
+          {formatDateTime(timer.clockIn)}. {allows(access, "time", "own") && <Link href={`/time/${timer.id}`}>Fix the time entry</Link>}
         </p>
       ))}
 
@@ -308,13 +310,13 @@ export default async function HomePage() {
         </section>
       )}
 
-      <section aria-labelledby="today-heading">
+      {allows(access, "schedule", "view_own") && <section aria-labelledby="today-heading">
         <div className="home-heading-row">
           <h2 id="today-heading" className="home-heading">
             {seesEveryone ? "Today's visits" : "Your visits today"}
           </h2>
-          <Link href={seesEveryone ? "/schedule" : "/visits"} className="btn btn-secondary">
-            {seesEveryone ? "View Schedule" : "My Visits"}
+          <Link href={visitsPage.href} className="btn btn-secondary">
+            {visitsPage.label}
           </Link>
         </div>
         {visits.length === 0 ? (
@@ -369,7 +371,7 @@ export default async function HomePage() {
             </div>
           </>
         )}
-      </section>
+      </section>}
     </main>
   );
 }

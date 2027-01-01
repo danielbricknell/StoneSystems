@@ -248,6 +248,8 @@ export function MyVisits() {
         timer={openTimer(pack, outbox)}
         outbox={outbox}
         userName={pack.userName}
+        canTrackTime={pack.canTrackTime !== false}
+        canEditTime={pack.canEditTime !== false}
       />
     ) : (
       <>
@@ -280,7 +282,7 @@ export function MyVisits() {
       <div className="page-header">
         <h1>My Visits</h1>
         {/* While I'm on the clock, the bar at the top has Clock Out. */}
-        {!runningTimer && <ClockInGeneral />}
+        {!runningTimer && pack.canTrackTime !== false && <ClockInGeneral />}
       </div>
       {status}
       {problems}
@@ -373,6 +375,8 @@ function VisitDetail({
   timer,
   outbox,
   userName,
+  canTrackTime,
+  canEditTime,
 }: {
   visit: WorkPackVisit;
   online: boolean;
@@ -380,6 +384,8 @@ function VisitDetail({
   timer: OpenTimer | null;
   outbox: OutboxItem[];
   userName: string;
+  canTrackTime: boolean;
+  canEditTime: boolean;
 }) {
   const { job, customer, property } = visit;
   const isAssessment = visit.kind === "assessment"; // `job` is then the request
@@ -452,6 +458,7 @@ function VisitDetail({
   }
   // Needs signal, and a clock-in that has reached the server.
   const editStart =
+    canEditTime &&
     timer &&
     (online && timer.timeEntryId ? (
       <Link className="btn-text" href={editStartHref(timer.timeEntryId, `/visits?open=${visit.id}`)}>
@@ -525,7 +532,7 @@ function VisitDetail({
         )}
       </div>
 
-      <div className="card visit-timer">
+      {(canTrackTime || onThisJob) && <div className="card visit-timer">
         <p className="section-title">Time tracking</p>
         {timer && onThisJob ? (
           <>
@@ -564,7 +571,7 @@ function VisitDetail({
           </>
         )}
         {!online && <p className="meta">Saved on this device; it syncs when you&apos;re back online.</p>}
-      </div>
+      </div>}
 
       <div className="card">
         <p className="section-title">Instructions</p>

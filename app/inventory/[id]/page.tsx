@@ -10,7 +10,7 @@ import { getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
 import { PartVendors } from "@/components/PartVendors";
 import { getAccess, pageAccess } from "@/lib/permissions";
-import { isOn } from "@/lib/permission-rules";
+import { allows, isOn } from "@/lib/permission-rules";
 
 export default async function InventoryItemPage({
   params,
@@ -67,7 +67,7 @@ export default async function InventoryItemPage({
             canCount={isOn(access, "stock")}
             seesCosts={isOn(access, "products") || isOn(access, "jobCosting")}
           />
-          {isOn(access, "products") && <PartVendors itemId={item.id} error={searchParams.vendorError} />}
+          {isOn(access, "products") && <PartVendors itemId={item.id} seesVendors={isOn(access, "vendors")} canAddVendors={isOn(access, "vendors") && allows(access, "customers", "edit")} error={searchParams.vendorError} />}
         </>
       )}
     </main>

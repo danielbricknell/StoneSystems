@@ -18,7 +18,7 @@ Trucks are vehicles in Offices and branches are offices, so the only new tables 
 - One branch (`claude/employee-hub*`) and PR per part, merged only with Connor's approval. Each has a migration: say so.
 - This repository is public: no real names, tools or other data from the old hub in code, tests, docs or PRs.
 - Dates through `lib/time.ts` (Eastern). Buttons highlight on hover, never underlined. "Customers", never "Clients".
-- While `hub.openToEveryone` is off, only administrators can open the hub (on by default since 2027-01-01, Connor's decision). The server checks it on every page and action.
+- Who can open the hub is a permission of each person in Manage Team, on by default (until `claude/page-permissions` it was the setting `hub.openToEveryone`). The server checks it on every page and action.
 - No prices or costs anywhere in the hub. Nothing here touches Inventory stock or QuickBooks.
 
 ## Review Focus
@@ -189,27 +189,26 @@ Ours have a due date and no time, no client, and a checklist, which Jobber's don
 - [x] Team, and the figures on each tab
 - [x] Click-test, review, tests, build, PR
 
-## Part 4: copying the old hub's data
+## Part 4: copying the old hub's data (not needed)
 
-Branch `claude/employee-hub-copy`. No new tables. How to do it: `docs/employee-hub-copy.md`.
+Everything in the old hub was test data (Connor, 2027-01-01), so nothing was copied. The page built for it in PR #92
+was removed again, unused, on branch `claude/page-permissions`.
 
-**Decisions**
+## After part 4: who can open what
 
-- A page for administrators in Settings → Employee Hub, so nobody needs the live database's password. It takes one file,
-  shows what would happen, then copies. Reading the old hub into that file happens outside the app.
-- Each old record always gets the same id, worked out from its old id, so copying again adds nothing twice.
-- Only adds. What's here already wins: a supply on that truck, an automatic task with that title, a tool with the same
-  number and description. Each is listed under "Worth checking".
-- A number that's taken gets the next free one, without touching the others.
-- Names match Manage Team, drivers give the truck, and someone always confirms.
+Branch `claude/page-permissions`. No migration, no new settings; the setting `hub.openToEveryone` is gone.
 
-**Tasks**
-
-- [x] Rules with their tests, the page, a trial with real data on a local database
-- [x] Review, tests, build, PR
-- [ ] Editor access to the old hub, and the file
-- [ ] People and vehicles that are missing here, and test entries to remove first (Connor decides)
-- [ ] Copy on the live site, compare the counts, stop using the old hub
+- Every page in the sidebar but Home is now a permission of each person, in Manage Team > (a person) > Permissions. New there: Employee Hub, My Visits,
+  Inventory and Vendors, and "No access" for Schedule, Time tracking and Expenses. Testing stays for administrators.
+- Without it a page isn't in the sidebar, the phone's tabs or More, and its address goes Home. What belongs to it goes
+  too, such as Clock In and a job's expenses.
+- Permissions saved before this have no value for the four new ones. Reading them gives what that person could open
+  before, so nobody's menu changes. The one thing that closes: vendors were reachable by address, though not in the menu,
+  for someone with only customers' names and addresses, or able to edit customers without having them in the menu.
+- Anyone can still stop their own running timer after time tracking is taken away.
+- Automatic tasks, and tasks for everyone, skip people who can't open the hub, and they can't be given one.
+- Known and left as is: with the schedule but without jobs or requests, a visit on Home or Schedule still links to its
+  job and ends up Home (as before); a change made offline that's refused after My Visits was turned off isn't shown.
 
 ## Log
 
@@ -259,3 +258,10 @@ Branch `claude/employee-hub-copy`. No new tables. How to do it: `docs/employee-h
   listed; longer time limit.
 - Known and left as is: requests made here before the newest copied one no longer pop up as new for managers. They're
   still in Team Needs.
+
+**2027-01-01, a permission for every page built and checked.**
+
+- Clicked through on a local database at computer and phone width: a manager with most pages turned off (menu, every
+  address, Home, a job, a timer that was running), and a crew member before and after losing time tracking and the hub.
+- Fixed after the review: Stop Timer in My Visits for someone who lost time tracking; links that only led Home; tasks
+  given to people who can't open the hub.

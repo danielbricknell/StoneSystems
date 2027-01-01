@@ -64,7 +64,17 @@ export function AddPartVendorFields({
 
 // The Vendors card on a part's page: who sells it, for how much, and which
 // one is the default.
-export async function PartVendors({ itemId, error }: { itemId: string; error?: string }) {
+export async function PartVendors({
+  itemId,
+  seesVendors,
+  canAddVendors,
+  error,
+}: {
+  itemId: string;
+  seesVendors: boolean;
+  canAddVendors: boolean;
+  error?: string;
+}) {
   const [links, vendors] = await Promise.all([
     prisma.partVendor.findMany({
       where: { inventoryItemId: itemId, active: true },
@@ -103,7 +113,7 @@ export async function PartVendors({ itemId, error }: { itemId: string; error?: s
               {links.map(({ id, vendor, isDefault, prices }) => (
                 <tr key={id}>
                   <td className="cell-text">
-                    <Link href={`/vendors/${vendor.id}`}>{vendor.name}</Link>{" "}
+                    {seesVendors ? <Link href={`/vendors/${vendor.id}`}>{vendor.name}</Link> : vendor.name}{" "}
                     {isDefault && <span className="badge badge-info">Default</span>}{" "}
                     {!vendor.active && <span className="badge">Inactive</span>}
                   </td>
@@ -147,7 +157,7 @@ export async function PartVendors({ itemId, error }: { itemId: string; error?: s
             </div>
           </form>
         </details>
-      ) : (
+      ) : canAddVendors && (
         <Link href="/vendors/new" className="btn btn-secondary">
           New Vendor
         </Link>

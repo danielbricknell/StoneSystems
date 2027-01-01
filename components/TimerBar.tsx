@@ -27,7 +27,7 @@ type Shown = { href: string | null; title: string; since: string };
 // `timer` is what the server said when the page was made (`asOf`). The copy
 // kept for My Visits is refreshed in the background, so a newer one wins. On
 // My Visits itself the bar works from that copy alone, with or without signal.
-export function TimerBar({ timer, asOf }: { timer: Shown | null; asOf: string }) {
+export function TimerBar({ timer, asOf, timesheets }: { timer: Shown | null; asOf: string; timesheets: boolean }) {
   const onVisits = usePathname() === "/visits";
   const [pack, setPack] = useState<WorkPack | null>(null);
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
@@ -77,7 +77,7 @@ export function TimerBar({ timer, asOf }: { timer: Shown | null; asOf: string })
       <span className="timer-bar-dot" aria-hidden="true" />
       <span className="timer-bar-text">
         <span className="timer-bar-label">On the clock</span>
-        {onVisits ? (
+        {onVisits || (!shown.href && !timesheets) ? (
           <strong>{shown.title}</strong>
         ) : (
           <Link href={shown.href ?? "/time"}>{shown.title}</Link>

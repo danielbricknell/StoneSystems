@@ -7,28 +7,21 @@ import { isOn, type Access } from "./permission-rules";
 import { getAccess } from "./permissions";
 import { countNewNeeds } from "./need-records";
 import { prisma } from "./prisma";
-import { getSetting } from "./settings";
 
 export type Hub = { userId: string; access: Access; manages: boolean };
-
-/** Administrators always; everyone else once it's opened in Settings → Employee Hub. */
-export async function hubIsOpenTo(access: Access): Promise<boolean> {
-  return access.admin || (await getSetting("hub.openToEveryone"));
-}
 
 /** Sees and changes everyone's, not only their own. */
 export const managesHub = (access: Access): boolean => isOn(access, "hub");
 
-/** For the menus: whether it's open to them, and for managers how many needs are new. */
-export async function hubMenu(access: Access): Promise<{ open: boolean; needs: number }> {
-  const open = await hubIsOpenTo(access);
-  return { open, needs: open && managesHub(access) ? await countNewNeeds() : 0 };
+/** For the menus: how many needs are new, for who manages them. */
+export async function hubNewNeeds(access: Access): Promise<number> {
+  return managesHub(access) ? countNewNeeds() : 0;
 }
 
 async function loadHub(): Promise<Hub | null> {
   const { userId } = await requireSession();
   const access = await getAccess(userId);
-  return (await hubIsOpenTo(access)) ? { userId, access, manages: managesHub(access) } : null;
+  return isOn(access, "hubPage") ? { userId, access, manages: managesHub(access) } : null;
 }
 
 /** For pages: goes Home instead. */

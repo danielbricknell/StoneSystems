@@ -2,10 +2,11 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { updateVendor } from "../../actions";
 import { VendorForm } from "../../VendorForm";
-import { pageLevel } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
+import { pageAccess } from "@/lib/permissions";
 
 export default async function EditVendorPage({ params }: { params: { id: string } }) {
-  await pageLevel("customers", "edit");
+  await pageAccess((a) => isOn(a, "vendors") && allows(a, "customers", "edit"));
   const vendor = await prisma.vendor.findUnique({ where: { id: params.id } }).catch(() => null);
   if (!vendor) notFound();
 

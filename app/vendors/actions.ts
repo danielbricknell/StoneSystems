@@ -3,7 +3,8 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireLevel, requireOn } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
+import { requireAccess, requireOn } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
 import { makeDefaultVendor, readPrice, removePartVendor, savePartVendor } from "@/lib/part-vendors";
 import { BUNDLE_TYPE } from "@/lib/bundles";
@@ -28,15 +29,18 @@ function vendorData(formData: FormData) {
   };
 }
 
+// Editing vendors comes with editing customers, for who can open the page.
+const requireVendors = (level: "edit" | "delete") => requireAccess((a) => isOn(a, "vendors") && allows(a, "customers", level));
+
 export async function createVendor(formData: FormData) {
-  await requireLevel("customers", "edit");
+  await requireVendors("edit");
   const vendor = await prisma.vendor.create({ data: vendorData(formData) });
   refresh();
   redirect(formData.get("another") ? `/vendors/new?saved=${vendor.id}` : `/vendors/${vendor.id}`);
 }
 
 export async function updateVendor(vendorId: string, formData: FormData) {
-  await requireLevel("customers", "edit");
+  await requireVendors("edit");
   await prisma.vendor.update({ where: { id: vendorId }, data: vendorData(formData) });
   refresh();
   redirect(`/vendors/${vendorId}`);
@@ -44,7 +48,7 @@ export async function updateVendor(vendorId: string, formData: FormData) {
 
 // Inactive vendors leave the dropdowns; their parts and expenses stay.
 export async function setVendorActive(vendorId: string, active: boolean) {
-  await requireLevel("customers", "edit");
+  await requireVendors("edit");
   await prisma.vendor.update({ where: { id: vendorId }, data: { active } });
   refresh();
 }
@@ -52,7 +56,7 @@ export async function setVendorActive(vendorId: string, active: boolean) {
 // Only for a vendor entered by mistake. The database refuses it too if a part
 // (even one it was taken off, which still has its prices) or expense uses it.
 export async function deleteVendor(vendorId: string) {
-  await requireLevel("customers", "delete");
+  await requireVendors("delete");
   const { _count } = await prisma.vendor.findUniqueOrThrow({
     where: { id: vendorId },
     include: { _count: { select: { parts: true, expenses: true } } },
@@ -74,20 +78,20 @@ function contactData(formData: FormData) {
 }
 
 export async function addVendorContact(vendorId: string, formData: FormData) {
-  await requireLevel("customers", "edit");
+  await requireVendors("edit");
   await prisma.vendorContact.create({ data: { vendorId, ...contactData(formData) } });
   revalidatePath("/vendors", "layout");
 }
 
 export async function updateVendorContact(vendorId: string, contactId: string, formData: FormData) {
-  await requireLevel("customers", "edit");
+  await requireVendors("edit");
   await prisma.vendorContact.update({ where: { id: contactId, vendorId }, data: contactData(formData) });
   revalidatePath("/vendors", "layout");
   redirect(`/vendors/${vendorId}`);
 }
 
 export async function deleteVendorContact(vendorId: string, contactId: string) {
-  await requireLevel("customers", "edit");
+  await requireVendors("edit");
   await prisma.vendorContact.delete({ where: { id: contactId, vendorId } });
   revalidatePath("/vendors", "layout");
   redirect(`/vendors/${vendorId}`);

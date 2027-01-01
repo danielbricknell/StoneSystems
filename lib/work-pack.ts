@@ -4,7 +4,7 @@
 
 import { prisma } from "./prisma";
 import { loadAccess } from "./load-access";
-import { allows } from "./permission-rules";
+import { allows, isOn } from "./permission-rules";
 import { WITH_WORK, requestTitle, workTitle } from "./time-work";
 import { getSetting, type OfflineSettings } from "./settings";
 import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
@@ -47,6 +47,9 @@ export type WorkPack = {
   window: { from: string; to: string }; // Eastern calendar dates, inclusive
   refreshMinutes: number;
   keepOffline?: boolean; // set by the endpoint
+  // Missing in copies saved by older versions: yes.
+  canTrackTime?: boolean;
+  canEditTime?: boolean;
   // My time entry that's clocked in right now, if any. Without a job it's on a
   // request, or under a category; jobTitle is then the request's title or the category.
   openEntry: { id: string; jobId: string | null; requestId?: string | null; jobTitle: string; clockIn: string; resumeGeneral?: boolean } | null;
@@ -94,7 +97,8 @@ export async function buildWorkPack(
     include: WITH_WORK,
   });
 
-  const fullInfo = allows(await loadAccess(user.userId), "customers", "view");
+  const access = await loadAccess(user.userId);
+  const fullInfo = allows(access, "customers", "view");
   const phone = (value: string | null) => (config.includePhones && fullInfo ? value : null);
   const email = (value: string | null) => (fullInfo ? value : null);
 
@@ -148,6 +152,8 @@ export async function buildWorkPack(
     generatedAt: now.toISOString(),
     window: { from, to },
     refreshMinutes: config.refreshMinutes,
+    canTrackTime: allows(access, "time", "own_timers"),
+    canEditTime: allows(access, "time", "own"),
     openEntry: open
       ? {
           id: open.id,
@@ -155,10 +161,11 @@ export async function buildWorkPack(
           requestId: open.requestId,
           jobTitle: workTitle(open),
           clockIn: open.clockIn.toISOString(),
-          resumeGeneral: open.resumeGeneral,
+          resumeGeneral: open.resumeGeneral && allows(access, "time", "own_timers"),
         }
       : null,
-    visits: appointments.filter(hasDate).map((a): WorkPackVisit => {
+    // Nothing for who can't open My Visits.
+    visits: !isOn(access, "visits") ? [] : appointments.filter(hasDate).map((a): WorkPackVisit => {
       const { job } = a;
       return {
         ...booking(a),
