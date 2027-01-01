@@ -194,3 +194,5 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
   aren't yet. Pay periods, once: November 1-30 is approved, the half months since November 1 are "Ready to process". Nobody has additional pay in
   November, and breaks are unpaid. Jobber is removing its Approve timesheets and Confirm payroll tabs; both move to Pay period (hours, breaks and
   additional pay per person, one Approve pay period button). Our Approve time does the same per person, for any dates.
+  Not built: a Pay period tab. We had one (#26), and it was replaced by Approve time on December 24 because the client asked for approval by person
+  (`docs/superpowers/specs/2026-12-24-timesheets-by-person-design.md`). Only bring it back if the client wants it.
