@@ -183,3 +183,6 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
   invoice, or none of their own when that's the default. Jobber's invoices are mostly Net 15 while our Settings may still say Net 30:
   set the default to Net 15 before the first copy after merging, then check the Testing page.
   Team permissions (#82) is live and merged into this branch; the terms of a customer show only to people who may see invoices.
+  **Checked on the live site the same day (#83 is live):** the default was already Net 15. Jobber gives `invoiceNet`. 14 invoices compared, a draft among
+  them: terms and due dates are the same as in Jobber, and customers on Net 30, Net 7 and due upon receipt got those as their own. Jobber differences
+  left: none.
