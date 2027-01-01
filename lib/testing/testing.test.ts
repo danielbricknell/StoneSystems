@@ -158,6 +158,8 @@ test("hours: on a job or in a category, and compared in minutes", () => {
   assert.equal(mapTime({ ...entry, label: "Shop work", timeSheetCategory: "CUSTOM" }, null).category, "Shop work");
   assert.equal(mapTime({ ...entry, timeSheetCategory: null }, null).category, "General");
   const onJob = mapTime(entry, "job-id");
+  assert.equal(onJob.onVisit, false, "no title of a visit: only on the job");
+  assert.deepEqual([mapTime({ ...entry, label: "Panel batteries" }, "job-id").onVisit, mapTime({ ...entry, label: "Shop work" }, null).onVisit], [true, false]);
   assert.deepEqual([onJob.jobId, onJob.category, onJob.approvalStatus, onJob.laborRate], ["job-id", null, "approved", 25]);
   assert.equal(mapTime({ ...entry, endAt: null }, null).clockOut.toISOString(), "2026-12-21T14:30:20.000Z", "worked out from how long it was");
   const ours = { clockIn: new Date(entry.startAt), clockOut: new Date(entry.endAt), breakMinutes: null };

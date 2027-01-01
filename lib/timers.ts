@@ -41,7 +41,7 @@ export async function createTimer(
 ) {
   const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { laborCostPerHour: true } });
   return tx.timeEntry.create({
-    data: { userId, ...work, billable: work.jobId !== null, laborRate: user.laborCostPerHour, clockIn, ...extra },
+    data: { userId, ...work, billable: work.jobId !== null, onVisit: work.jobId !== null, laborRate: user.laborCostPerHour, clockIn, ...extra },
   });
 }
 

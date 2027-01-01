@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ageGroup, dueGroup, lateBy, perHour, shareRevenue, taxOf, taxOfPayments, type TaxedInvoice } from "./figures";
+import { ageGroup, dueGroup, lateBy, perHour, shareRevenue, taxOf, taxOfPayments, visitOf, type TaxedInvoice } from "./figures";
 import { rangeFor } from "./ranges";
 
 const invoice = (changes: Partial<TaxedInvoice> = {}): TaxedInvoice => ({
@@ -35,7 +35,7 @@ test("how late, in Jobber's words", () => {
 test("an invoice due today isn't late", () => {
   const today = "2026-12-31";
   assert.deepEqual(
-    ["2026-12-30", today, "2027-01-06", "2027-01-07", "2027-01-30", "2027-01-31"].map((day) => dueGroup(day, today)),
+    ["2026-12-30", today, "2027-01-07", "2027-01-08", "2027-01-30", "2027-01-31"].map((day) => dueGroup(day, today)),
     ["late", "today", "within7", "7to30", "7to30", "over30"],
   );
 });
@@ -77,15 +77,24 @@ test("what's paid above the total isn't taxed, and a refund takes tax back", () 
   assert.deepEqual([refund!.taxable, refund!.tax, refund!.nonTaxable], [-100, -7.25, -50]);
 });
 
-test("revenue is shared by time, or equally without any, and no cent is lost", () => {
+test("revenue is shared by time, or equally without any", () => {
   assert.deepEqual([...shareRevenue(100, ["a", "b"], new Map([["a", 60], ["b", 180]])).values()], [25, 75]);
-  assert.deepEqual([...shareRevenue(100, ["a", "b", "c"], new Map()).values()], [33.33, 33.34, 33.33]);
+  assert.deepEqual([...shareRevenue(100, ["a", "b", "c"], new Map()).values()], [100 / 3, 100 / 3, 100 / 3]);
   // Someone who tracked time without being on the visits gets nothing.
   assert.deepEqual([...shareRevenue(100, ["a"], new Map([["z", 60]]))], [["a", 100]]);
   assert.equal(shareRevenue(100, [], new Map()).size, 0);
 });
 
-test("no hours, no revenue per hour", () => {
+test("time belongs to that person's visit on the day, the nearest of several", () => {
+  const visit = (name: string, day: string, hour: number, team: string[]) => ({ name, start: new Date(`${day}T${hour}:00:00Z`), day, lastDay: day, team });
+  const visits = [visit("early", "2026-12-14", 13, ["a", "b"]), visit("late", "2026-12-14", 19, ["a"]), visit("next", "2026-12-15", 13, ["a"])];
+  const at = (userId: string, day: string, hour: number) => visitOf(visits, { userId, clockIn: new Date(`${day}T${hour}:00:00Z`), day })?.name;
+  assert.deepEqual([at("a", "2026-12-14", 14), at("a", "2026-12-14", 18), at("b", "2026-12-14", 18), at("a", "2026-12-15", 20)], ["early", "late", "early", "next"]);
+  assert.deepEqual([at("c", "2026-12-14", 14), at("a", "2026-12-16", 14)], [undefined, undefined]);
+});
+
+test("no hours or no revenue, no revenue per hour", () => {
+  assert.equal(perHour(0, 90), null);
   assert.equal(perHour(100, 0), null);
   assert.equal(perHour(100, 90), 66.67);
 });

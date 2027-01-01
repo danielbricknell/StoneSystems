@@ -22,7 +22,7 @@ function show(value: Cell | undefined, kind?: Kind): string {
     case "perHour":
       return `${money(n)}/hr`;
     case "minutes":
-      return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+      return `${Math.floor(Math.round(n) / 60)}:${String(Math.round(n) % 60).padStart(2, "0")}`;
     case "hours":
       return (n / 60).toFixed(2);
     case "lateBy":
