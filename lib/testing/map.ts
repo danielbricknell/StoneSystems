@@ -7,7 +7,7 @@ import type { JobBilling } from "../recurring-billing";
 import { NO_DATE } from "../visits";
 import { startOfBusinessDay, businessDateString, addCalendarDays, toBusinessDateTimeInput } from "../time";
 import { lineAmount, totalsFor, type Pricing } from "../totals";
-import { GENERAL } from "../time-work";
+import { BREAK, GENERAL } from "../time-work";
 import { REPEAT_UNITS, storedSchedule, type VisitSchedule } from "../recurrence";
 
 export type JobberLine = {
@@ -302,7 +302,7 @@ export function mapPayments(records: JobberPayment[]) {
   });
 }
 
-const CATEGORY_NAMES: Record<string, string> = { BREAK: "Break", DRIVING: "Driving", OFFICE: "Office", SUPPLIES: "Supplies", GENERAL };
+const CATEGORY_NAMES: Record<string, string> = { BREAK, DRIVING: "Driving", OFFICE: "Office", SUPPLIES: "Supplies", GENERAL };
 
 export function mapTime(
   entry: Pick<JobberTime, "startAt" | "endAt" | "finalDuration" | "label" | "timeSheetCategory" | "note" | "labourRate" | "approved">,
@@ -313,6 +313,8 @@ export function mapTime(
   return {
     jobId,
     requestId: jobId ? null : requestId,
+    // Time on a visit carries the visit's title; time put on the job by hand has none.
+    onVisit: !!jobId && !!entry.label?.trim(),
     category: jobId || requestId ? null : CATEGORY_NAMES[entry.timeSheetCategory ?? ""] ?? (entry.label?.trim() || GENERAL),
     clockIn,
     clockOut: entry.endAt ? new Date(entry.endAt) : new Date(clockIn.getTime() + entry.finalDuration * 1000),

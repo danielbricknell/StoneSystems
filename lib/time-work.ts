@@ -4,6 +4,9 @@
 // (it isn't one of the categories in Settings), because timers fall back to it.
 export const GENERAL = "General";
 
+// Breaks tracked as time, as Jobber names them. They aren't counted as hours worked.
+export const BREAK = "Break";
+
 /** What time is for: a job, a request (its assessment) or a category. Always one of the three. */
 export type Work = { jobId: string | null; requestId: string | null; category: string | null };
 
