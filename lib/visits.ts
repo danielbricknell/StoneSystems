@@ -92,6 +92,22 @@ export function visitStart(visit: AnyVisitTimes): string {
   return visit.allDay ? `${formatDate(visit.startTime)}, Anytime` : formatDateTime(visit.startTime);
 }
 
+/** A visit's date, and its time to show underneath (none when unscheduled). */
+export type VisitLines = { date: string; time?: string };
+
+/** visitWhen on two lines: "Dec 30, 2026" and "9:00 AM – 5:00 PM" */
+export function visitWhenLines(visit: AnyVisitTimes): VisitLines {
+  if (!hasDate(visit)) return { date: "Unscheduled" };
+  const last = oneDay(visit) ? "" : ` – ${formatDate(visit.endTime)}`;
+  return { date: `${formatDate(visit.startTime)}${last}`, time: visitHours(visit) };
+}
+
+/** visitStart on two lines: "Dec 30, 2026" and "9:00 AM" */
+export function visitStartLines(visit: AnyVisitTimes): VisitLines {
+  if (!hasDate(visit)) return { date: "To be scheduled" };
+  return { date: formatDate(visit.startTime), time: visit.allDay ? "Anytime" : formatTime(visit.startTime) };
+}
+
 export function visitEnd(visit: VisitTimes): string {
   return visit.allDay ? `${formatDate(visit.endTime)}, Anytime` : formatDateTime(visit.endTime);
 }

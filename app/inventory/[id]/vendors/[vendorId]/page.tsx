@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { money } from "@/lib/money";
 import { NEWEST_FIRST } from "@/lib/part-vendors";
-import { formatDateTime } from "@/lib/time";
+import { DateWithTime } from "@/components/DateWithTime";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { VENDOR_ERRORS } from "@/components/PartVendors";
 import { takeOffPart, updatePartVendor } from "@/app/vendors/actions";
@@ -96,7 +96,7 @@ export default async function PartVendorPage({
                 {link.prices.map((price) => (
                   <tr key={price.id}>
                     <td className="num">{price.price ? money(price.price) : "Cleared"}</td>
-                    <td className="nowrap">{formatDateTime(price.setAt)}</td>
+                    <td className="nowrap"><DateWithTime at={price.setAt} /></td>
                     <td>{price.setBy.fullName}</td>
                   </tr>
                 ))}

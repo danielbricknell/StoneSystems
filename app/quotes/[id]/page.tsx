@@ -8,6 +8,7 @@ import { money } from "@/lib/money";
 import { countedLines, totalsFooter, totalsFor } from "@/lib/totals";
 import { quoteStatusLabel } from "@/lib/work-status";
 import { getSetting } from "@/lib/settings";
+import { DateWithTime } from "@/components/DateWithTime";
 import { formatDate, formatDateTime } from "@/lib/time";
 import { LineItemForm } from "@/components/LineItemForm";
 import { LineItemsTable } from "@/components/LineItemsTable";
@@ -315,7 +316,7 @@ export default async function QuoteDetailPage({
               <tbody>
                 {quote.emails.map((sent) => (
                   <tr key={sent.id}>
-                    <td className="nowrap">{formatDateTime(sent.createdAt)}</td>
+                    <td className="nowrap"><DateWithTime at={sent.createdAt} /></td>
                     <td className="cell-text">
                       {/* The shared name lets only one be open at a time. */}
                       <details name="quote-emails">

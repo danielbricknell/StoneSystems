@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { WITH_TEAM, teamNames, visitStart } from "@/lib/visits";
+import { WITH_TEAM, teamNames, visitStartLines } from "@/lib/visits";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
@@ -8,6 +8,7 @@ import { invoiceBalance, invoiceDisplayStatus, invoiceIsOwed, invoicePaid, invoi
 import { termsFor, termsLabel } from "@/lib/payment-terms";
 import { getSetting } from "@/lib/settings";
 import { totalsFor } from "@/lib/totals";
+import { VisitDate } from "@/components/DateWithTime";
 import { formatDate, formatDateTime } from "@/lib/time";
 import {
   JOB_STATUS_TONES,
@@ -466,7 +467,7 @@ export default async function CustomerDetailPage({
                   <tbody>
                     {schedule.map(({ visit, job }) => (
                       <tr key={visit.id}>
-                        <td className="nowrap">{visitStart(visit)}</td>
+                        <td className="nowrap"><VisitDate lines={visitStartLines(visit)} /></td>
                         <td className="cell-text">
                           <Link href={`/jobs/${job.id}`} className="row-link">
                             {job.title}

@@ -1043,6 +1043,11 @@ tr:last-child td {
   }
 }
 
+/* The time under a date (components/DateWithTime). */
+.date-time {
+  display: block;
+}
+
 /* Any screen size: dates, times and durations never split across lines. */
 td.nowrap,
 th.nowrap {

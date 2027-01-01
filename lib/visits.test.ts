@@ -1,7 +1,7 @@
 // Run: npx tsx --test lib/*.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readVisitTimes, shiftVisit, usualHours, visitHours, visitWhen, type VisitTimes } from "./visits";
+import { readVisitTimes, shiftVisit, usualHours, visitHours, visitStartLines, visitWhen, visitWhenLines, type VisitTimes } from "./visits";
 import { visitIsLate } from "./work-status";
 
 const read = (start: string | null, end: string | null, anytime = false) =>
@@ -51,4 +51,16 @@ test("a moved Anytime visit stays Anytime, over the same number of days", () => 
 test("usual hours come from Settings and stay within the day", () => {
   assert.deepEqual(usualHours({ visitStart: "08:00", visitMinutes: 120 }), { start: "08:00", end: "10:00" });
   assert.deepEqual(usualHours({ visitStart: "20:00", visitMinutes: 600 }), { start: "20:00", end: "23:59" });
+});
+
+test("in tables the date and the time are on two lines", () => {
+  const none = { startTime: null, endTime: null, allDay: false };
+  const day = read("2026-12-30T09:00", "2026-12-30T17:00", false);
+  assert.deepEqual(visitWhenLines(day), { date: "Dec 30, 2026", time: "9:00 AM – 5:00 PM" });
+  assert.deepEqual(visitStartLines(day), { date: "Dec 30, 2026", time: "9:00 AM" });
+  const two = read("2026-12-30", "2026-12-31", true);
+  assert.deepEqual(visitWhenLines(two), { date: "Dec 30, 2026 – Dec 31, 2026", time: "Anytime" });
+  assert.deepEqual(visitStartLines(two), { date: "Dec 30, 2026", time: "Anytime" });
+  assert.deepEqual(visitWhenLines(none), { date: "Unscheduled" });
+  assert.deepEqual(visitStartLines(none), { date: "To be scheduled" });
 });

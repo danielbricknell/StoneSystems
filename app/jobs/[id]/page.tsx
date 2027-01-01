@@ -44,8 +44,9 @@ import { toNumber, totalsFooter, totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, invoiceStatusLabel, jobListStatus, jobStatusLabel, jobTypeLabel, visitIsLate, visitIsOpen, visitIsUnscheduled } from "@/lib/work-status";
 import { LineItemForm } from "@/components/LineItemForm";
 import { getSetting } from "@/lib/settings";
+import { VisitDate } from "@/components/DateWithTime";
 import { businessDateString, formatCalendarDate, formatDate, formatDateTime } from "@/lib/time";
-import { WITH_TEAM, hasDate, teamNames, usualHours, visitEnd, visitStart, visitWhen } from "@/lib/visits";
+import { WITH_TEAM, hasDate, teamNames, usualHours, visitEnd, visitStart, visitWhenLines } from "@/lib/visits";
 import { TeamPicker } from "@/components/TeamPicker";
 import { VisitTimeFields } from "@/components/VisitTimeFields";
 import { getAccess, pageLevel } from "@/lib/permissions";
@@ -407,7 +408,7 @@ export default async function JobDetailPage({
                   const done = visit.status === "done";
                   return (
                     <tr key={visit.id}>
-                      <td className="nowrap">{visitWhen(visit)}</td>
+                      <td className="nowrap"><VisitDate lines={visitWhenLines(visit)} /></td>
                       <td className="cell-text">{teamNames(visit.team)}</td>
                       <td className="cell-text">{visit.instructions ?? "—"}</td>
                       <td>
