@@ -3409,3 +3409,22 @@ div.workflow-card:hover {
   padding: 0.3rem 0.5rem;
   font-size: var(--text-base);
 }
+
+/* ---- Permissions on a team member's page ---- */
+.permissions { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 0.9rem; }
+.permission-switch { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; }
+.permission-switch input, .preset-name input { margin-top: 0.2rem; flex: none; }
+.permission-switch .meta, .permission-row .meta { display: block; }
+.preset-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+@media (max-width: 700px) { .preset-cards { grid-template-columns: 1fr; } }
+.preset-card { border: 1px solid var(--border, #d5dae1); border-radius: 8px; padding: 0.8rem; cursor: pointer; }
+.preset-card:hover { background: rgba(37, 105, 176, 0.06); }
+.preset-card.chosen { border-color: #2569b0; box-shadow: inset 0 0 0 1px #2569b0; }
+.preset-card ul { margin: 0.2rem 0 0.6rem; padding-left: 1.1rem; font-size: 0.86rem; }
+.preset-name { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+.permission-list > summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
+.permission-list > .permission-switch, .permission-row { padding: 0.8rem 0; border-top: 1px solid var(--border, #d5dae1); }
+.permission-row select { max-width: 26rem; }
+.permission-row select:disabled { opacity: 0.55; }
+.permission-menu { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.5rem; }
+.plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }

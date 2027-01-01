@@ -1,12 +1,15 @@
 import Link from "next/link";
+import { accessLabel, readPermissions } from "@/lib/permission-rules";
 import { prisma } from "@/lib/prisma";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
+import { pageAdmin } from "@/lib/permissions";
 
 export default async function UsersPage({ searchParams }: { searchParams: { saved?: string } }) {
+  await pageAdmin();
   const users = await prisma.user.findMany({
     where: { email: { not: SYSTEM_USER_EMAIL } },
     orderBy: { fullName: "asc" },
-    include: { role: true, depot: true },
+    include: { depot: true },
   });
 
   return (
@@ -31,7 +34,7 @@ export default async function UsersPage({ searchParams }: { searchParams: { save
           <thead>
             <tr>
               <th>Name</th>
-              <th>Role</th>
+              <th>Permissions</th>
               <th>Office</th>
               <th>Email</th>
               <th>Status</th>
@@ -45,7 +48,7 @@ export default async function UsersPage({ searchParams }: { searchParams: { save
                     {user.fullName}
                   </Link>
                 </td>
-                <td>{user.role.name}</td>
+                <td>{accessLabel({ admin: user.isAdmin, permissions: readPermissions(user.permissions) })}</td>
                 <td>{user.depot.name}</td>
                 <td>{user.email}</td>
                 <td>

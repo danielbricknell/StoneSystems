@@ -5,8 +5,10 @@ import { TaxRateField } from "@/components/TaxRateField";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { AddressField } from "../../../AddressField";
 import { deleteProperty, updateProperty } from "../../../actions";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function EditPropertyPage({ params }: { params: { id: string; propertyId: string } }) {
+  await pageLevel("customers", "edit");
   const property = await prisma.property
     .findFirst({
       where: { id: params.propertyId, customerId: params.id },

@@ -87,7 +87,7 @@ async function main() {
     create: {
       fullName: "System",
       email: SYSTEM_USER_EMAIL,
-      roleId: adminRole.id,
+      roleId: adminRole.id, isAdmin: true,
       depotId: depot.id,
     },
   });
@@ -106,7 +106,7 @@ async function main() {
         fullName: "Admin",
         email: DEFAULT_ADMIN_EMAIL,
         passwordHash: await bcrypt.hash(DEFAULT_ADMIN_PASSWORD, 10),
-        roleId: adminRole.id,
+        roleId: adminRole.id, isAdmin: true,
         depotId: depot.id,
       },
     });

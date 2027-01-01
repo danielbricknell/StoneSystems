@@ -9,6 +9,8 @@ import { money, unitMoney } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
 import { PartVendors } from "@/components/PartVendors";
+import { getAccess, pageAccess } from "@/lib/permissions";
+import { isOn } from "@/lib/permission-rules";
 
 export default async function InventoryItemPage({
   params,
@@ -17,6 +19,8 @@ export default async function InventoryItemPage({
   params: { id: string };
   searchParams: Record<string, string | undefined>;
 }) {
+  const session = await pageAccess((a) => isOn(a, "products") || isOn(a, "stock"));
+  const access = await getAccess(session.userId);
   const [item, depots] = await Promise.all([
     // A malformed id isn't a valid uuid; treat it as not found.
     prisma.inventoryItem.findUnique({ where: { id: params.id } }).catch(() => null),
@@ -59,8 +63,10 @@ export default async function InventoryItemPage({
             action={updateInventoryItem.bind(null, item.id)}
             submitLabel="Save Changes"
             error={searchParams.error}
+            canEditItem={isOn(access, "products")}
+            canCount={isOn(access, "stock")}
           />
-          <PartVendors itemId={item.id} error={searchParams.vendorError} />
+          {isOn(access, "products") && <PartVendors itemId={item.id} error={searchParams.vendorError} />}
         </>
       )}
     </main>

@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { money } from "@/lib/money";
 import { ListFilters } from "@/components/ListFilters";
 import { ListHeading, ListOverview, ShowMore, SortHeader, isFiltered } from "@/components/ListParts";
@@ -18,14 +16,15 @@ import {
 import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
 import { formatCalendarDate, startOfBusinessDay } from "@/lib/time";
 import { toNumber } from "@/lib/totals";
+import { can, pageLevel } from "@/lib/permissions";
 
 const PATH = "/expenses";
 
 // Money spent, after Jobber's Expenses page. People who may see the figures
 // see everyone's; others see what they entered.
 export default async function ExpensesPage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await requireSession();
-  const seesAll = await hasPermission(session.userId, "view_financials");
+  const session = await pageLevel("expenses", "own");
+  const seesAll = await can(session.userId, "expenses", "all");
   const expenses = await prisma.expense.findMany({
     where: seesAll ? {} : { enteredBy: session.userId },
     orderBy: [{ spentOn: "desc" }, { createdAt: "desc" }],

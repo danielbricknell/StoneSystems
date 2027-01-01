@@ -9,6 +9,8 @@
 import { visitsChanged } from "./job-billing";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { loadAccess } from "./load-access";
+import { allows } from "./permission-rules";
 import { formatDateTime } from "./time";
 import { onJob, onRequest } from "./time-work";
 import { CLOCK_TOLERANCE_MS, GENERAL_WORK, createTimer, joinReasons, lockTimers, openTimers, switchTimer } from "./timers";
@@ -106,6 +108,12 @@ export function changeTime(at: string, now: Date): { time: Date; problem: string
 
 async function applyOne(userId: string, change: FieldChange, now: Date): Promise<ChangeResult> {
   const { id } = change;
+  const access = await loadAccess(userId);
+  const allowed =
+    change.type === "note" ? allows(access, "notes", "edit")
+    : change.type === "visit-status" || change.type === "assessment-status" ? allows(access, "schedule", "complete_own")
+    : allows(access, "time", "own_timers");
+  if (!allowed) return { id, status: "rejected", message: "You don't have permission to do that." };
   if (change.userId !== userId) {
     return { id, status: "rejected", message: "This change was made by someone else." };
   }

@@ -1,3 +1,4 @@
+import { allows, inMenu, isOn, type Access, type Menu } from "@/lib/permission-rules";
 import type { ReactNode } from "react";
 
 // The app's pages and their icons, shared by the desktop sidebar, the phone
@@ -124,56 +125,41 @@ export type IconName = keyof typeof PATHS;
 export const icon = (name: IconName, size = 18) => svg(PATHS[name], size);
 
 // Team and Settings live in the gear menu (top right), as in Jobber.
-export function groupsFor(isFieldTech: boolean, isAdmin = false): NavItem[][] {
-  if (isFieldTech) {
-    return [
-      [
-        { href: "/", label: "Home", icon: icon("home") },
-        { href: "/schedule", label: "Schedule", icon: icon("schedule") },
-        { href: "/visits", label: "My Visits", icon: icon("visits") },
-      ],
-      [
-        { href: "/jobs", label: "Jobs", icon: icon("jobs") },
-        { href: "/expenses", label: "Expenses", icon: icon("expenses") },
-        { href: "/time", label: "Timesheets", icon: icon("time") },
-      ],
-    ];
-  }
+export function groupsFor(access: Access): NavItem[][] {
+  const item = (href: string, label: string, name: IconName, shown = true) => (shown ? [{ href, label, icon: icon(name) }] : []);
   return [
+    [...item("/", "Home", "home"), ...item("/schedule", "Schedule", "schedule"), ...item("/visits", "My Visits", "visits")],
     [
-      { href: "/", label: "Home", icon: icon("home") },
-      { href: "/schedule", label: "Schedule", icon: icon("schedule") },
-      { href: "/visits", label: "My Visits", icon: icon("visits") },
+      ...item("/customers", "Customers", "customers", inMenu(access, "customers") && allows(access, "customers", "view")),
+      ...item("/service-requests", "Requests", "requests", inMenu(access, "requests")),
+      ...item("/quotes", "Quotes", "quotes", inMenu(access, "quotes")),
+      ...item("/jobs", "Jobs", "jobs", inMenu(access, "jobs")),
+      ...item("/invoices", "Invoices", "invoices", inMenu(access, "invoices")),
+      ...item("/payments", "Payments", "payments", isOn(access, "paymentsPage")),
     ],
     [
-      { href: "/customers", label: "Customers", icon: icon("customers") },
-      { href: "/service-requests", label: "Requests", icon: icon("requests") },
-      { href: "/quotes", label: "Quotes", icon: icon("quotes") },
-      { href: "/jobs", label: "Jobs", icon: icon("jobs") },
-      { href: "/invoices", label: "Invoices", icon: icon("invoices") },
-      { href: "/payments", label: "Payments", icon: icon("payments") },
+      ...item("/inventory", "Inventory", "inventory", isOn(access, "pricing")),
+      ...item("/vendors", "Vendors", "vendors", inMenu(access, "customers") && allows(access, "customers", "view")),
+      ...item("/expenses", "Expenses", "expenses", allows(access, "expenses", "own")),
+      ...item("/time", "Timesheets", "time", allows(access, "time", "own_timers")),
+      ...item("/reports", "Reports", "reports", isOn(access, "reports")),
+      ...item("/offices", "Offices", "depots", allows(access, "offices", "view")),
+      ...item("/testing", "Testing", "testing", access.admin), // TESTING
     ],
-    [
-      { href: "/inventory", label: "Inventory", icon: icon("inventory") },
-      { href: "/vendors", label: "Vendors", icon: icon("vendors") },
-      { href: "/expenses", label: "Expenses", icon: icon("expenses") },
-      { href: "/time", label: "Timesheets", icon: icon("time") },
-      { href: "/reports", label: "Reports", icon: icon("reports") },
-      { href: "/offices", label: "Offices", icon: icon("depots") },
-      ...(isAdmin ? [{ href: "/testing", label: "Testing", icon: icon("testing") }] : []), // TESTING
-    ],
-  ];
+  ].filter((group) => group.length > 0);
 }
 
 // What "Create" offers: the menu at the top of the sidebar on a computer, the
 // round "+" button on a phone.
-export const CREATE_ITEMS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/customers/new", label: "Customer", icon: "customers" },
-  { href: "/service-requests/new", label: "Request", icon: "requests" },
-  { href: "/quotes/new", label: "Quote", icon: "quotes" },
-  { href: "/jobs/new", label: "Job", icon: "jobs" },
-  { href: "/invoices/new", label: "Invoice", icon: "invoices" },
+const CREATE_ITEMS: { href: string; label: string; icon: IconName; area: Menu }[] = [
+  { href: "/customers/new", label: "Customer", icon: "customers", area: "customers" },
+  { href: "/service-requests/new", label: "Request", icon: "requests", area: "requests" },
+  { href: "/quotes/new", label: "Quote", icon: "quotes", area: "quotes" },
+  { href: "/jobs/new", label: "Job", icon: "jobs", area: "jobs" },
+  { href: "/invoices/new", label: "Invoice", icon: "invoices", area: "invoices" },
 ];
+
+export const createItemsFor = (access: Access) => CREATE_ITEMS.filter(({ area }) => allows(access, area, "edit"));
 
 // Jobber's mobile app tabs along the bottom of the screen. Everything else
 // is under More.

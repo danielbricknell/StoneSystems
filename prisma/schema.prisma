@@ -183,6 +183,10 @@ model User {
   // What an hour of this person's time costs the business (pay, tool
   // allowance and so on). Used for labor cost on jobs.
   laborCostPerHour Decimal? @map("labor_cost_per_hour") @db.Decimal(10, 2)
+  // Administrators may do everything; for others it's their own list
+  // (lib/permission-rules.ts). The role is only kept as it was.
+  isAdmin          Boolean  @default(false) @map("is_admin")
+  permissions      Json?
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

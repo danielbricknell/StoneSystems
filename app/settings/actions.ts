@@ -4,7 +4,6 @@ import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
-import { isAdminRole } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { disconnect, fetchCompanyName, getConnection } from "@/lib/qbo";
 import { syncItemsFromQuickBooks } from "@/lib/qbo-items";
@@ -12,12 +11,8 @@ import { syncPaymentsFromQuickBooks } from "@/lib/qbo-payments";
 import { DELETE_INVENTORY_PHRASE, getSetting, lockTaxRates, setSetting } from "@/lib/settings";
 import { NUMBERED, nextNumber, setNextNumber } from "@/lib/record-numbers";
 import { runBackup } from "@/lib/backup";
+import { requireAdmin } from "@/lib/permissions";
 
-async function requireAdmin() {
-  const session = await requireSession();
-  if (!isAdminRole(session.roleName)) throw new Error("Only admins can change settings.");
-  return session;
-}
 
 // ---- QuickBooks connection --------------------------------------------------
 

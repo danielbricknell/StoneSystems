@@ -1,7 +1,10 @@
-type Option = { id: string; name: string };
-type UserValues = { fullName: string; email: string; phone: string | null; roleId: string; depotId: string; laborCostPerHour: number | null };
+import type { Access } from "@/lib/permission-rules";
+import { PermissionFields } from "./PermissionFields";
 
-export function UserFields({ user, roles, depots }: { user?: UserValues; roles: Option[]; depots: Option[] }) {
+type Option = { id: string; name: string };
+type UserValues = { fullName: string; email: string; phone: string | null; depotId: string; laborCostPerHour: number | null };
+
+export function UserFields({ user, depots, access, self }: { user?: UserValues; depots: Option[]; access: Access; self?: boolean }) {
   return (
     <>
       <div className="field">
@@ -26,16 +29,6 @@ export function UserFields({ user, roles, depots }: { user?: UserValues; roles: 
           required={!user}
           minLength={8}
         />
-      </div>
-      <div className="field">
-        <label htmlFor="roleId">Role *</label>
-        <select id="roleId" name="roleId" required defaultValue={user?.roleId}>
-          {roles.map((role) => (
-            <option key={role.id} value={role.id}>
-              {role.name}
-            </option>
-          ))}
-        </select>
       </div>
       <div className="field">
         <label htmlFor="depotId">Home Office *</label>
@@ -63,6 +56,7 @@ export function UserFields({ user, roles, depots }: { user?: UserValues; roles: 
           jobs, to people who can see the figures. A change counts for time logged from then on.
         </span>
       </div>
+      <PermissionFields access={access} self={self} />
     </>
   );
 }

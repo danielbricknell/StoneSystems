@@ -6,10 +6,12 @@ import { sideBySide } from "@/lib/testing/check";
 import { statusOf } from "@/lib/testing/labels";
 import { updateFindings } from "../actions";
 import { StatusFields } from "../StatusForm";
+import { pageAdmin } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
 export default async function FindingPage({ params, searchParams }: { params: { id: string }; searchParams: Record<string, string | undefined> }) {
+  await pageAdmin();
   if (!/^[0-9a-f-]{36}$/.test(params.id)) notFound();
   const finding = await prisma.testingFinding.findUnique({ where: { id: params.id }, include: { notes: { orderBy: { createdAt: "asc" } } } });
   if (!finding) notFound();

@@ -5,6 +5,7 @@
 // Only a copy that read everything marks records as gone from Jobber, and
 // then deletes them here (remove.ts).
 
+import { PRESETS } from "../permission-rules";
 import { matchRecurring } from "./recurring";
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
@@ -126,7 +127,7 @@ const users: Stage<JobberUser> = {
       if (!role || !depot) return { problem: "Stone Systems needs an office and the Field Tech role first." };
       const made = await tx.user.create({
         // No password: they can't sign in until someone sets them up.
-        data: { fullName: user.name.full, email, phone: user.phone?.friendly ?? null, roleId: role.id, depotId: depot.id, active },
+        data: { fullName: user.name.full, email, phone: user.phone?.friendly ?? null, roleId: role.id, depotId: depot.id, active, permissions: { ...PRESETS.fieldCrew, time: "own" } },
       });
       return { localId: made.id };
     }
@@ -639,7 +640,7 @@ export async function continueCopy(runId: string, until: Date): Promise<CopyProg
   if (run.status !== "running") return progress(run.status as "complete" | "failed", run.error ?? undefined);
 
   try {
-    const admin = await prisma.user.findFirstOrThrow({ where: { role: { name: "Admin" }, active: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
+    const admin = await prisma.user.findFirstOrThrow({ where: { isAdmin: true, active: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
     while (run.stage in STAGES) {
       if (new Date() >= until) return progress("more");
       const kind = run.stage as Kind;

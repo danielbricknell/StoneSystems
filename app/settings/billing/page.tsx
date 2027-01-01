@@ -2,6 +2,7 @@ import { BILLING_LIMITS, getSetting } from "@/lib/settings";
 import { BILLING_FREQUENCIES, BILLING_TYPES } from "@/lib/recurring-billing";
 import { NUMBERED, nextNumber } from "@/lib/record-numbers";
 import { saveInvoiceSettings, saveNextNumbers, savePaymentMethods, saveRecurringSettings, saveTaxRates } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 const SAVED: Record<string, string> = {
   tax: "Tax rates saved.",
@@ -28,6 +29,7 @@ export default async function BillingSettingsPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const [{ rates, defaultId }, invoices, recurring, methods, numbers] = await Promise.all([
     getSetting("billing.taxRates"),
     getSetting("billing.invoices"),

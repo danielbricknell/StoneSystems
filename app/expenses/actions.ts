@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { hasPermission, requirePermission } from "@/lib/permissions";
+import { can, requireLevel } from "@/lib/permissions";
 import { numberOrNull, str } from "@/lib/form-data";
 import { saveUploadedFile } from "@/lib/storage";
 import { businessDateString, isDateString } from "@/lib/time";
@@ -17,12 +17,12 @@ function refreshExpense(...jobIds: (string | null)[]) {
 }
 
 // People can change their own expenses until the office has reviewed them;
-// anyone who may see the figures can change any.
+// people who may see everyone's expenses can change any.
 async function requireExpenseAccess(expenseId: string) {
-  const session = await requireSession();
+  const session = await requireLevel("expenses", "own");
   const [expense, seesAll] = await Promise.all([
     prisma.expense.findUniqueOrThrow({ where: { id: expenseId } }),
-    hasPermission(session.userId, "view_financials"),
+    can(session.userId, "expenses", "all"),
   ]);
   if (!seesAll && (expense.enteredBy !== session.userId || expense.reviewedAt)) {
     throw new Error("You can only change your own expenses, until they're reviewed");
@@ -67,8 +67,8 @@ async function readExpense(
 }
 
 export async function createExpense(formData: FormData) {
-  const session = await requireSession();
-  const data = await readExpense(formData, session.userId, await hasPermission(session.userId, "view_financials"));
+  const session = await requireLevel("expenses", "own");
+  const data = await readExpense(formData, session.userId, await can(session.userId, "expenses", "all"));
   const fromJob = str(formData, "fromJob");
   if (typeof data === "string") {
     redirect(`/expenses/new?${new URLSearchParams({ error: data, ...(fromJob ? { job: fromJob } : {}) })}`);
@@ -88,7 +88,7 @@ export async function updateExpense(expenseId: string, formData: FormData) {
 }
 
 export async function setExpenseReviewed(expenseId: string, reviewed: boolean) {
-  const session = await requirePermission("view_financials");
+  const session = await requireLevel("expenses", "all");
   const expense = await prisma.expense.update({
     where: { id: expenseId },
     data: reviewed

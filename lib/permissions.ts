@@ -1,46 +1,40 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
-import { prisma } from "./prisma";
+import { loadAccess } from "./load-access";
 import { requireSession, type SessionPayload } from "./auth";
+import { allows, isOn, type Access, type Area, type Level, type Switch } from "./permission-rules";
 
-// Keys match the jsonb shape seeded onto roles.permissions in prisma/seed.ts.
-export type PermissionKey =
-  | "view_financials"
-  | "edit_jobs"
-  | "manage_users"
-  | "approve_timesheets";
+// Always read from the database, so a change in Manage Team counts from that
+// person's next click. Looked up once per request, however often it's asked.
+export const getAccess = cache(loadAccess);
 
-export async function hasPermission(userId: string, key: PermissionKey): Promise<boolean> {
-  const user = await prisma.user.findUniqueOrThrow({
-    where: { id: userId },
-    include: { role: true },
-  });
-
-  // Admin is a superuser regardless of what's stored in the role's jsonb —
-  // avoids needing every new permission key kept in sync with that seed row.
-  if (user.role.name === "Admin") return true;
-
-  const permissions = user.role.permissions as Record<string, boolean> | null;
-  return permissions?.[key] === true;
+export async function can<A extends Area>(userId: string, area: A, level: Level<A>): Promise<boolean> {
+  return allows(await getAccess(userId), area, level);
 }
 
-export async function requirePermission(key: PermissionKey): Promise<SessionPayload> {
+export async function has(userId: string, name: Switch): Promise<boolean> {
+  return isOn(await getAccess(userId), name);
+}
+
+type Check = (access: Access) => boolean;
+
+/** For actions: stops with an error. */
+export async function requireAccess(check: Check): Promise<SessionPayload> {
   const session = await requireSession();
-  const allowed = await hasPermission(session.userId, key);
-  if (!allowed) {
-    throw new Error("You don't have permission to do that.");
-  }
+  if (!check(await getAccess(session.userId))) throw new Error("You don't have permission to do that.");
   return session;
 }
 
-// For pages (not actions) that should redirect rather than throw when the
-// viewer lacks a permission, matching how a missing session redirects to
-// /login instead of erroring.
-export async function requirePermissionOrRedirect(
-  key: PermissionKey,
-  redirectTo: string,
-): Promise<SessionPayload> {
+/** For pages: goes somewhere they may be instead. */
+export async function pageAccess(check: Check, redirectTo = "/"): Promise<SessionPayload> {
   const session = await requireSession();
-  const allowed = await hasPermission(session.userId, key);
-  if (!allowed) redirect(redirectTo);
+  if (!check(await getAccess(session.userId))) redirect(redirectTo);
   return session;
 }
+
+export const requireLevel = <A extends Area>(area: A, level: Level<A>) => requireAccess((a) => allows(a, area, level));
+export const requireOn = (name: Switch) => requireAccess((a) => isOn(a, name));
+export const requireAdmin = () => requireAccess((a) => a.admin);
+export const pageLevel = <A extends Area>(area: A, level: Level<A>, to?: string) => pageAccess((a) => allows(a, area, level), to);
+export const pageOn = (name: Switch, to?: string) => pageAccess((a) => isOn(a, name), to);
+export const pageAdmin = (to?: string) => pageAccess((a) => a.admin, to);

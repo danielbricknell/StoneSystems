@@ -1,17 +1,16 @@
 import Link from "next/link";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { businessDateString } from "@/lib/time";
 import { createExpense } from "../actions";
 import { ExpenseFields } from "../ExpenseFields";
 import { expenseFormOptions } from "../form-options";
 import { EXPENSE_ERRORS } from "../receipt-limits";
+import { can, pageLevel } from "@/lib/permissions";
 
 export default async function NewExpensePage({ searchParams }: { searchParams: { job?: string; error?: string } }) {
-  const session = await requireSession();
+  const session = await pageLevel("expenses", "own");
   const { jobs, people, vendors } = await expenseFormOptions(
     session.userId,
-    await hasPermission(session.userId, "view_financials"),
+    await can(session.userId, "expenses", "all"),
   );
   const fromJob = jobs.find((job) => job.id === searchParams.job)?.id ?? null;
   const error = searchParams.error && EXPENSE_ERRORS[searchParams.error];

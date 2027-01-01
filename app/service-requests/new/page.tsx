@@ -1,16 +1,16 @@
 import { prisma } from "@/lib/prisma";
 import { canBeChosen } from "@/lib/customers";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { createServiceRequest } from "../actions";
 import { RequestForm } from "../RequestForm";
 import { assessmentFormData } from "../form-data";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function NewRequestPage({
   searchParams,
 }: {
   searchParams: { customer?: string; error?: string };
 }) {
-  await requirePermissionOrRedirect("edit_jobs", "/service-requests");
+  await pageLevel("requests", "edit");
   const { team, usual } = await assessmentFormData();
   const customers = await prisma.customer.findMany({
     where: canBeChosen(),

@@ -1,7 +1,9 @@
 import { createVendor } from "../actions";
 import { VendorForm } from "../VendorForm";
+import { pageLevel } from "@/lib/permissions";
 
-export default function NewVendorPage({ searchParams }: { searchParams: { saved?: string } }) {
+export default async function NewVendorPage({ searchParams }: { searchParams: { saved?: string } }) {
+  await pageLevel("customers", "edit");
   return (
     <main className="narrow">
       <div className="page-header">

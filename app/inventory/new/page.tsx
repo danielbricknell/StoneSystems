@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getConnection } from "@/lib/qbo";
 import { InventoryItemForm } from "@/components/InventoryItemForm";
 import { createInventoryItem } from "../actions";
+import { getAccess, pageOn } from "@/lib/permissions";
+import { isOn } from "@/lib/permission-rules";
 
 // New item, or a copy of one (row menu → Duplicate, ?from=<id>), like Jobber.
 export default async function NewInventoryItemPage({
@@ -10,6 +12,8 @@ export default async function NewInventoryItemPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  const session = await pageOn("products");
+  const access = await getAccess(session.userId);
   const [depots, source, connection] = await Promise.all([
     prisma.depot.findMany({ orderBy: [{ type: "asc" }, { name: "asc" }] }),
     searchParams.from
@@ -55,6 +59,8 @@ export default async function NewInventoryItemPage({
         action={createInventoryItem}
         submitLabel={copy ? "Create Copy" : "Create Item"}
         error={searchParams.error}
+        canEditItem
+        canCount={isOn(access, "stock")}
       />
     </main>
   );

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
 import { money } from "@/lib/money";
 import { ListFilters } from "@/components/ListFilters";
@@ -20,12 +19,15 @@ import { invoiceBalance, invoiceDisplayStatus, invoiceTitle } from "@/lib/invoic
 import { invoiceStatusLabel } from "@/lib/work-status";
 import { formatCalendarDate, startOfBusinessDay } from "@/lib/time";
 import { countCustomersToReview } from "@/lib/qbo-invoices";
+import { can, getAccess, pageLevel } from "@/lib/permissions";
 
 const PATH = "/invoices";
 const STATUS_ORDER = ["overdue", "sent", "draft", "paid", "bad_debt", "void"];
 
 export default async function InvoicesPage({ searchParams }: { searchParams: SearchParams }) {
-  await requirePermissionOrRedirect("view_financials", "/");
+  const session = await pageLevel("invoices", "view");
+  const { admin } = await getAccess(session.userId);
+  const canEdit = await can(session.userId, "invoices", "edit");
 
   const [stored, toReview] = await Promise.all([
     prisma.invoice.findMany({
@@ -87,14 +89,16 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Sea
     <main>
       <div className="page-header">
         <h1>Invoices</h1>
-        <Link href="/invoices/new" className="btn">
+        {canEdit && (
+          <Link href="/invoices/new" className="btn">
           New Invoice
         </Link>
+        )}
       </div>
       {toReview > 0 && (
         <p className="notice notice-warning">
           {toReview === 1 ? "1 customer is" : `${toReview} customers are`} waiting for review before their invoices
-          go to QuickBooks. <Link href="/invoices/quickbooks-review">Review now</Link>
+          go to QuickBooks. {admin && <Link href="/invoices/quickbooks-review">Review now</Link>}
         </p>
       )}
 

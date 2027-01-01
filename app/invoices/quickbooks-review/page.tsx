@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { getConnection } from "@/lib/qbo";
 import { QBO_NAME_MAX, customersToReview, findQuickBooksCustomers, type QboCustomerMatch } from "@/lib/qbo-invoices";
 import { money } from "@/lib/money";
 import { reviewCustomer } from "./actions";
+import { pageAdmin } from "@/lib/permissions";
 
 export const metadata = { title: "QuickBooks review" };
 
@@ -14,7 +14,7 @@ export default async function QuickBooksReviewPage({
 }: {
   searchParams: { done?: string; error?: string };
 }) {
-  await requirePermissionOrRedirect("view_financials", "/");
+  await pageAdmin();
   const connection = await getConnection();
   const customers = await customersToReview();
   const matches = new Map<string, QboCustomerMatch[] | string>();

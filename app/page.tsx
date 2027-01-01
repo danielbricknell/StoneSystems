@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
-import { isFieldTechRole } from "@/lib/roles";
 import {
   addCalendarDays,
   businessDateString,
@@ -21,6 +19,8 @@ import { clockInGeneral } from "@/app/time/actions";
 import { assessmentStatus, jobListStatus, requestListStatus, visitIsOpen, type RequestListStatus } from "@/lib/work-status";
 import { WITH_TEAM, hasDate, teamNames, visitHours } from "@/lib/visits";
 import { OPEN_REMINDERS } from "@/lib/recurring-billing";
+import { getAccess } from "@/lib/permissions";
+import { MENUS, type Menu, allows, inMenu, isOn } from "@/lib/permission-rules";
 
 // Home, laid out like Jobber's: a greeting, the Workflow cards (requests,
 // quotes, jobs, invoices that need attention) and today's visits.
@@ -46,11 +46,10 @@ type WorkflowCard = { title: string; lines: WorkflowLine[] };
 
 export default async function HomePage() {
   const session = await requireSession();
-  const isFieldTech = isFieldTechRole(session.roleName);
-  const [canSeeMoney, canApproveTime] = await Promise.all([
-    hasPermission(session.userId, "view_financials"),
-    hasPermission(session.userId, "approve_timesheets"),
-  ]);
+  const access = await getAccess(session.userId);
+  const seesEveryone = allows(access, "schedule", "edit_all");
+  const canSeeMoney = isOn(access, "pricing");
+  const canApproveTime = allows(access, "time", "all");
 
   const now = new Date();
   const today = businessDateString(now);
@@ -60,7 +59,7 @@ export default async function HomePage() {
   const isToday = {
     startTime: { lt: dayEnd },
     endTime: { gt: dayStart },
-    ...(isFieldTech ? { team: { some: { userId: session.userId } } } : {}),
+    ...(!seesEveryone ? { team: { some: { userId: session.userId } } } : {}),
   };
   const [found, assessments, oldTimers, myTimers, waiting] = await Promise.all([
     prisma.appointment.findMany({
@@ -130,7 +129,7 @@ export default async function HomePage() {
   }));
 
   let cards: WorkflowCard[] = [];
-  if (!isFieldTech) {
+  if (MENUS.some((menu) => inMenu(access, menu))) {
     const [requests, quotes, jobs, invoices] = await Promise.all([
       prisma.serviceRequest.findMany({ where: { status: "new" }, select: { status: true, assessment: true } }),
       prisma.quote.groupBy({ by: ["status"], _count: true, _sum: { total: true } }),
@@ -195,8 +194,9 @@ export default async function HomePage() {
       href: `/service-requests?status=${status}`,
     });
 
-    cards = [
+    const all: (WorkflowCard & { menu: Menu })[] = [
       {
+        menu: "requests",
         title: "Requests",
         lines: [
           requestLine("New", "new"),
@@ -205,6 +205,7 @@ export default async function HomePage() {
         ],
       },
       {
+        menu: "quotes",
         title: "Quotes",
         lines: [
           quoteLine("Approved", "accepted"),
@@ -213,6 +214,7 @@ export default async function HomePage() {
         ],
       },
       {
+        menu: "jobs",
         title: "Jobs",
         lines: [
           jobLine("Requires invoicing", "requires_invoicing"),
@@ -220,17 +222,17 @@ export default async function HomePage() {
           jobLine("Action required", "action_required"),
         ],
       },
-    ];
-    if (canSeeMoney) {
-      cards.push({
+      {
+        menu: "invoices",
         title: "Invoices",
         lines: [
           invoiceLine("Awaiting payment", "sent"),
           invoiceLine("Draft", "draft"),
           invoiceLine("Past due", "overdue"),
         ],
-      });
-    }
+      },
+    ];
+    cards = all.filter(({ menu }) => inMenu(access, menu));
   }
 
   const firstName = session.fullName.split(" ")[0] || session.fullName;
@@ -309,10 +311,10 @@ export default async function HomePage() {
       <section aria-labelledby="today-heading">
         <div className="home-heading-row">
           <h2 id="today-heading" className="home-heading">
-            {isFieldTech ? "Your visits today" : "Today's visits"}
+            {seesEveryone ? "Today's visits" : "Your visits today"}
           </h2>
-          <Link href={isFieldTech ? "/visits" : "/schedule"} className="btn btn-secondary">
-            {isFieldTech ? "My Visits" : "View Schedule"}
+          <Link href={seesEveryone ? "/schedule" : "/visits"} className="btn btn-secondary">
+            {seesEveryone ? "View Schedule" : "My Visits"}
           </Link>
         </div>
         {visits.length === 0 ? (
@@ -337,7 +339,7 @@ export default async function HomePage() {
                     <th>Customer</th>
                     <th>Work</th>
                     <th>Property</th>
-                    {!isFieldTech && <th>Assigned</th>}
+                    {seesEveryone && <th>Assigned</th>}
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -355,7 +357,7 @@ export default async function HomePage() {
                         </td>
                         <td className="cell-text">{visit.title}</td>
                         <td className="cell-text">{visit.place ?? "—"}</td>
-                        {!isFieldTech && <td className="cell-text">{teamNames(visit.team)}</td>}
+                        {seesEveryone && <td className="cell-text">{teamNames(visit.team)}</td>}
                         <td>
                           <span className={group.badge}>{group.label}</span>
                         </td>

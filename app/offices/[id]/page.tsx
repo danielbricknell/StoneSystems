@@ -3,8 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { updateDepot } from "../actions";
 import { DepotForm } from "../new/DepotForm";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function EditDepotPage({ params }: { params: { id: string } }) {
+  await pageLevel("offices", "edit");
   const depot = await prisma.depot.findUnique({ where: { id: params.id } }).catch(() => null);
   if (!depot) notFound();
   const technicians = await prisma.user.findMany({

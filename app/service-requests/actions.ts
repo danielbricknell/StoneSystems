@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { requirePermission } from "@/lib/permissions";
+import { requireLevel } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
 import { taxFor } from "@/lib/pricing";
 import { teamFrom, visitTimesFrom } from "@/lib/visit-form";
@@ -33,7 +33,7 @@ async function finishAssessment(tx: Prisma.TransactionClient, requestId: string)
 
 /** Not going ahead (or, with false, looked at again). */
 export async function archiveServiceRequest(requestId: string, archived: boolean) {
-  await requirePermission("edit_jobs");
+  await requireLevel("requests", "edit");
   await prisma.$transaction(async (tx) => {
     await requireOpenRequest(requestId, tx);
     await tx.serviceRequest.update({ where: { id: requestId }, data: { status: archived ? "archived" : "new" } });
@@ -55,9 +55,9 @@ function readAssessment(formData: FormData) {
 // Completes an assessment for everyone on it. The office can complete any; a
 // technician only one they're on.
 export async function setAssessmentDone(requestId: string, done: boolean) {
-  const session = await requireSession();
+  const session = await requireLevel("schedule", "complete_own");
   const assessment = await prisma.assessment.findUniqueOrThrow({ where: { requestId }, include: { team: true } });
-  if (!assessment.team.some((member) => member.userId === session.userId)) await requirePermission("edit_jobs");
+  if (!assessment.team.some((member) => member.userId === session.userId)) await requireLevel("schedule", "edit_all");
   await prisma.$transaction(async (tx) => {
     const request = await requireOpenRequest(requestId, tx);
     if (request.status === "archived") throw new Error("This request is archived");
@@ -110,7 +110,7 @@ async function readRequest(formData: FormData) {
 
 // A request taken by phone or in person.
 export async function createServiceRequest(formData: FormData) {
-  const session = await requirePermission("edit_jobs");
+  const session = await requireLevel("requests", "edit");
   const data = await readRequest(formData);
   if (!data) redirect("/service-requests/new?error=1");
   const assessment = readAssessment(formData);
@@ -129,7 +129,7 @@ export async function createServiceRequest(formData: FormData) {
 }
 
 export async function updateServiceRequest(requestId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("requests", "edit");
   const request = await requireOpenRequest(requestId);
   const data = await readRequest(formData);
   if (!data) redirect(`/service-requests/${request.id}/edit?error=1`);
@@ -180,7 +180,7 @@ async function customerAndProperty(tx: Prisma.TransactionClient, request: Reques
 }
 
 export async function convertServiceRequest(requestId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("jobs", "edit");
   const title = str(formData, "title");
   if (!title) throw new Error("A title is required");
 
@@ -204,7 +204,7 @@ export async function convertServiceRequest(requestId: string, formData: FormDat
 }
 
 export async function convertServiceRequestToQuote(requestId: string, formData: FormData) {
-  const session = await requirePermission("view_financials");
+  const session = await requireLevel("quotes", "edit");
   const title = str(formData, "title");
   if (!title) throw new Error("A title is required");
 

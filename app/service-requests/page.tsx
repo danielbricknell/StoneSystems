@@ -15,12 +15,15 @@ import {
 import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
 import { formatShortDate } from "@/lib/time";
 import { REQUEST_LIST_STATUSES, requestListStatus, requestStatusOf, type RequestListStatus } from "@/lib/work-status";
+import { can, pageLevel } from "@/lib/permissions";
 
 const PATH = "/service-requests";
 const STATUS_ORDER = REQUEST_LIST_STATUSES.map((s) => s.value);
 const OVERVIEW: RequestListStatus[] = ["new", "assessment_completed", "overdue", "unscheduled"];
 
 export default async function ServiceRequestsPage({ searchParams }: { searchParams: SearchParams }) {
+  const session = await pageLevel("requests", "view");
+  const canEdit = await can(session.userId, "requests", "edit");
   const found = await prisma.serviceRequest.findMany({
     orderBy: { receivedAt: "desc" },
     include: { matchedCustomer: true, assessment: true },
@@ -53,9 +56,11 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
     <main>
       <div className="page-header">
         <h1>Requests</h1>
-        <Link href="/service-requests/new" className="btn">
+        {canEdit && (
+          <Link href="/service-requests/new" className="btn">
           New Request
         </Link>
+        )}
       </div>
 
       <ListOverview

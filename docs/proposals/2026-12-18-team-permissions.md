@@ -1,6 +1,6 @@
 # Proposal: team permissions like Jobber's (18 Dec 2026)
 
-**Status: the questions are answered from Jobber (1 Jan 2027, see below). Waiting for Connor's go-ahead; nothing is built yet.**
+**Status: the questions are answered from Jobber (1 Jan 2027, see below). Connor approved it, and it's built on branch `claude/team-permissions`.**
 
 ## How Jobber does it
 
@@ -68,7 +68,7 @@ One person without a seat also has Requests off. Otherwise everyone on a level h
 
 There are three crews, two of them named after the offices. They group people; the permissions have no limit by crew or office.
 
-## What StoneSystems has now
+## What StoneSystems had before
 
 Four fixed roles shared by everyone in them: **Admin**, **Office/Dispatcher**, **Manager**, **Field Tech**. Most screens
 check the role's name (about 55 checks for "Admin" or "Field Tech"), plus four coarse switches (see prices, edit jobs,
@@ -107,6 +107,19 @@ manage users, approve time). Office/Dispatcher and Manager behave almost the sam
 3. **Should Crew lead see profit?** Only prices. The Manager is the only one who isn't an administrator with job costing on; the three crew
    members who see prices don't have it.
 4. **Limit people to one office's jobs?** No. Jobber has no such limit, and crew already see only their own schedule.
+
+## As built
+
+- Where it lives: `lib/permission-rules.ts` (the levels, presets and which permission needs which), `lib/permissions.ts` (the checks
+  every page and action makes), and Manage Team > (a person) > Permissions.
+- Permissions are read from the database on every request, so a change or a deactivation counts straight away.
+- Nobody can change their own permissions, so there is always an administrator left.
+- **What the migration does:** Admin becomes administrator; Manager and Office/Dispatcher get the Manager preset; everyone else gets
+  the "crew" level in the table above. The old roles stay in the database, unused.
+- **After it goes live:** in Manage Team, give the crew who see prices their extra permissions (Show pricing on; Quotes and Invoices view
+  only; Customers, Requests, Quotes and Jobs in their menu), and check who should be Manager.
+- Different from Jobber: Products & Services, stock counts and the Payments page can be turned on for one person without making them
+  an administrator; the Inventory list can be seen by anyone with pricing, because it also shows stock counts.
 
 ## Emails to customers, as set in Jobber
 

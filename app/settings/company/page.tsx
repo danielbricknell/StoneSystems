@@ -1,5 +1,6 @@
 import { getSetting } from "@/lib/settings";
 import { saveCompanySettings } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 const FIELDS = [
   { name: "name", label: "Company name", required: true, type: "text", autoComplete: "organization" },
@@ -21,6 +22,7 @@ export default async function CompanySettingsPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const company = await getSetting("company.details");
 
   return (

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { DepotType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/permissions";
+import { requireLevel } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
 
 function depotData(formData: FormData) {
@@ -26,14 +26,14 @@ function refreshDepots() {
 }
 
 export async function createDepot(formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("offices", "edit");
   await prisma.depot.create({ data: depotData(formData) });
   refreshDepots();
   redirect("/offices");
 }
 
 export async function updateDepot(depotId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("offices", "edit");
   await prisma.depot.update({ where: { id: depotId }, data: depotData(formData) });
   refreshDepots();
   redirect("/offices");

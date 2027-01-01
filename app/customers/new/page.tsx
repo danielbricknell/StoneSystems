@@ -1,7 +1,9 @@
 import { createCustomer } from "../actions";
 import { CustomerForm } from "../CustomerForm";
+import { pageLevel } from "@/lib/permissions";
 
-export default function NewCustomerPage({ searchParams }: { searchParams: { saved?: string } }) {
+export default async function NewCustomerPage({ searchParams }: { searchParams: { saved?: string } }) {
+  await pageLevel("customers", "edit");
   return (
     <main className="narrow">
       <div className="page-header">
