@@ -1,16 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useFormState } from "react-dom";
 import { SubmitButton } from "@/components/SubmitButton";
-import { START, type Action } from "../../ActionButton";
+import { useHubForm, type Action } from "../../ActionButton";
 
 type Auto = { title: string; instructions: string | null; repeats: string; day: number; checklist: string[]; truckTools: boolean; needsTruck: boolean };
 
 const NEW: Auto = { title: "", instructions: null, repeats: "monthly", day: 1, checklist: [], truckTools: false, needsTruck: false };
 
 export function AutoForm(props: { action: Action; auto?: Auto }) {
-  const [{ problem, saved, note }, save] = useFormState(props.action, START);
+  const [{ problem, saved, note }, save] = useHubForm(props.action);
   return (
     <form action={save} className="card stack">
       {problem && (

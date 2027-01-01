@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useFormState, useFormStatus } from "react-dom";
-import { START, type Action } from "../ActionButton";
+import { useFormStatus } from "react-dom";
+import { useHubForm, type Action } from "../ActionButton";
 
 const CHECK = (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -21,7 +21,7 @@ function Tick({ label, done }: { label: string; done: boolean }) {
 
 /** The circle in front of a task. With a checklist it opens that instead. */
 export function TickButton({ action, title, done, checklist }: { action: Action; title: string; done: boolean; checklist?: string }) {
-  const [{ problem }, run] = useFormState(action, START);
+  const [{ problem }, run] = useHubForm(action);
   if (checklist && !done) {
     return (
       <Link href={checklist} className="task-tick" aria-label={`Open the checklist: ${title}`}>

@@ -67,21 +67,21 @@ it("crew can't touch someone else's task, or change one a manager set", async ()
   await addTask(some("Own", { repeats: "weekly" }), crew.id, crew.who);
   const own = await only(crew);
   for (const refused of [
-    await changeTask(own.id, some("X"), crew.id, other.who),
+    await changeTask(own.id, today, some("X"), crew.id, other.who),
     await deleteTask(own.id, other.who),
     await finishTask(own.id, today, other.who),
     await saveTicks(own.id, today, [], null, other.who),
     await reopenTask(own.id, other.who),
     await undoTask(own.id, other.who),
-    await changeTask(own.id, some("X"), other.id, crew.who), // onto someone else's list
+    await changeTask(own.id, today, some("X"), other.id, crew.who), // onto someone else's list
   ])
     assert.ok(refused);
   assert.equal(await getTask(own.id, other.who), null);
-  assert.equal(await changeTask(own.id, some("Mine"), crew.id, crew.who), null);
+  assert.equal(await changeTask(own.id, today, some("Mine"), crew.id, crew.who), null);
 
   await addTask(some("Set"), other.id, boss);
   const set = await only(other);
-  assert.match((await changeTask(set.id, some("X"), other.id, other.who))!, /manager/);
+  assert.match((await changeTask(set.id, today, some("X"), other.id, other.who))!, /manager/);
   assert.match((await deleteTask(set.id, other.who))!, /manager/);
   assert.equal(await finishTask(set.id, today, other.who), null);
   assert.equal(await reopenTask(set.id, other.who), null);
@@ -99,7 +99,7 @@ it("a manager gives a task to everyone active, and moves one", async () => {
   assert.ok((await addTask(some("X"), left.id, boss)).problem);
 
   const task = await only(crew);
-  assert.equal(await changeTask(task.id, some("Moved"), other.id, boss), null);
+  assert.equal(await changeTask(task.id, today, some("Moved"), other.id, boss), null);
   assert.equal((await list(crew)).length, 0);
   assert.equal((await list(other)).length, 2);
 });
@@ -112,7 +112,7 @@ it("a checklist can be saved part done; every finished one is kept", async () =>
   assert.equal(await saveTicks(id, today, ["Oil", "Nonsense"], "Low tire", crew.who), null);
   assert.deepEqual([(await only(crew)).ticked, (await only(crew)).problems], [["Oil"], "Low tire"]);
 
-  await changeTask(id, some("Van check", { repeats: "monthly", checklist: ["Lights", "Oil"] }), crew.id, crew.who);
+  await changeTask(id, today, some("Van check", { repeats: "monthly", checklist: ["Lights", "Oil"] }), crew.id, crew.who);
   assert.deepEqual((await only(crew)).ticked, ["Oil"]);
 
   assert.equal(await finishTask(id, today, crew.who, { ticked: ["Oil"], problems: "Low tire" }), null);
@@ -188,4 +188,46 @@ it("no copies while the hub is only open to administrators", async () => {
     await prisma.appSetting.delete({ where: { key: "hub.openToEveryone" } });
   }
   assert.equal((await list(crew)).length, 1);
+});
+
+it("an edit from an old page doesn't undo a tick; a new date on a completed one opens it again", async () => {
+  const { addTask, changeTask, finishTask, crew, boss, only } = await load();
+  await addTask(some("Wash", { repeats: "weekly" }), crew.id, crew.who);
+  const { id } = await only(crew);
+  await finishTask(id, today, crew.who);
+  assert.match((await changeTask(id, today, some("Wash it", { repeats: "weekly" }), crew.id, boss))!, /just ticked/);
+  assert.equal((await only(crew)).dueOn, inDays(7));
+
+  await changeTask(id, inDays(7), some("Once"), crew.id, boss);
+  await finishTask(id, today, crew.who);
+  await changeTask(id, today, some("Only once"), crew.id, boss);
+  assert.equal((await only(crew)).done, true);
+  await changeTask(id, today, some("Only once", { dueOn: inDays(2) }), crew.id, boss);
+  assert.equal((await only(crew)).done, false);
+});
+
+it("a moved task starts fresh, and its checks stay with who did them", async () => {
+  const { prisma, addTask, changeTask, finishTask, saveTicks, crew, other, boss, only } = await load();
+  const check = { repeats: "weekly" as const, checklist: ["Oil"] };
+  await addTask(some("Check", check), crew.id, boss);
+  const { id } = await only(crew);
+  await finishTask(id, today, crew.who, { ticked: [], problems: "Leak" });
+  await saveTicks(id, inDays(7), ["Oil"], "Noise", crew.who);
+  assert.equal(await changeTask(id, inDays(7), some("Check", { ...check, dueOn: inDays(7) }), other.id, boss), null);
+  const moved = await only(other);
+  assert.deepEqual([moved.lastCheck, moved.ticked, moved.problems, moved.lastDoneAt], [null, [], null, null]);
+  assert.equal(await prisma.taskCheck.count({ where: { userId: crew.id, problems: "Leak" } }), 1);
+});
+
+it("nothing counts as missed that wasn't on the page, and problems survive an emptied checklist", async () => {
+  const { addTask, changeTask, finishTask, LIST_CHANGED, crew, only } = await load();
+  await addTask(some("Check", { repeats: "weekly", checklist: ["Oil", "Tires"] }), crew.id, crew.who);
+  const { id } = await only(crew);
+  const page = { ticked: ["Oil"], shown: ["Oil"], problems: "Leak" };
+  assert.equal(await finishTask(id, today, crew.who, page), LIST_CHANGED);
+  assert.equal((await only(crew)).dueOn, today);
+  await changeTask(id, today, some("Check", { repeats: "weekly" }), crew.id, crew.who);
+  assert.equal(await finishTask(id, today, crew.who, page), null);
+  const { lastCheck } = await only(crew);
+  assert.deepEqual([lastCheck?.total, lastCheck?.missed, lastCheck?.problems], [0, [], "Leak"]);
 });

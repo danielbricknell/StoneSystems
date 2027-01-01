@@ -13,8 +13,8 @@ export default async function AutomaticTaskPage({ params }: { params: { id: stri
   if (!auto) notFound();
   return (
     <div className="narrow">
-      <Link href="/hub/tasks/automatic" className="back-link">
-        ← Automatic tasks
+      <Link href="/hub/tasks/automatic" className="back-link" aria-label="Back to Automatic tasks">
+        ‹
       </Link>
       <h2>{auto.title}</h2>
       <AutoForm action={saveAutoTask.bind(null, auto.id)} auto={auto} />

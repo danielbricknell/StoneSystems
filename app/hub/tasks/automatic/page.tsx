@@ -13,8 +13,8 @@ export default async function AutomaticTasksPage() {
   const today = businessDateString();
   return (
     <>
-      <Link href="/hub/tasks" className="back-link">
-        ← Tasks
+      <Link href="/hub/tasks" className="back-link" aria-label="Back to Tasks">
+        ‹
       </Link>
       <h2 className="list-heading">
         Automatic tasks <span className="meta">({autoTasks.length})</span>

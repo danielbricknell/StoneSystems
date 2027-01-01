@@ -1,9 +1,8 @@
 "use client";
 
-import { useFormState } from "react-dom";
 import { SubmitButton } from "@/components/SubmitButton";
 import { REPEAT_LABELS, REPEATS, type TaskInput } from "@/lib/tasks";
-import { START, type Action } from "../ActionButton";
+import { useHubForm, type Action } from "../ActionButton";
 
 type Option = { value: string; label: string };
 
@@ -19,7 +18,7 @@ export function TaskForm({
   dueOn: string;
   assign?: { value: string; options: Option[] };
 }) {
-  const [{ problem, saved, note }, save] = useFormState(action, START);
+  const [{ problem, saved, note }, save] = useHubForm(action);
   return (
     <form action={save} className="card stack">
       {problem && (

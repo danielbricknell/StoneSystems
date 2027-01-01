@@ -1,15 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useFormState, useFormStatus } from "react-dom";
+import { useFormStatus } from "react-dom";
 import type { Item } from "@/lib/tasks";
-import { START, type Action } from "../../../ActionButton";
+import { useHubForm, type Action } from "../../../ActionButton";
 
-function Buttons({ finish, left }: { finish: (formData: FormData) => void; left: number }) {
+function Buttons({ left }: { left: number }) {
   const { pending } = useFormStatus();
   return (
     <div className="button-row">
-      <button type="submit" formAction={finish} className="btn" disabled={pending}>
+      <button type="submit" name="finish" value="yes" className="btn" disabled={pending}>
         {left === 0 ? "Finish Check" : `Finish Check (${left} not checked)`}
       </button>
       <button type="submit" className="btn btn-secondary" disabled={pending}>
@@ -20,15 +20,21 @@ function Buttons({ finish, left }: { finish: (formData: FormData) => void; left:
 }
 
 export function CheckForm({ save, finish, items, ticked, problems }: { save: Action; finish: Action; items: Item[]; ticked: string[]; problems: string | null }) {
-  const [saved, runSave] = useFormState(save, START);
-  const [finished, runFinish] = useFormState(finish, START);
+  const [{ problem, note }, run] = useHubForm((last, formData) => (formData.has("finish") ? finish : save)(last, formData));
   const [chosen, setChosen] = useState(ticked);
   const checked = items.filter((item) => chosen.includes(item.key)).length;
-  const problem = finished.problem ?? saved.problem;
   const trucks = Array.from(new Set(items.map((item) => item.truck)));
 
   return (
-    <form action={runSave} className="card stack">
+    <form
+      action={run}
+      className="card stack"
+      // Enter on a box would press the first button and finish the check.
+      onKeyDown={(event) => event.key === "Enter" && event.target instanceof HTMLInputElement && event.preventDefault()}
+    >
+      {items.map((item) => (
+        <input key={item.key} type="hidden" name="shown" value={item.key} />
+      ))}
       <div>
         <progress className="check-progress" value={checked} max={items.length} aria-label="Checked" />
         <span className="meta" aria-live="polite">
@@ -63,13 +69,13 @@ export function CheckForm({ save, finish, items, ticked, problems }: { save: Act
           {problem}
         </p>
       ) : (
-        saved.note && (
+        note && (
           <p className="notice notice-success" role="status">
-            {saved.note}
+            {note}
           </p>
         )
       )}
-      <Buttons finish={runFinish} left={items.length - checked} />
+      <Buttons left={items.length - checked} />
     </form>
   );
 }

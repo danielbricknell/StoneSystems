@@ -36,8 +36,8 @@ export default async function PastChecksPage({ searchParams }: { searchParams: S
 
   return (
     <>
-      <Link href={chosen && chosen.id !== userId ? `/hub/tasks?show=${chosen.id}` : "/hub/tasks"} className="back-link">
-        ← Tasks
+      <Link href={chosen && chosen.id !== userId ? `/hub/tasks?show=${chosen.id}` : "/hub/tasks"} className="back-link" aria-label="Back to Tasks">
+        ‹
       </Link>
       <ListHeading title="Past checks" count={total} />
       <ListFilters

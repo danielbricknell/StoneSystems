@@ -18,12 +18,12 @@ export default async function TaskPage({ params }: { params: { id: string } }) {
 
   return (
     <div className="narrow">
-      <Link href={back} className="back-link">
-        ← Tasks
+      <Link href={back} className="back-link" aria-label="Back to Tasks">
+        ‹
       </Link>
       <h2>{task.title}</h2>
       <TaskForm
-        action={saveTask.bind(null, task.id)}
+        action={saveTask.bind(null, task.id, task.dueOn)}
         task={{ ...task, checklist: task.items.map((item) => item.text) }}
         dueOn={task.dueOn}
         assign={people.some((p) => p.value === task.userId) ? { value: task.userId, options: people } : undefined}

@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useFormState } from "react-dom";
 import { SubmitButton } from "@/components/SubmitButton";
 import { MAX_COUNT } from "@/lib/supplies";
-import { START, type Action } from "../ActionButton";
+import { useHubForm, type Action } from "../ActionButton";
 
 /** Puts a supply on other trucks too. The ones that have it can't be chosen. */
 export function CopySupply({ action, count, trucks }: { action: Action; count: number; trucks: { id: string; name: string; has: boolean }[] }) {
-  const [{ problem, note }, save] = useFormState(action, START);
+  const [{ problem, note }, save] = useHubForm(action);
   const [chosen, setChosen] = useState<string[]>([]);
   const free = trucks.filter((truck) => !truck.has).map((truck) => truck.id);
   const picked = chosen.filter((id) => free.includes(id)); // without those copied to just now

@@ -167,6 +167,8 @@ Ours have a due date and no time, no client, and a checklist, which Jobber's don
   two people can't skip a week.
 - Undo is shown for the last task you ticked, for 10 minutes. It takes back the finished check too. Opening a completed
   one-time task again later keeps its check.
+- An edit sends that date too, so saving an old page can't undo a tick. A moved task starts fresh; its finished checks stay
+  with who did them.
 - "Everyone" means everyone active, the manager included.
 - Figures (due today, overdue, low) are at the top of every tab for whoever is showing, except Team, which has them per person.
 
@@ -180,12 +182,12 @@ Ours have a due date and no time, no client, and a checklist, which Jobber's don
 
 **Tasks**
 
-- [ ] Rules and records with their tests, and the migration
-- [ ] Tasks: groups, filter, add (for anyone, or everyone), tick, undo, edit, delete, move
-- [ ] Checklists, and past checks
-- [ ] Automatic tasks
-- [ ] Team, and the figures on each tab
-- [ ] Click-test, review, tests, build, PR
+- [x] Rules and records with their tests, and the migration
+- [x] Tasks: groups, filter, add (for anyone, or everyone), tick, undo, edit, delete, move
+- [x] Checklists, and past checks
+- [x] Automatic tasks
+- [x] Team, and the figures on each tab
+- [x] Click-test, review, tests, build, PR
 
 ## Part 4
 
@@ -218,3 +220,14 @@ Copying the old hub's data. Needs Editor access to it.
   count of new requests isn't shown while the sidebar is collapsed.
 - For part 4: managers who never looked get every copied request as new, so mark them seen when copying.
 - Previews share their login on `localhost` with other previews, which can log you out. `127.0.0.1` doesn't.
+
+**2027-01-01, Part 3 built and checked.**
+
+- Clicked through on a local database with made-up people, trucks and tools, as manager and crew, at computer and phone
+  width, including no signal while finishing a checklist and someone else finishing it meanwhile.
+- Fixed after the click-test and the review: saving an edit from an old page no longer undoes a tick; two people on one
+  checklist can't skip a week; no signal keeps what was typed in every hub form instead of showing an error page; a
+  moved task no longer shows the last person's check; a tool added while someone has the checklist open isn't recorded
+  as missed; a new due date on a completed task opens it again; the back button on the hub's pages looked broken.
+- Known and left as is: changing the day of an automatic monthly task just after it was done can make it due twice that
+  month, and changing it just before can make it skip to next month.

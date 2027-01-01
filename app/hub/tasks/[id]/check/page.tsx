@@ -18,8 +18,8 @@ export default async function CheckPage({ params }: { params: { id: string } }) 
 
   return (
     <div className="narrow">
-      <Link href={back} className="back-link">
-        ← Tasks
+      <Link href={back} className="back-link" aria-label="Back to Tasks">
+        ‹
       </Link>
       <h2>{task.title}</h2>
       <p className="meta">{whenDue(task.dueOn, businessDateString())}</p>

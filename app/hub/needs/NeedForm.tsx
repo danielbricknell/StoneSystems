@@ -1,13 +1,12 @@
 "use client";
 
-import { useFormState } from "react-dom";
 import { SubmitButton } from "@/components/SubmitButton";
 import { NEED_URGENCIES, URGENCY_LABELS } from "@/lib/needs";
 import { MAX_COUNT } from "@/lib/supplies";
-import { START, type Action } from "../ActionButton";
+import { useHubForm, type Action } from "../ActionButton";
 
 export function NeedForm({ action, types }: { action: Action; types: string[] }) {
-  const [{ problem, saved }, send] = useFormState(action, START);
+  const [{ problem, saved }, send] = useHubForm(action);
   return (
     <form action={send} className="card stack">
       {problem && (

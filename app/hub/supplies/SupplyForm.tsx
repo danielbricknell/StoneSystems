@@ -1,9 +1,8 @@
 "use client";
 
-import { useFormState } from "react-dom";
 import { SubmitButton } from "@/components/SubmitButton";
 import { MAX_COUNT } from "@/lib/supplies";
-import { START, type Action } from "../ActionButton";
+import { useHubForm, type Action } from "../ActionButton";
 
 /** Names to choose from while typing. Once on a page, for every SupplyForm on it. */
 export function ItemNames({ names }: { names: string[] }) {
@@ -26,7 +25,7 @@ export function SupplyForm({
   supply?: { name: string; unit: string | null };
   alertBelow: number;
 }) {
-  const [{ problem, saved, note }, save] = useFormState(action, START);
+  const [{ problem, saved, note }, save] = useHubForm(action);
   return (
     <form action={save} className="card stack">
       {problem && (

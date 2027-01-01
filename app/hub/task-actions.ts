@@ -12,6 +12,7 @@ import {
   deleteTask,
   finishTask,
   getTask,
+  LIST_CHANGED,
   removeAutoTask,
   reopenTask,
   saveTicks,
@@ -48,12 +49,12 @@ export async function newTask(last: FormResult, formData: FormData): Promise<For
   return { problem: null, saved: last.saved + 1, note: added > 1 ? `Task added for ${added} people.` : "Task added." };
 }
 
-export async function saveTask(taskId: string, last: FormResult, formData: FormData): Promise<FormResult> {
+export async function saveTask(taskId: string, seen: string, last: FormResult, formData: FormData): Promise<FormResult> {
   const hub = await requireHub();
   const task = isId(taskId) ? await getTask(taskId, hub) : null;
   if (!task) return { ...last, problem: GONE };
   const assign = str(formData, "assign") ?? task.userId;
-  const problem = isId(assign) ? await changeTask(taskId, readTask(formData), assign, hub) : "Choose someone from the list.";
+  const problem = isId(assign) ? await changeTask(taskId, seen, readTask(formData), assign, hub) : "Choose someone from the list.";
   if (problem) return { ...last, problem };
   refresh();
   redirect(listHref(assign, hub.userId));
@@ -91,14 +92,20 @@ export async function undo(taskId: string, last: FormResult, _formData: FormData
   return { ...last, problem };
 }
 
-const readTicks = (formData: FormData) => ({ ticked: formData.getAll("ticked").map(String), problems: str(formData, "problems") });
+const readTicks = (formData: FormData) => ({
+  ticked: formData.getAll("ticked").map(String),
+  shown: formData.getAll("shown").map(String),
+  problems: str(formData, "problems"),
+});
 
 export async function saveCheck(taskId: string, seen: string, last: FormResult, formData: FormData): Promise<FormResult> {
   const hub = await requireHub();
   const { ticked, problems } = readTicks(formData);
   const problem = isId(taskId) ? await saveTicks(taskId, seen, ticked, problems, hub) : GONE;
+  // Not refreshed: that would put the new due date on an old page.
+  if (problem) return { ...last, problem };
   refresh();
-  return problem ? { ...last, problem } : { problem: null, saved: last.saved + 1, note: "Progress saved." };
+  return { problem: null, saved: last.saved + 1, note: "Progress saved." };
 }
 
 export async function finishCheck(taskId: string, seen: string, last: FormResult, formData: FormData): Promise<FormResult> {
@@ -106,6 +113,7 @@ export async function finishCheck(taskId: string, seen: string, last: FormResult
   const task = isId(taskId) ? await getTask(taskId, hub) : null;
   if (!task) return { ...last, problem: GONE };
   const problem = await finishTask(taskId, seen, hub, readTicks(formData));
+  if (problem === LIST_CHANGED) refresh(); // shows what's new
   if (problem) return { ...last, problem };
   refresh();
   redirect(listHref(task.userId, hub.userId));

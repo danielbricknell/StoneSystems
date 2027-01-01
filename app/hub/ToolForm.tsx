@@ -1,7 +1,7 @@
 "use client";
 
-import { useFormState } from "react-dom";
 import { SubmitButton } from "@/components/SubmitButton";
+import { useHubForm } from "./ActionButton";
 import type { FormResult } from "./actions";
 
 type Choice = { id: string; name: string };
@@ -22,7 +22,7 @@ export function ToolForm({
   placeLabel?: string;
   people?: { id: string; fullName: string }[];
 }) {
-  const [{ problem, saved }, save] = useFormState(action, { problem: null, saved: 0 });
+  const [{ problem, saved }, save] = useHubForm(action);
   return (
     <form action={save} className="card stack">
       {problem && (

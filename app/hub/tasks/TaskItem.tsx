@@ -20,9 +20,13 @@ export function CheckResult({ check }: { check: Pick<TaskCheck, "total" | "misse
   const bad = check.missed.length > 0 || !!check.problems;
   return (
     <span className={bad ? "task-bad" : undefined}>
-      {check.total - check.missed.length} of {check.total} checked
-      {check.missed.length > 0 && `. Missed: ${check.missed.join(", ")}`}
-      {check.problems && `. Problems: ${check.problems}`}
+      {[
+        check.total > 0 && `${check.total - check.missed.length} of ${check.total} checked`,
+        check.missed.length > 0 && `Missed: ${check.missed.join(", ")}`,
+        check.problems && `Problems: ${check.problems}`,
+      ]
+        .filter(Boolean)
+        .join(". ")}
     </span>
   );
 }

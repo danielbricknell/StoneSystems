@@ -17,7 +17,8 @@ type Result = string | null;
 type Who = { userId: string; manages: boolean };
 
 const GONE = "That task is no longer on the list.";
-const MOVED_ON = "Someone has just ticked this off or changed it.";
+const MOVED_ON = "Someone has just ticked this off or changed it. Go back to Tasks to see it.";
+export const LIST_CHANGED = "The checklist has just changed. Look at what's new, then finish it.";
 
 const ACTIVE = { active: true, email: { not: SYSTEM_USER_EMAIL } } satisfies Prisma.UserWhereInput;
 
@@ -153,19 +154,22 @@ export async function addTask(input: TaskInput, forWho: string | "everyone", who
 
 const changing = <T>(taskId: string, change: (tx: Db) => Promise<T>) => oneAtATime(`hub-task:${taskId}`, change);
 
-/** `userId`: whose list it goes on. Someone else's only for managers. */
-export async function changeTask(taskId: string, input: TaskInput, userId: string, who: Who): Promise<Result> {
+/** `userId`: whose list it goes on. Someone else's only for managers. `seen`: as for finishTask. */
+export async function changeTask(taskId: string, seen: string, input: TaskInput, userId: string, who: Who): Promise<Result> {
   const wrong = taskProblem(input);
   if (wrong) return wrong;
   return changing(taskId, async (tx) => {
     const task = await find(tx, taskId);
     if (!task || !mayTick(task, who)) return GONE;
     if (!mayChange(task, who)) return "A manager set this task, so only a manager can change it.";
+    if (task.dueOn !== seen) return MOVED_ON;
     const moves = userId !== task.userId;
     if (moves) {
       if (!who.manages) return "You can only add tasks to your own list.";
       const unknown = await peopleProblem(tx, [userId]);
       if (unknown) return unknown;
+      // Finished checks are about who did them, so they don't go along.
+      await tx.taskCheck.updateMany({ where: { taskId }, data: { taskId: null } });
     }
     await tx.hubTask.update({
       where: { id: taskId },
@@ -175,9 +179,10 @@ export async function changeTask(taskId: string, input: TaskInput, userId: strin
         userId,
         day: keptDay(task, input),
         ticked: task.ticked.filter((key) => input.checklist.includes(key)),
-        done: task.done && input.repeats === "never",
+        // A new date on a completed one: it has to be done again.
+        done: task.done && input.repeats === "never" && input.dueOn === task.dueOn,
         undo: Prisma.DbNull,
-        ...(moves ? { setById: who.userId } : {}),
+        ...(moves ? { setById: who.userId, ticked: [], problems: null, done: false, lastDoneAt: null, lastDoneById: null } : {}),
       },
     });
     return null;
@@ -203,17 +208,20 @@ type Undo = { dueOn: string; ticked: string[]; problems: string | null; lastDone
 /**
  * Ticks a task off. One with a checklist comes with what was ticked and any
  * problems, and leaves a finished check. `seen` is the due date that was on
- * the page: if it has changed, this tick was already done.
+ * the page: if it has changed, this tick was already done. `shown` is what was
+ * on the checklist there, so nothing counts as missed that nobody saw.
  */
-export function finishTask(taskId: string, seen: string, who: Who, check?: { ticked: string[]; problems: string | null }): Promise<Result> {
+export function finishTask(taskId: string, seen: string, who: Who, check?: { ticked: string[]; problems: string | null; shown?: string[] }): Promise<Result> {
   return changing(taskId, async (tx) => {
     const task = await find(tx, taskId);
     if (!task || !mayTick(task, who)) return GONE;
     if (task.done || task.dueOn !== seen) return MOVED_ON;
     if (task.items.length > 0 && !check) return "This task has a checklist. Open it to finish it.";
+    const shown = check?.shown;
+    if (shown && task.items.some((item) => !shown.includes(item.key))) return LIST_CHANGED;
     const now = new Date();
     const made =
-      check && task.items.length > 0
+      check && (task.items.length > 0 || check.problems) // emptied meanwhile: the problems still count
         ? await tx.taskCheck.create({
             data: {
               taskId,
