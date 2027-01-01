@@ -69,6 +69,39 @@ textarea {
   font-family: inherit;
 }
 
+/* Everything that can be clicked shows the hand. :where() keeps this weaker
+   than any class, so disabled and draggable things keep their own cursor. */
+:where(
+  button,
+  select,
+  summary,
+  input:is([type="checkbox"], [type="radio"], [type="file"]),
+  label:has(> input:is([type="checkbox"], [type="radio"]))
+) {
+  cursor: pointer;
+}
+
+:where(button, select, input):where(:disabled),
+:where(label:has(> input:disabled)) {
+  cursor: default;
+}
+
+/* A plain "show more" line (no class) highlights on hover like a button. */
+summary:not([class]) {
+  margin: -0.2rem -0.4rem;
+  padding: 0.2rem 0.4rem;
+  border-radius: 6px;
+}
+
+summary:not([class]):hover {
+  background: var(--nav-hover);
+}
+
+summary:not([class]):focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 1px;
+}
+
 a {
   color: var(--brand-blue);
   text-decoration: none;
@@ -3314,7 +3347,6 @@ div.workflow-card:hover {
 }
 
 .testing-bulk summary {
-  cursor: pointer;
   font-weight: 600;
 }
 
@@ -3422,7 +3454,7 @@ div.workflow-card:hover {
 .preset-card.chosen { border-color: #2569b0; box-shadow: inset 0 0 0 1px #2569b0; }
 .preset-card ul { margin: 0.2rem 0 0.6rem; padding-left: 1.1rem; font-size: 0.86rem; }
 .preset-name { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
-.permission-list > summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
+.permission-list > summary { font-weight: 600; }
 .permission-list > .permission-switch, .permission-row { padding: 0.8rem 0; border-top: 1px solid var(--border, #d5dae1); }
 .permission-row select { width: 100%; max-width: 26rem; }
 .permission-row select:disabled, .permission-switch:has(input:disabled) { opacity: 0.55; cursor: default; }

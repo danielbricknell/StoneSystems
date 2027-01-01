@@ -115,11 +115,11 @@ export function RecurringBilling({ job, reminders }: { job: Job; reminders: Remi
           {later.length - UPCOMING} more after that, the last on {formatCalendarDate(later.at(-1)!.dueOn, { dateStyle: "medium" })}.
         </p>
       )}
-      <details className="add-panel" key={`billing ${JSON.stringify(job.billing)}`}>
+      <details name="recurring-billing" className="add-panel" key={`billing ${JSON.stringify(job.billing)}`}>
         <summary className="btn btn-secondary">Edit Billing</summary>
         <BillingForm jobId={job.id} saved={billing} term={term} />
       </details>
-      <details className="add-panel" key={`reminder ${reminders.length}`}>
+      <details name="recurring-billing" className="add-panel" key={`reminder ${reminders.length}`}>
         <summary className="btn btn-secondary">Add Reminder</summary>
         <form action={addInvoiceReminder.bind(null, job.id)} className="form-inline divider-top">
           <div className="field">
