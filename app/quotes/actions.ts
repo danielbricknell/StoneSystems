@@ -9,6 +9,10 @@ import { dateOrNull, str } from "@/lib/form-data";
 import { lineItemCost, lineItemData, lineItemOption, newLineItemsData } from "@/lib/line-items";
 import { pricingOf, readPricing, taxAfterMove, taxFor } from "@/lib/pricing";
 import { countedLines, totalsFor } from "@/lib/totals";
+import { sendEmail } from "@/lib/email";
+import { parseAddresses } from "@/lib/email-rules";
+import { quoteLink, quoteToken } from "@/lib/quote-link";
+import { getSetting } from "@/lib/settings";
 
 function refreshQuote(quoteId: string) {
   revalidatePath(`/quotes/${quoteId}`);
@@ -189,6 +193,50 @@ export async function markQuote(quoteId: string, status: QuoteStatus) {
     data: { status, ...(status === "sent" && !quote.sentAt ? { sentAt: new Date() } : {}) },
   });
   refreshQuote(quoteId);
+}
+
+/** `attempt`: the id of the next email, so a double click never sends two. */
+export type EmailState = { attempt: string; error: string | null };
+
+export async function emailQuote(quoteId: string, state: EmailState | undefined, formData: FormData): Promise<EmailState> {
+  const session = await requireLevel("quotes", "edit");
+  // The second click of a double click, after the first one was sent.
+  if (!state) redirect(`/quotes/${quoteId}?emailed=1`);
+  const failed = (error: string) => ({ attempt: crypto.randomUUID(), error });
+  const quote = await requireOpenQuote(quoteId);
+
+  const to = parseAddresses(str(formData, "to") ?? "");
+  const cc = parseAddresses(str(formData, "cc") ?? "");
+  const subject = str(formData, "subject")?.replace(/\s+/g, " ").slice(0, 200);
+  const message = str(formData, "message")?.replace(/\r\n/g, "\n").slice(0, 10_000);
+  if (!to?.length || !cc) return failed("Check the email addresses. Put a comma between two addresses.");
+  if (!subject || !message) return failed("Add a subject and a message.");
+
+  const { replyTo } = await getSetting("email.sending");
+  const token = await prisma.$transaction((tx) => quoteToken(tx, quoteId));
+  const result = await sendEmail({
+    id: state.attempt,
+    kind: "quote",
+    customerId: quote.customerId,
+    quoteId,
+    to,
+    cc,
+    replyTo: replyTo ?? session.email,
+    subject,
+    message,
+    button: { label: "View Quote", url: quoteLink(token) },
+    sentById: session.userId,
+  });
+  if (!result.ok) return failed(result.error);
+
+  // An approved one stays approved when it's sent again.
+  await prisma.quote.updateMany({
+    where: { id: quoteId, status: { in: ["draft", "changes_requested", "expired"] } },
+    data: { status: "sent" },
+  });
+  await prisma.quote.updateMany({ where: { id: quoteId, sentAt: null }, data: { sentAt: new Date() } });
+  refreshQuote(quoteId);
+  redirect(`/quotes/${quoteId}?emailed=1`);
 }
 
 export async function convertQuoteToJob(quoteId: string) {

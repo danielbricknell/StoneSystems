@@ -16,6 +16,8 @@ const PUBLIC_PATHS = [
   // BACKUP_COPY_KEY (lib/backup-copy-auth.ts).
   "/api/backup-copy",
   "/request-service",
+  // A customer's own page of a quote; the link has a secret (lib/quote-link.ts).
+  "/view-quote",
   "/logo.png",
   "/icon.png",
   // Installable app: the browser fetches these without a session.
