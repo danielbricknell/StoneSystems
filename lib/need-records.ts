@@ -1,6 +1,7 @@
 // Every change to what the team asks for goes through here (Employee Hub).
 // Server-only. Each function returns what to tell the person, or null.
 
+import { randomUUID } from "node:crypto";
 import { OPEN_STATUSES, STATUS_LABELS, isOpen, type Status, type Urgency } from "./needs";
 import { oneAtATime } from "./one-at-a-time";
 import { prisma } from "./prisma";
@@ -10,15 +11,21 @@ import { SUPPLIES } from "./supply-records";
 type Result = string | null;
 const GONE = "That request has been deleted.";
 
+/** `id`: made up by the form, so sending the same one twice adds it once (`id` is then null). */
 export async function addNeed(
   userId: string,
   input: { what: string; type: string | null; quantity: number | null; urgency: Urgency; notes: string | null },
-): Promise<Result> {
+  id: string = randomUUID(),
+): Promise<{ problem: string } | { id: string | null }> {
   const what = input.what.trim();
-  if (!what) return "Enter what you need.";
-  if (!input.type || !(await getSetting("hub.needTypes")).includes(input.type)) return "Choose a type from the list.";
-  await prisma.need.create({ data: { ...input, what, requestedById: userId } });
-  return null;
+  if (!what) return { problem: "Enter what you need." };
+  if (!input.type || !(await getSetting("hub.needTypes")).includes(input.type)) return { problem: "Choose a type from the list." };
+  const data = { ...input, what, requestedById: userId };
+  const { count } = await prisma.need.createMany({ data: { ...data, id }, skipDuplicates: true });
+  if (count > 0) return { id };
+  // Sent again because the answer got lost: it's already there, unless they changed it meanwhile.
+  if ((await prisma.need.count({ where: { ...data, id } })) > 0) return { id: null };
+  return prisma.need.create({ data, select: { id: true } });
 }
 
 /** Takes back your own, as long as nobody has done anything with it. */

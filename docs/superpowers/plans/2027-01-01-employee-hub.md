@@ -265,3 +265,12 @@ Branch `claude/page-permissions`. No migration, no new settings; the setting `hu
   address, Home, a job, a timer that was running), and a crew member before and after losing time tracking and the hub.
 - Fixed after the review: Stop Timer in My Visits for someone who lost time tracking; links that only led Home; tasks
   given to people who can't open the hub.
+
+**2027-01-01, emails about urgent requests built and checked** (branch `claude/urgent-need-emails`).
+
+- `lib/need-alerts.ts` chooses who gets it; `lib/email.ts` sends it and links it to the requests. The migration lets an
+  email have no customer and adds that link.
+- Clicked through with a stand-in email service: an urgent request, a restock with two supplies at 0, one that isn't
+  urgent (no email), sending turned off, and sending again after the answer got lost (one request).
+- While sending is "Only to the test addresses", managers on that list get it and the others don't.
+- Known and left as is: the person waits for the email service, at most 15 seconds, before "Request sent" shows.

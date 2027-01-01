@@ -3,6 +3,7 @@
 //
 // `problem` is what to tell the person, or null when it worked.
 
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { OPEN_STATUSES } from "./needs";
 import { oneAtATime } from "./one-at-a-time";
@@ -123,16 +124,18 @@ export async function setCount(supplyId: string, count: number, who: Who): Promi
 }
 
 /** Asks for everything that's low on a truck, except what's already asked for. */
-export function requestRestock(depotId: string, who: Who): Promise<{ problem: Result; asked: number }> {
+export function requestRestock(depotId: string, who: Who): Promise<{ problem: Result; asked: string[] }> {
   return oneAtATime(SUPPLIES, async (tx) => {
     const supplies = await tx.truckSupply.findMany({
       where: { depotId, ...countedBy(who), needs: { none: { status: { in: [...OPEN_STATUSES] } } } },
       include: { item: { select: { name: true } } },
     });
     const low = supplies.filter(isLow);
-    if (low.length === 0) return { problem: "Nothing is low that hasn't been asked for already.", asked: 0 };
+    if (low.length === 0) return { problem: "Nothing is low that hasn't been asked for already.", asked: [] };
+    const asked = low.map(() => randomUUID());
     await tx.need.createMany({
-      data: low.map((supply) => ({
+      data: low.map((supply, i) => ({
+        id: asked[i],
         requestedById: who.userId,
         what: supplyName(supply),
         restock: true,
@@ -142,7 +145,7 @@ export function requestRestock(depotId: string, who: Who): Promise<{ problem: Re
         ...restockFor(supply),
       })),
     });
-    return { problem: null, asked: low.length };
+    return { problem: null, asked };
   });
 }
 

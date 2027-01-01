@@ -132,7 +132,7 @@ export type InvoiceSettings = {
   paymentName: string; // its payments are called this, numbered
 };
 
-// Emails to customers (Settings → Emails). Nothing leaves the app unless `mode`
+// Emails to customers and the team (Settings → Emails). Nothing leaves the app unless `mode`
 // allows it: off, only to the test addresses, or on for everyone.
 export const EMAIL_MODES = ["off", "test", "on"] as const;
 export type EmailSettings = {
@@ -410,6 +410,19 @@ const DEFINITIONS = {
     },
     parse: emailText,
   } as Definition<EmailText>,
+  // To who manages the Employee Hub, when someone asks for something urgent.
+  "email.urgentNeed": {
+    default: {
+      subject: "Urgent request from {{REQUESTED_BY}}",
+      message: "{{REQUESTED_BY}} needs this urgently:\n\n{{REQUESTS}}\n\nYour reply to this email goes to {{REQUESTED_BY}}.",
+    },
+    parse: emailText,
+  } as Definition<EmailText>,
+  // Managers who don't want those emails, so a new manager gets them.
+  "hub.urgentEmailSkip": {
+    default: [],
+    parse: (raw: unknown) => (Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : null),
+  } as Definition<string[]>,
   // What a customer has to and may do on their page of a quote. As in Jobber now.
   "quotes.approval": {
     default: { requireSignature: true, allowChanges: true },

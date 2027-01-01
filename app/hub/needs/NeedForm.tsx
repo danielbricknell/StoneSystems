@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { NEED_URGENCIES, URGENCY_LABELS } from "@/lib/needs";
 import { MAX_COUNT } from "@/lib/supplies";
@@ -7,8 +8,15 @@ import { useHubForm, type Action } from "../ActionButton";
 
 export function NeedForm({ action, types }: { action: Action; types: string[] }) {
   const [{ problem, saved }, send] = useHubForm(action);
+  // The same one until it's saved, so trying again without signal can't ask twice.
+  const id = useRef({ for: -1, value: "" });
+  const sendOnce = (formData: FormData) => {
+    if (id.current.for !== saved) id.current = { for: saved, value: crypto.randomUUID() };
+    formData.set("id", id.current.value);
+    send(formData);
+  };
   return (
-    <form action={send} className="card stack">
+    <form action={sendOnce} className="card stack">
       {problem && (
         <p className="notice notice-danger" role="alert">
           {problem}

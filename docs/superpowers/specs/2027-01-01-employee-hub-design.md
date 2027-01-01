@@ -115,6 +115,9 @@ takes its unfinished copies off everyone's list; finished checks are kept.
 - **Team Needs** (managers): everyone's, filtered by open or closed, person and type, most urgent first. They set the
   status (Requested, Ordered, Ready to pick up, Done, Declined), reply, or delete. Each shows who last changed the status
   and when.
+- **Urgent ones are emailed** (Connor, 2027-01-01) to everyone who manages the hub, except who asked and who is unticked in
+  Settings > Employee Hub. A restock sends one email with the supplies that are at 0. It goes through Settings > Emails like any
+  other. A failure never stops the request; Team Needs says what happened.
 - The tab and the sidebar item show how many are new. Opening the hub also shows a manager the new ones since they last
   looked, as the old popup did, remembered per person and not per browser.
 
@@ -167,7 +170,7 @@ and fields where they overlap. If the Schedule gets tasks later, they must be th
 
 ## Not included
 
-- **Low-stock emails.** The app can't send email yet, and the live hub's alerts were never set up, so nothing is lost.
+- **Low-stock emails.** The live hub's alerts were never set up, so nothing is lost. Urgent requests do send one (see Things I Need).
 - Texts or phone notifications, tasks on the Schedule, purchase orders, and raising a count when a restock is done (the
   crew member updates it when they load the truck).
 
