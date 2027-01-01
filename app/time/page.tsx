@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getSetting } from "@/lib/settings";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { assessmentOptions } from "@/lib/assessment-options";
-import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
+import { formatHoursMinutes, regularMinutes, unpaidMinutes } from "@/lib/hours";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { LiveTimer } from "@/components/LiveTimer";
 import { ListFilters } from "@/components/ListFilters";
@@ -88,10 +88,11 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
       person,
       entries: theirs,
       byDay: days.map((day) => theirs.filter((e) => businessDateString(e.clockIn) === day)),
-      total: theirs.reduce((sum, e) => sum + workedMinutes(e), 0),
+      total: regularMinutes(theirs),
+      unpaid: unpaidMinutes(theirs),
     };
   });
-  const grandTotal = rows.reduce((sum, row) => sum + row.total, 0);
+  const grandTotal = regularMinutes(rows.flatMap((row) => row.entries));
 
   const activeTeam = team.filter((p) => p.active);
   const errorCode = param(searchParams, "error");
@@ -248,7 +249,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                       >
                         {list.some((e) => !e.clockOut)
                           ? "Clocked in"
-                          : formatHoursMinutes(list.reduce((sum, e) => sum + workedMinutes(e), 0))}
+                          : formatHoursMinutes(regularMinutes(list))}
                       </Link>
                     </td>
                   ))}
@@ -266,9 +267,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
                   </td>
                   {days.map((day, i) => (
                     <td key={day} className="num">
-                      {formatHoursMinutes(
-                        rows.reduce((sum, row) => sum + row.byDay[i].reduce((s, e) => s + workedMinutes(e), 0), 0),
-                      )}
+                      {formatHoursMinutes(regularMinutes(rows.flatMap((row) => row.byDay[i])))}
                     </td>
                   ))}
                   <td className="num">
@@ -284,7 +283,10 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: S
           <details key={`${row.person.id}:${first}`} className="card person-day" open={row.entries.length > 0 || rows.length === 1}>
             <summary>
               <strong>{row.person.fullName}</strong>
-              <span>{formatHoursMinutes(row.total)}</span>
+              <span>
+                {row.unpaid > 0 && <span className="meta">{formatHoursMinutes(row.unpaid)} unpaid · </span>}
+                {formatHoursMinutes(row.total)}
+              </span>
             </summary>
             {row.entries.length === 0 ? (
               <p className="empty">No time on this day.</p>

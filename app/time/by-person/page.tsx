@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
-import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
+import { formatHoursMinutes, regularMinutes, unpaidMinutes } from "@/lib/hours";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
 import { businessDateString, formatCalendarDate } from "@/lib/time";
 import { needsReview, waitingForApproval } from "@/lib/time-approval";
@@ -70,8 +70,8 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
       return {
         ...p,
         entries: theirs,
-        minutes: theirs.reduce((sum, e) => sum + workedMinutes(e), 0),
-        breaks: theirs.reduce((sum, e) => sum + (e.clockOut ? (e.breakMinutes ?? 0) : 0), 0),
+        minutes: regularMinutes(theirs),
+        breaks: unpaidMinutes(theirs),
         // What Approve All covers; entries that need review are done one by one.
         pending: theirs.filter((e) => e.clockOut && e.approvalStatus === "pending" && !needsReview(e)).length,
         toReview: theirs.filter((e) => e.clockOut && needsReview(e)).length,

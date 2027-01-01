@@ -25,8 +25,8 @@ export default async function TimesheetSettingsPage({
       <div className="card">
         <p className="section-title">Time categories</p>
         <p className="meta">
-          What your team can clock in to when it isn&apos;t for a job. This time counts towards their hours, but is
-          never billable. General is always in the list, so it doesn&apos;t need adding here.
+          What your team can clock in to when it isn&apos;t for a job. This time counts towards their hours, except
+          Break, which is unpaid. It&apos;s never billable. General is always in the list, so it doesn&apos;t need adding here.
         </p>
         <form action={saveTimeCategories} className="stack" key={categories.join()}>
           <div className="field">

@@ -345,7 +345,7 @@ const DEFINITIONS = {
   } as Definition<string[]>,
   // What time can be logged under when it isn't for a job.
   "timesheets.categories": {
-    default: ["Driving", "Supplies", "15-minute break"],
+    default: ["Break", "Driving", "Office", "Supplies"], // as in Jobber
     parse: nameList,
   } as Definition<string[]>,
   // Items at or below this quantity show amber ("low") instead of green.

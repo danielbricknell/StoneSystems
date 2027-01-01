@@ -6,6 +6,7 @@ export const GENERAL = "General";
 
 // Breaks tracked as time, as Jobber names them. They aren't counted as hours worked.
 export const BREAK = "Break";
+export const isBreak = (entry: { category: string | null }): boolean => entry.category?.toLowerCase() === BREAK.toLowerCase();
 
 /** What time is for: a job, a request (its assessment) or a category. Always one of the three. */
 export type Work = { jobId: string | null; requestId: string | null; category: string | null };
