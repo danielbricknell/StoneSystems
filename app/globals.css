@@ -3340,3 +3340,72 @@ div.workflow-card:hover {
   max-width: 100%;
   height: auto;
 }
+
+/* ---- Reports --------------------------------------------------------------- */
+
+.report-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.report-groups .card {
+  margin: 0;
+}
+
+.report-links {
+  list-style: none;
+  margin: 0 -0.6rem;
+  padding: 0;
+}
+
+.report-links a {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.55rem 0.6rem;
+  border-radius: 6px;
+  color: var(--text-dark);
+  text-decoration: none;
+}
+
+.report-links a:hover,
+.report-card:hover,
+.report-card.active {
+  background: var(--nav-hover);
+}
+
+.report-card {
+  color: var(--text-dark);
+  text-decoration: none;
+}
+
+.report-card.active {
+  border-color: var(--brand-blue);
+}
+
+.report-dates {
+  margin-bottom: 1rem;
+}
+
+.report-overview {
+  margin-bottom: 1.5rem;
+}
+
+.report-overview ul {
+  columns: 260px;
+  column-gap: 2rem;
+}
+
+.report-overview li {
+  break-inside: avoid;
+}
+
+.report-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.3rem 0.5rem;
+  font-size: var(--text-base);
+}

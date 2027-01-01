@@ -87,6 +87,7 @@ const PATHS = {
       <circle cx="17.5" cy="18" r="2" />
     </>
   ),
+  reports: <path d="M4 20h16M7 16v-5M12 16V5M17 16V9" />,
   search: (
     <>
       <circle cx="11" cy="11" r="6.5" />
@@ -157,6 +158,7 @@ export function groupsFor(isFieldTech: boolean, isAdmin = false): NavItem[][] {
       { href: "/vendors", label: "Vendors", icon: icon("vendors") },
       { href: "/expenses", label: "Expenses", icon: icon("expenses") },
       { href: "/time", label: "Timesheets", icon: icon("time") },
+      { href: "/reports", label: "Reports", icon: icon("reports") },
       { href: "/offices", label: "Offices", icon: icon("depots") },
       ...(isAdmin ? [{ href: "/testing", label: "Testing", icon: icon("testing") }] : []), // TESTING
     ],
