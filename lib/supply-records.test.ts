@@ -125,6 +125,32 @@ it("deleting all inventory leaves the names on the trucks", async () => {
   assert.deepEqual([supply!.name, supply!.itemId, supply!.count], [renamed, null, 4]);
 });
 
+it("an item made inactive in QuickBooks keeps its plain name on the trucks", async () => {
+  const { prisma, addSupply, changeSupply, keepSupplyNames, truck, on } = await load();
+  const name = `Strap ${randomUUID()}`;
+  const item = await prisma.inventoryItem.create({ data: { name } });
+  const van = await truck();
+  await addSupply([van.id], some(name));
+  await prisma.inventoryItem.update({ where: { id: item.id }, data: { name: `${name} (deleted)`, active: false } });
+  assert.match((await addSupply([van.id], some(name))).problem!, /already/);
+  const id = (await on(van.id))[0]!.id;
+  assert.equal(await changeSupply(id, { name, unit: "box", alertBelow: 2 }), null);
+  assert.deepEqual((await on(van.id)).map((s) => [s.name, s.itemId]), [[name, item.id]]);
+  await prisma.truckSupply.update({ where: { id }, data: { name: "Old" } });
+  await prisma.$transaction((tx) => keepSupplyNames(tx));
+  assert.equal((await on(van.id))[0]!.name, name);
+});
+
+it("marking a new one ordered from an old page doesn't undo what someone else did", async () => {
+  const { prisma, addNeed, setNeedStatus, driver, other } = await load();
+  await addNeed(driver.id, { what: "Saw", type: "Tool", quantity: null, urgency: "week", notes: null });
+  const { id } = await prisma.need.findFirstOrThrow({ where: { requestedById: driver.id, what: "Saw" } });
+  assert.equal(await setNeedStatus(id, "done", other.id), null);
+  assert.match((await setNeedStatus(id, "ordered", other.id, "requested"))!, /already/);
+  assert.equal((await prisma.need.findUniqueOrThrow({ where: { id } })).status, "done");
+  assert.equal(await setNeedStatus(id, "ordered", other.id), null); // on purpose, in Team Needs
+});
+
 it("a need can be cancelled by its owner until someone acts on it", async () => {
   const { prisma, addNeed, cancelNeed, setNeedStatus, replyToNeed, driver, other } = await load();
   const ask = async (what: string) => {

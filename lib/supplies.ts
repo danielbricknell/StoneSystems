@@ -18,5 +18,6 @@ export function restockFor(supply: { count: number; alertBelow: number }): { qua
 
 export const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** The item's name today, or what was typed. */
-export const supplyName = (supply: { name: string; item: { name: string } | null }): string => supply.item?.name ?? supply.name;
+/** The item's name today, or what was typed. QuickBooks renames inactive items "Name (deleted)". */
+export const supplyName = (supply: { name: string; item: { name: string } | null }): string =>
+  supply.item?.name.replace(/ \(deleted\)$/, "") ?? supply.name;

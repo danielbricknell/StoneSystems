@@ -81,11 +81,12 @@ export function changeSupply(supplyId: string, input: { name: string; unit: stri
     if (!typed) return "Enter what it is.";
     const supply = await tx.truckSupply.findUnique({
       where: { id: supplyId },
-      include: { item: true, depot: { include: { supplies: { include: { item: { select: { name: true } } } } } } },
+      include: { item: { select: { id: true, name: true } }, depot: { include: { supplies: { include: { item: { select: { name: true } } } } } } },
     });
     if (!supply) return GONE;
     // The same name keeps its item, also one that's inactive by now.
-    const item = supply.item && sameName(supply.item.name, typed) ? supply.item : await itemNamed(tx, typed);
+    const kept = supply.item && sameName(supplyName(supply), typed) ? { id: supply.item.id, name: supplyName(supply) } : null;
+    const item = kept ?? (await itemNamed(tx, typed));
     const name = item?.name ?? typed;
     const taken = supply.depot.supplies.some((s) => s.id !== supplyId && ((item && s.itemId === item.id) || sameName(supplyName(s), name)));
     if (taken) return `${name} is already on ${supply.depot.name}.`;
@@ -147,5 +148,6 @@ export function requestRestock(depotId: string, who: Who): Promise<{ problem: Re
 
 /** Before items are deleted: their names stay on the trucks as typed names. */
 export async function keepSupplyNames(tx: Tx): Promise<void> {
-  await tx.$executeRaw`UPDATE "truck_supplies" s SET "name" = i."name" FROM "inventory_items" i WHERE i."id" = s."item_id"`;
+  // Without what QuickBooks adds to inactive ones, as in supplyName.
+  await tx.$executeRaw`UPDATE "truck_supplies" s SET "name" = regexp_replace(i."name", ' [(]deleted[)]$', '') FROM "inventory_items" i WHERE i."id" = s."item_id"`;
 }

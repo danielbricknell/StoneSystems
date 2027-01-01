@@ -21,6 +21,7 @@ test("low is fewer than the alert level, and asks for enough to reach it", () =>
 test("a supply shows its item's name, or what was typed", () => {
   assert.equal(supplyName({ name: "Old name", item: { name: "New name" } }), "New name");
   assert.equal(supplyName({ name: "Typed", item: null }), "Typed");
+  assert.equal(supplyName({ name: "Anchors", item: { name: "Anchors (deleted)" } }), "Anchors");
 });
 
 test("needs: open first, most urgent, then newest; closed ones by date only", () => {

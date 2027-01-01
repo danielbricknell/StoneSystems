@@ -140,11 +140,11 @@ database in `lib/supplies.ts` and `lib/needs.ts`; every change through `lib/supp
 
 **Tasks**
 
-- [ ] Rules and records with their tests, the migration, and "Delete all inventory" keeping names
-- [ ] Settings (alert level 5, types of need), and a vehicle with supplies can't become an office
-- [ ] Truck Supplies: counts, add, edit, copy, remove, request restocking. "Showing" stays when moving between this and Tools
-- [ ] Things I Need, Team Needs, the box with new ones, the count on the tab, the sidebar and More
-- [ ] Click-test, review, tests, build, PR
+- [x] Rules and records with their tests, the migration, and "Delete all inventory" keeping names
+- [x] Settings (alert level 5, types of need), and a vehicle with supplies can't become an office
+- [x] Truck Supplies: counts, add, edit, copy, remove, request restocking. "Showing" stays when moving between this and Tools
+- [x] Things I Need, Team Needs, the box with new ones, the count on the tab, the sidebar and More
+- [x] Click-test, review, tests, build, PR
 
 ## Parts 3 and 4
 
@@ -165,3 +165,16 @@ database in `lib/supplies.ts` and `lib/needs.ts`; every change through `lib/supp
   each name passed on some computers.
 - `copy.test.ts` and `job-billing.test.ts` each need an empty database of their own. Run with the others on one
   database they fail, which says nothing about the code.
+
+**2027-01-01, Part 2 built and checked.**
+
+- Clicked through on a local database with made-up people, trucks and supplies, as administrator, manager and crew, at
+  computer and phone width, including no signal while counting and "Delete all inventory".
+- Fixed after the click-test and the review: "Mark ordered" on an old page no longer undoes what another manager did;
+  an item made inactive in QuickBooks keeps its plain name on the trucks instead of "Name (deleted)"; a tap that
+  couldn't be saved stays on screen while others are saving; deleting a request while its status is being changed gives
+  a message, not an error page; the box with new requests names the truck and lists 5 at most.
+- Known and left as is: Team Needs and Things I Need read every request and filter afterwards, fine at this size; the
+  count of new requests isn't shown while the sidebar is collapsed.
+- For part 4: managers who never looked get every copied request as new, so mark them seen when copying.
+- Previews share their login on `localhost` with other previews, which can log you out. `127.0.0.1` doesn't.

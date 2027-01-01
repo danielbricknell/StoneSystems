@@ -1,7 +1,7 @@
 // Every change to what the team asks for goes through here (Employee Hub).
 // Server-only. Each function returns what to tell the person, or null.
 
-import { OPEN_STATUSES, isOpen, type Status, type Urgency } from "./needs";
+import { OPEN_STATUSES, STATUS_LABELS, isOpen, type Status, type Urgency } from "./needs";
 import { oneAtATime } from "./one-at-a-time";
 import { prisma } from "./prisma";
 import { getSetting } from "./settings";
@@ -29,17 +29,19 @@ export async function cancelNeed(needId: string, userId: string): Promise<Result
   return left ? "The office has already started on this, so it can't be cancelled here." : null;
 }
 
-export function setNeedStatus(needId: string, status: Status, userId: string): Promise<Result> {
+/** `from`: only when it's still at that status, for a button someone may press on an old page. */
+export function setNeedStatus(needId: string, status: Status, userId: string, from?: Status): Promise<Result> {
   return oneAtATime(SUPPLIES, async (tx) => {
     const need = await tx.need.findUnique({ where: { id: needId } });
     if (!need) return GONE;
     if (need.status === status) return null;
+    if (from && need.status !== from) return `Someone has already changed this to ${STATUS_LABELS[need.status]}.`;
     if (need.supplyId && isOpen(status) && !isOpen(need.status)) {
       const other = await tx.need.count({ where: { supplyId: need.supplyId, status: { in: [...OPEN_STATUSES] } } });
       if (other > 0) return "This supply has been asked for again since, so use the newer request.";
     }
-    await tx.need.update({ where: { id: needId }, data: { status, statusById: userId, statusAt: new Date() } });
-    return null;
+    const { count } = await tx.need.updateMany({ where: { id: needId }, data: { status, statusById: userId, statusAt: new Date() } });
+    return count ? null : GONE;
   });
 }
 

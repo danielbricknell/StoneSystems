@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useOptimistic, useState, useTransition } from "react";
+import { useOptimistic, useRef, useState, useTransition } from "react";
 import { isLow, MAX_COUNT, readCount } from "@/lib/supplies";
 import { nudge, setTo } from "../supply-actions";
 
@@ -35,16 +35,23 @@ function SupplyRow({ supply, manages }: { supply: Supply; manages: boolean }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [, start] = useTransition();
+  const saving = useRef(0);
   const low = isLow({ count, alertBelow: supply.alertBelow });
 
   function save(change: Change) {
-    setProblem(null);
+    // While earlier taps are still saving, one that failed stays on screen.
+    if (saving.current === 0) setProblem(null);
+    saving.current += 1;
     start(async () => {
       show(change);
       try {
-        setProblem("to" in change ? await setTo(supply.id, change.to) : await nudge(supply.id, change.by));
+        const refused = "to" in change ? await setTo(supply.id, change.to) : await nudge(supply.id, change.by);
+        if (refused) setProblem(refused);
       } catch {
-        setProblem("Not saved. Check your signal and try again.");
+        // It may have been saved with only the answer lost.
+        setProblem("Couldn't tell if that was saved. Check the count when you have signal.");
+      } finally {
+        saving.current -= 1;
       }
     });
   }

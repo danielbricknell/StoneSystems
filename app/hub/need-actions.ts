@@ -46,7 +46,7 @@ export async function changeStatus(needId: string, last: FormResult, formData: F
 
 export async function markOrdered(needId: string, last: FormResult, _formData: FormData): Promise<FormResult> {
   const { userId } = await requireHubManager();
-  const problem = await setNeedStatus(needId, "ordered", userId);
+  const problem = await setNeedStatus(needId, "ordered", userId, "requested");
   refresh();
   return { ...last, problem };
 }
