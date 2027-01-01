@@ -3428,3 +3428,22 @@ div.workflow-card:hover {
 .permission-row select:disabled, .permission-switch:has(input:disabled) { opacity: 0.55; cursor: default; }
 .permission-menu { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.5rem; }
 .plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+/* ---- Employee Hub: lists of tools. Not tables, so the button is on screen on a phone. ---- */
+.hub-section { margin: 1rem 0 1.5rem; }
+.tool-list { list-style: none; margin: 0; padding: 0; }
+.tool-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; padding: 0.65rem 1rem; }
+.tool-list li + li { border-top: 1px solid var(--line); }
+.tool-list li.is-mine { background: var(--tint-soft); }
+.tool-number { flex: 0 0 5.5rem; font-weight: 700; color: var(--brand-blue); overflow-wrap: anywhere; }
+.tool-what { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
+.tool-what .meta, .tool-history .meta { display: block; margin: 0; }
+.tool-action { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.tool-action select { max-width: 13rem; height: 36px; padding: 0 0.5rem; border: 1px solid var(--line-strong); border-radius: 6px; background: #fff; font: inherit; font-size: var(--text-base); cursor: pointer; }
+.tool-action select:hover { background: var(--nav-hover); }
+.tool-action .error-text { flex-basis: 100%; }
+.tool-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; }
+.tool-fields .field > span:first-child { font-size: var(--text-sm); font-weight: 600; color: var(--text-body); }
+.tool-history { list-style: none; margin: 0; padding: 0; }
+.tool-history li { padding: 0.5rem 0; }
+.tool-history li + li { border-top: 1px solid var(--line-soft); }

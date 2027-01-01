@@ -329,3 +329,13 @@ export async function backUpNow() {
   const status = await runBackup("manual", session.userId);
   redirect(`/settings/backups?${status.ok ? "backedUp=1" : "error=backup"}`);
 }
+
+// ---- Employee Hub -----------------------------------------------------------
+
+export async function saveHubSettings(formData: FormData) {
+  const session = await requireAdmin();
+  await setSetting("hub.openToEveryone", formData.get("openTo") === "everyone", session.userId);
+  await setSetting("hub.companyToolPrefix", String(formData.get("companyToolPrefix") ?? ""), session.userId);
+  revalidatePath("/", "layout");
+  redirect("/settings/hub?saved=1");
+}

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import { accessLabel } from "@/lib/permission-rules";
 import { getAccess } from "@/lib/permissions";
+import { hubIsOpenTo } from "@/lib/hub";
 import { groupsFor, icon, MOBILE_TABS, type NavItem } from "@/components/nav-items";
 import { logout } from "@/app/logout/actions";
 
@@ -32,7 +33,7 @@ export default async function MorePage() {
   const access = await getAccess(session.userId);
   const isAdmin = access.admin;
 
-  const groups = groupsFor(access)
+  const groups = groupsFor(access, await hubIsOpenTo(access))
     .map((group) => group.filter((item) => !TAB_HREFS.has(item.href)))
     .filter((group) => group.length > 0);
 

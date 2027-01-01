@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { useFormState } from "react-dom";
 import Link from "next/link";
+import { initialsOf, MAX_PREFIX_LENGTH } from "@/lib/tools";
 
 type Technician = { id: string; fullName: string };
 
-type DepotValues = { name: string; type: "office" | "vehicle"; address: string | null; assignedUserId: string | null };
+type DepotValues = { name: string; type: "office" | "vehicle"; address: string | null; assignedUserId: string | null; toolPrefix: string | null };
 
 export function DepotForm({
   technicians,
@@ -14,12 +16,20 @@ export function DepotForm({
 }: {
   technicians: Technician[];
   depot?: DepotValues;
-  action: (formData: FormData) => Promise<void>;
+  action: (last: string | null, formData: FormData) => Promise<string | null>;
 }) {
   const [type, setType] = useState<"office" | "vehicle">(depot?.type ?? "office");
+  const [problem, save] = useFormState(action, null);
+  const initials = (userId: string) => initialsOf(technicians.find((tech) => tech.id === userId)?.fullName ?? "");
+  const [prefix, setPrefix] = useState(depot?.toolPrefix ?? initials(depot?.assignedUserId ?? ""));
 
   return (
-    <form action={action} className="card stack">
+    <form action={save} className="card stack">
+      {problem && (
+        <p className="notice notice-danger" role="alert">
+          {problem}
+        </p>
+      )}
       <div className="field">
         <label htmlFor="name">Name *</label>
         <input
@@ -51,17 +61,41 @@ export function DepotForm({
           <input id="address" name="address" defaultValue={depot?.address ?? ""} />
         </div>
       ) : (
-        <div className="field">
-          <label htmlFor="assignedUserId">Assigned technician</label>
-          <select id="assignedUserId" name="assignedUserId" defaultValue={depot?.assignedUserId ?? ""}>
-            <option value="">Unassigned</option>
-            {technicians.map((tech) => (
-              <option key={tech.id} value={tech.id}>
-                {tech.fullName}
-              </option>
-            ))}
-          </select>
-        </div>
+        <>
+          <div className="field">
+            <label htmlFor="assignedUserId">Assigned technician</label>
+            <select
+              id="assignedUserId"
+              name="assignedUserId"
+              defaultValue={depot?.assignedUserId ?? ""}
+              onChange={(event) => {
+                // Once there is one it stays, so labels on tools stay right with a new driver.
+                if (!prefix) setPrefix(initials(event.target.value));
+              }}
+            >
+              <option value="">Unassigned</option>
+              {technicians.map((tech) => (
+                <option key={tech.id} value={tech.id}>
+                  {tech.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="toolPrefix">Tool number prefix</label>
+            <input
+              id="toolPrefix"
+              name="toolPrefix"
+              maxLength={MAX_PREFIX_LENGTH}
+              value={prefix}
+              onChange={(event) => setPrefix(event.target.value.toUpperCase())}
+            />
+            <span className="meta">
+              Shown before the numbers of the tools kept in it, like {prefix || "AB"}-014. It stays the same when the
+              driver changes.
+            </span>
+          </div>
+        </>
       )}
 
       <div className="button-row">

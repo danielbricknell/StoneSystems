@@ -19,6 +19,7 @@ const GROUPS = [
       { href: "/users", label: "Manage Team" },
       { href: "/settings/schedule", label: "Schedule" },
       { href: "/settings/timesheets", label: "Timesheets" },
+      { href: "/settings/hub", label: "Employee Hub" },
       { href: "/settings/offline", label: "Offline Working" },
     ],
   },
