@@ -24,6 +24,10 @@ const GROUPS = [
     ],
   },
   {
+    title: "Customer communication",
+    links: [{ href: "/settings/communication", label: "Emails" }],
+  },
+  {
     title: "Connected apps",
     links: [{ href: "/settings/quickbooks", label: "QuickBooks Online Integration" }],
   },

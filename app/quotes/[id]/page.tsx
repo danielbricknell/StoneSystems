@@ -4,10 +4,11 @@ import type { QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { catalogOptions } from "@/lib/bundles";
 import { statusBadgeClass } from "@/lib/format";
+import { money } from "@/lib/money";
 import { countedLines, totalsFooter, totalsFor } from "@/lib/totals";
 import { quoteStatusLabel } from "@/lib/work-status";
 import { getSetting } from "@/lib/settings";
-import { formatDate } from "@/lib/time";
+import { formatDate, formatDateTime } from "@/lib/time";
 import { LineItemForm } from "@/components/LineItemForm";
 import { LineItemsTable } from "@/components/LineItemsTable";
 import { MoreMenu } from "@/components/MoreMenu";
@@ -36,13 +37,22 @@ const MARK_AS: { status: QuoteStatus; label: string }[] = [
   { status: "expired", label: "Mark as Archived" },
 ];
 
-export default async function QuoteDetailPage({ params }: { params: { id: string } }) {
+const EMAIL_KINDS: Record<string, string> = { quote: "Quote", quote_approved: "Approval confirmation", quote_notice: "Notice to the team" };
+const EMAIL_STATUS: Record<string, string> = { sent: "Sent", failed: "Not sent", sending: "Sending" };
+
+export default async function QuoteDetailPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams: { emailed?: string };
+}) {
   const session = await pageLevel("quotes", "view");
   const access = await getAccess(session.userId);
   const mayEdit = allows(access, "quotes", "edit");
   const seesCosts = isOn(access, "jobCosting");
 
-  const [quote, inventoryOptions, lowStockThreshold, taxRates] = await Promise.all([
+  const [quote, inventoryOptions, lowStockThreshold, taxRates, emailing] = await Promise.all([
     prisma.quote
       .findUnique({
         where: { id: params.id },
@@ -53,17 +63,21 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
           lineItems: { orderBy: { createdAt: "asc" } },
           job: true,
           serviceRequest: true,
+          responses: { orderBy: { createdAt: "desc" } },
+          emails: { orderBy: { createdAt: "desc" }, include: { sentBy: { select: { fullName: true } } } },
         },
       })
       .catch(() => null),
     catalogOptions({ withCost: seesCosts }),
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
+    getSetting("email.sending"),
   ]);
   if (!quote) notFound();
 
   const isOpen = mayEdit && quote.status !== "converted";
   const canConvert = allows(access, "jobs", "edit") && quote.status !== "converted" && !quote.jobId && !!quote.propertyId;
+  const canEmail = isOpen && emailing.mode !== "off";
   // The one button that moves the quote along, as at the top of Jobber's page.
   const next: { status: QuoteStatus; label: string } | null =
     !mayEdit
@@ -101,6 +115,11 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
                 </button>
               </form>
             )}
+            {canEmail && (
+              <Link href={`/quotes/${quote.id}/email`} className="row-menu-item">
+                Send as Email
+              </Link>
+            )}
             {isOpen &&
               MARK_AS.filter((option) => option.status !== quote.status).map((option) => (
                 <form key={option.status} action={markQuote.bind(null, quote.id, option.status)}>
@@ -119,7 +138,11 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
               />
             )}
           </MoreMenu>
-          {next && (
+          {canEmail && quote.status === "draft" ? (
+            <Link href={`/quotes/${quote.id}/email`} className="btn">
+              Send as Email
+            </Link>
+          ) : next && (
             <form action={markQuote.bind(null, quote.id, next.status)}>
               <button type="submit" className="btn">
                 {next.label}
@@ -140,6 +163,19 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
         {quote.title ?? `Quote for ${quote.customer.name}`}
       </h1>
       <CopiedFromJobber kind="quote" id={quote.id} />
+      {searchParams.emailed && (
+        <p className="notice notice-success no-print" role="status">
+          Quote emailed.
+        </p>
+      )}
+      {quote.responses.map((response) => (
+        <p key={response.id} className="notice notice-info pre-line">
+          {response.kind === "approved"
+            ? `Approved by the customer on ${formatDateTime(response.createdAt)} for ${money(response.total)}${response.name ? `, signed by ${response.name}` : ""}.`
+            : `The customer requested changes on ${formatDateTime(response.createdAt)}:\n${response.message}`}
+          {response.kind === "approved" && response.total && quote.total && !response.total.equals(quote.total) && ` The quote has changed since: it's now ${money(quote.total)}.`}
+        </p>
+      ))}
 
       {isOpen && !quote.propertyId && (
         <p className="notice notice-info no-print">
@@ -177,6 +213,12 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
             <dd>{quote.creator.fullName}</dd>
             <dt>Sent</dt>
             <dd>{quote.sentAt ? formatDate(quote.sentAt) : "—"}</dd>
+            {quote.viewedAt && (
+              <>
+                <dt className="no-print">Viewed</dt>
+                <dd className="no-print">{formatDateTime(quote.viewedAt)}</dd>
+              </>
+            )}
             <dt>Expires</dt>
             <dd>{quote.expiresAt ? formatDate(quote.expiresAt) : "—"}</dd>
             {quote.job && (
@@ -249,6 +291,46 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
         <div className="card">
           <p className="section-title">Notes</p>
           <p className="pre-line">{quote.notes}</p>
+        </div>
+      )}
+
+      {quote.emails.length > 0 && (
+        <div className="card no-print">
+          <p className="section-title">Emails</p>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Email</th>
+                  <th>To</th>
+                  <th>Sent by</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {quote.emails.map((sent) => (
+                  <tr key={sent.id}>
+                    <td>{formatDateTime(sent.createdAt)}</td>
+                    <td className="cell-text">
+                      <details>
+                        <summary>
+                          {EMAIL_KINDS[sent.kind] ?? sent.kind}: {sent.subject}
+                        </summary>
+                        <p className="pre-line">{sent.message}</p>
+                      </details>
+                    </td>
+                    <td className="cell-text">{[...sent.to, ...sent.cc].join(", ")}</td>
+                    <td>{sent.sentBy?.fullName ?? "Automatic"}</td>
+                    <td className="cell-text">
+                      {EMAIL_STATUS[sent.status] ?? sent.status}
+                      {sent.error && <div className="row-sub">{sent.error}</div>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </main>
