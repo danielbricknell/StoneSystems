@@ -174,3 +174,6 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
   beside `jobId` and `category`: always one of the three. The copy asks Jobber what each timer was for (`targetItem`). That it can be an
   assessment isn't in the public documentation, so if Jobber refuses the question the copy goes on without it, those hours arrive as General
   as before, and the Testing page says so. After merging: run a copy and check that page.
+  **Checked on the live site on January 1 (#80 is live):** Jobber answers the question. 10 of the 17 requests with an assessment now have their hours
+  under Labor (one entry each, 22h 48m together) instead of under General. Jobber differences left: none.
+- **2027-01-01** The 4 AM copy finished by itself at 4:11 AM, so the longer parts (#75) work.
