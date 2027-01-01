@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { VisitDate } from "@/components/DateWithTime";
 import { SubmitButton } from "@/components/SubmitButton";
 import { money } from "@/lib/money";
+import type { VisitLines } from "@/lib/visits";
 
-type Visit = { id: string; when: string; done: boolean };
+type Visit = { id: string; when: VisitLines; done: boolean };
 
 // `totals`: what the invoice comes to for that many visits.
 export function VisitChoice({
@@ -68,7 +70,7 @@ export function VisitChoice({
                       />
                     </td>
                     <td className="cell-text">
-                      <label htmlFor={`visit-${visit.id}`}>{visit.when}</label>
+                      <label htmlFor={`visit-${visit.id}`}><VisitDate lines={visit.when} /></label>
                     </td>
                     <td>
                       <span className={visit.done ? "badge badge-success" : "badge"}>{visit.done ? "Completed" : "Not completed"}</span>

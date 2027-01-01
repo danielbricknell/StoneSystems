@@ -93,17 +93,17 @@ it("restocking is asked for once per supply, also by a new driver, until it's cl
   await addSupply([van.id], some("Screws", 0));
   await addSupply([van.id], some("Tape", 9));
   const both = await Promise.all([requestRestock(van.id, crew(driver)), requestRestock(van.id, crew(driver))]);
-  assert.deepEqual(both.map((r) => r.asked).sort(), [0, 2]);
+  assert.deepEqual(both.map((r) => r.asked.length).sort(), [0, 2]);
   const asked = () => prisma.need.findMany({ where: { depotId: van.id }, orderBy: { what: "asc" } });
   const [anchors, screws] = await asked();
   assert.deepEqual([anchors!.quantity, anchors!.urgency, anchors!.requestedById], [3, "week", driver.id]);
   assert.deepEqual([screws!.quantity, screws!.urgency], [5, "urgent"]);
 
   await prisma.depot.update({ where: { id: van.id }, data: { assignedUserId: other.id } });
-  assert.equal((await requestRestock(van.id, crew(other))).asked, 0);
+  assert.equal((await requestRestock(van.id, crew(other))).asked.length, 0);
 
   assert.equal(await setNeedStatus(anchors!.id, "done", other.id), null);
-  assert.equal((await requestRestock(van.id, crew(other))).asked, 1);
+  assert.equal((await requestRestock(van.id, crew(other))).asked.length, 1);
   assert.match((await setNeedStatus(anchors!.id, "ordered", other.id))!, /asked for again/);
 
   await removeSupply((await on(van.id))[0]!.id);
@@ -154,11 +154,11 @@ it("marking a new one ordered from an old page doesn't undo what someone else di
 it("a need can be cancelled by its owner until someone acts on it", async () => {
   const { prisma, addNeed, cancelNeed, setNeedStatus, replyToNeed, driver, other } = await load();
   const ask = async (what: string) => {
-    assert.equal(await addNeed(driver.id, { what, type: "Tool", quantity: 1, urgency: "week", notes: null }), null);
+    assert.ok("id" in (await addNeed(driver.id, { what, type: "Tool", quantity: 1, urgency: "week", notes: null })));
     return prisma.need.findFirstOrThrow({ where: { requestedById: driver.id, what } });
   };
-  assert.match((await addNeed(driver.id, { what: " ", type: "Tool", quantity: null, urgency: "week", notes: null }))!, /what you need/);
-  assert.match((await addNeed(driver.id, { what: "X", type: "Nope", quantity: null, urgency: "week", notes: null }))!, /type/);
+  assert.match(((await addNeed(driver.id, { what: " ", type: "Tool", quantity: null, urgency: "week", notes: null })) as { problem: string }).problem, /what you need/);
+  assert.match(((await addNeed(driver.id, { what: "X", type: "Nope", quantity: null, urgency: "week", notes: null })) as { problem: string }).problem, /type/);
   const [first, second] = [await ask("Drill"), await ask("Ladder")];
   await cancelNeed(first.id, other.id);
   assert.equal(await prisma.need.count({ where: { id: first.id } }), 1); // not theirs

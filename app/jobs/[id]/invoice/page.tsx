@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { billedAsRecurring } from "@/lib/job-billing";
 import { reminderIsOpen, storedBilling, visitIsBilled, visitsTotal } from "@/lib/recurring-billing";
-import { visitWhen } from "@/lib/visits";
+import { visitWhenLines } from "@/lib/visits";
 import { createVisitsInvoice } from "../../../invoices/actions";
 import { VisitChoice } from "./VisitChoice";
 import { pageLevel } from "@/lib/permissions";
@@ -45,7 +45,7 @@ export default async function InvoiceVisitsPage({ params, searchParams }: { para
       <VisitChoice
         action={createVisitsInvoice.bind(null, job.id, reminder?.id ?? null)}
         cancelHref={`/jobs/${job.id}#billing`}
-        visits={visits.map((visit) => ({ id: visit.id, when: visitWhen(visit), done: visit.status === "done" }))}
+        visits={visits.map((visit) => ({ id: visit.id, when: visitWhenLines(visit), done: visit.status === "done" }))}
         ticked={ticked.map((visit) => visit.id)}
         totals={Array.from({ length: visits.length + 1 }, (_, count) => visitsTotal(job.lineItems, job, count))}
       />

@@ -2,10 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { str } from "@/lib/form-data";
+import { isId, str } from "@/lib/form-data";
 import { requireHub, requireHubManager } from "@/lib/hub";
+import { emailUrgentNeeds } from "@/lib/need-alerts";
 import { addNeed, cancelNeed, deleteNeed, markNeedsSeen, replyToNeed, setNeedStatus } from "@/lib/need-records";
 import { isStatus, isUrgency } from "@/lib/needs";
+import { siteUrl } from "@/lib/quote-link";
 import { readCount } from "@/lib/supplies";
 import type { FormResult } from "./actions";
 
@@ -18,13 +20,16 @@ export async function askFor(last: FormResult, formData: FormData): Promise<Form
   const quantity = readCount(typed);
   if (typed && !quantity) return { ...last, problem: "How many has to be a whole number from 1, or blank." };
   const urgency = str(formData, "urgency");
-  const problem = await addNeed(userId, {
+  const id = str(formData, "id");
+  const added = await addNeed(userId, {
     what: str(formData, "what") ?? "",
     type: str(formData, "type"),
     quantity,
     urgency: isUrgency(urgency) ? urgency : "whenever",
     notes: str(formData, "notes"),
-  });
+  }, isId(id) ? id : undefined);
+  const problem = "problem" in added ? added.problem : null;
+  if ("id" in added && added.id) await emailUrgentNeeds([added.id], siteUrl());
   refresh();
   return { problem, saved: last.saved + (problem ? 0 : 1) };
 }

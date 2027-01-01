@@ -6,6 +6,8 @@ import { isId, str } from "@/lib/form-data";
 import { requireHub, requireHubManager, truckHref } from "@/lib/hub";
 import { prisma } from "@/lib/prisma";
 import { MAX_COUNT, readCount } from "@/lib/supplies";
+import { emailUrgentNeeds } from "@/lib/need-alerts";
+import { siteUrl } from "@/lib/quote-link";
 import { addSupply, changeSupply, copySupply, nudgeCount, removeSupply, requestRestock, setCount, type Added } from "@/lib/supply-records";
 import type { FormResult } from "./actions";
 
@@ -37,7 +39,8 @@ export async function setTo(supplyId: string, count: number): Promise<string | n
 
 export async function restock(truckId: string, last: FormResult, _formData: FormData): Promise<FormResult> {
   const hub = await requireHub();
-  const { problem } = await requestRestock(truckId, hub);
+  const { problem, asked } = await requestRestock(truckId, hub);
+  await emailUrgentNeeds(asked, siteUrl());
   revalidatePath("/", "layout"); // the number in the sidebar
   return { ...last, problem };
 }

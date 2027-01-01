@@ -25,9 +25,10 @@ export function companyLines(company: CompanyDetails): string[] {
 
 export type Email = {
   id: string; // the same id is never sent twice
-  kind: "quote" | "quote_approved" | "quote_notice";
-  customerId: string;
-  quoteId: string;
+  kind: "quote" | "quote_approved" | "quote_notice" | "urgent_need";
+  customerId?: string;
+  quoteId?: string;
+  needIds?: string[]; // the requests it's about, which show how it went
   to: string[];
   cc?: string[];
   replyTo: string | null;
@@ -42,17 +43,21 @@ export type EmailResult = { ok: true } | { ok: false; error: string };
 
 export async function sendEmail(email: Email): Promise<EmailResult> {
   const [settings, company] = await Promise.all([getSetting("email.sending"), getSetting("company.details")]);
-  const { id, kind, customerId, quoteId, to, cc = [], replyTo, subject, heading, message, button, sentById = null } = email;
+  const { id, kind, customerId, quoteId, to, cc = [], replyTo, subject, heading, message, button, sentById = null, needIds = [] } = email;
   const problem = emailProblem(settings, emailKeySet(), [...to, ...cc]);
   const record = { id, kind, customerId, quoteId, to, cc, replyTo, subject, message, sentById };
+  const keep = async (how: { status?: string; error?: string }) => {
+    await prisma.sentEmail.create({ data: { ...record, ...how } });
+    if (needIds.length > 0) await prisma.need.updateMany({ where: { id: { in: needIds } }, data: { alertEmailId: id } });
+  };
   if (problem) {
     // Nobody is there to see why an automatic one didn't go, so it's listed.
-    if (!sentById) await prisma.sentEmail.create({ data: { ...record, status: "failed", error: problem } });
+    if (!sentById) await keep({ status: "failed", error: problem });
     return { ok: false, error: problem };
   }
 
   try {
-    await prisma.sentEmail.create({ data: record });
+    await keep({});
   } catch (err) {
     if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
     // A double click: the first one is doing it or has done it.

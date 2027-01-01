@@ -1,12 +1,13 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { allows, type Access } from "@/lib/permission-rules";
+import { DateWithTime } from "@/components/DateWithTime";
 import { LiveTimer } from "@/components/LiveTimer";
 import { statusBadgeClass } from "@/lib/format";
 import { formatHoursMinutes, regularMinutes, workedMinutes } from "@/lib/hours";
 import { laborCost } from "@/lib/job-costs";
 import { money } from "@/lib/money";
-import { formatDateTime, formatTime } from "@/lib/time";
+import { formatTime } from "@/lib/time";
 import { editStartHref } from "@/lib/time-back";
 import { APPROVAL_LABELS, WITH_WORK, isGeneral, workHref, workTitle, workValue, type Work } from "@/lib/time-work";
 import { clockOut } from "./actions";
@@ -73,10 +74,10 @@ export function LaborCard({
                 return (
                   <tr key={entry.id}>
                     <td>{entry.user.fullName}</td>
-                    <td className="nowrap">{formatDateTime(entry.clockIn)}</td>
+                    <td className="nowrap"><DateWithTime at={entry.clockIn} /></td>
                     <td className="nowrap">
                       {entry.clockOut ? (
-                        formatDateTime(entry.clockOut)
+                        <DateWithTime at={entry.clockOut} />
                       ) : (
                         <>
                           In progress · <LiveTimer since={entry.clockIn} />
