@@ -11,12 +11,10 @@ import { clockInOnRequest } from "../../time/actions";
 import { LaborCard } from "../../time/LaborCard";
 import { archiveServiceRequest, setAssessmentDone } from "../actions";
 import { ConvertServiceRequestForm } from "./ConvertServiceRequestForm";
-import { formatDateTime } from "@/lib/time";
+import { formatDate } from "@/lib/time";
 import { can, getAccess, has, pageLevel } from "@/lib/permissions";
 import { allows } from "@/lib/permission-rules";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
-
-const SOURCES = { email: "Email", web_form: "Website form", office: "Entered by the office" } as const;
 
 export default async function ServiceRequestDetailPage({
   params,
@@ -29,7 +27,7 @@ export default async function ServiceRequestDetailPage({
   const [request, customers, canQuote, canEdit, canSchedule, seesCosts, openEntry] = await Promise.all([
     prisma.serviceRequest.findUnique({
       where: { id: params.id },
-      include: { matchedCustomer: true, convertedJob: true, convertedQuote: true, creator: true, assessment: { include: WITH_TEAM }, timeEntries: { orderBy: { clockIn: "desc" }, include: { user: true } } },
+      include: { matchedCustomer: true, convertedJob: true, convertedQuote: true, assessment: { include: WITH_TEAM }, timeEntries: { orderBy: { clockIn: "desc" }, include: { user: true } } },
     }),
     prisma.customer.findMany({
       where: { OR: [canBeChosen(), { serviceRequests: { some: { id: params.id } } }] },
@@ -119,35 +117,27 @@ export default async function ServiceRequestDetailPage({
           <p className="detail-label">Request details</p>
           <dl className="detail-list">
             <dt>Requested</dt>
-            <dd>{formatDateTime(request.receivedAt)}</dd>
-            <dt>Source</dt>
-            <dd>
-              {SOURCES[request.source]}
-              {request.creator && ` (${request.creator.fullName})`}
-            </dd>
+            <dd>{formatDate(request.receivedAt)}</dd>
             {assessment && (
               <>
                 <dt>Assessment</dt>
                 <dd>{visitWhen(assessment)}</dd>
               </>
             )}
-            {request.convertedQuote && allows(access, "quotes", "view") && (
+            {((request.convertedQuote && allows(access, "quotes", "view")) || request.convertedJob) && (
               <>
-                <dt>Quote</dt>
+                <dt>Used for</dt>
                 <dd>
-                  <Link href={`/quotes/${request.convertedQuote.id}`}>
-                    #{request.convertedQuote.number} {request.convertedQuote.title}
-                  </Link>
-                </dd>
-              </>
-            )}
-            {request.convertedJob && (
-              <>
-                <dt>Job</dt>
-                <dd>
-                  <Link href={`/jobs/${request.convertedJob.id}`}>
-                    #{request.convertedJob.number} {request.convertedJob.title}
-                  </Link>
+                  {request.convertedQuote && allows(access, "quotes", "view") && (
+                    <div>
+                      <Link href={`/quotes/${request.convertedQuote.id}`}>Quote #{request.convertedQuote.number}</Link>
+                    </div>
+                  )}
+                  {request.convertedJob && (
+                    <div>
+                      <Link href={`/jobs/${request.convertedJob.id}`}>Job #{request.convertedJob.number}</Link>
+                    </div>
+                  )}
                 </dd>
               </>
             )}

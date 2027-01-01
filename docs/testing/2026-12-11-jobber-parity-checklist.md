@@ -58,7 +58,7 @@ Status: ✅ matches · ⚠️ works but differs from Jobber · ❌ broken / miss
 
 ## 7. Invoices and payments
 | 7.1 | Invoice list + statuses | Overview, filters, search, invoice #, due date, balance | Job, customer, status, total; developer note at top ("QBO is the accounting source of truth once sync exists…") | ❌ | **No invoice page at all** — rows link to the job. No invoice #, due date, line items, PDF, send. |
-| 7.2 | Create invoice from job (on completion / progress billing) | Yes, with payment schedule/deposits | "Create Invoice ($390.00)" on job, then status dropdown | ⚠️ | Works. Job flips to "Invoiced" while the invoice is a Draft — same as Jobber (archives the job), so kept. No progress billing. |
+| 7.2 | Create invoice from job (on completion / progress billing) | Yes, with payment schedule/deposits | "Create Invoice ($390.00)" on job, then status dropdown | ⚠️ | Works. Job flips to "Invoiced" while the invoice is a Draft — ~~same as Jobber (archives the job), so kept~~ corrected 2027-01-01, see bug 2 below. No progress billing. |
 | 7.3 | Push to QuickBooks; paid status syncs back (two-way) | One-way push (the gap) | Not built: only products/stock sync with QuickBooks | ❌ | **Top meeting requirement still missing** (customers and invoices to QuickBooks; paid status back). Can't test locally without a sandbox connection. |
 | 7.4 | Payment links | Client hub payments | None | ❌ | Meeting: Stripe or QuickBooks payment links — not decided yet. |
 
@@ -96,7 +96,7 @@ Tested 11 Dec 2026 at desktop width (1280×800). Jobber was only looked at; noth
 
 ### Bugs (wrong behaviour in what exists)
 1. Booking a visit doesn't update the job: "Scheduled" stays "—" and status stays "New" (5.4). **Fixed** — branch `claude/job-schedule-status`.
-2. ~~Creating an invoice sets the job to "Invoiced" while the invoice is still a Draft (7.2).~~ **Not a bug:** Jobber does the same (the job behind its draft invoice #2375 is already Archived). The invoice carries its own status.
+2. ~~Creating an invoice sets the job to "Invoiced" while the invoice is still a Draft (7.2).~~ **Not a bug:** Jobber does the same (the job behind its draft invoice #2375 is already Archived). The invoice carries its own status. **Corrected 2027-01-01:** that job had been closed. In Jobber an invoice doesn't finish a job: 40 copied jobs had more visits after their invoice and were only completed after those. An unfinished job now stays open when it's invoiced, and is archived once it's completed too.
 3. Inventory pages contradict each other about QuickBooks sync ("stay in this app only" vs "sent straight away") (8.1). **Fixed** — branch `claude/inventory-sync-wording`.
 4. Home page is the developer placeholder; Invoices page shows a developer note (1.1, 7.1). **Fixed** — branch `claude/home-and-invoices-placeholders` (Jobber-style greeting, Workflow cards, today's visits).
 5. Quote → job creates a job called "Converted from quote" (quotes have no title) (4.4). **Fixed** — branch `claude/quote-title` (adds a database column).

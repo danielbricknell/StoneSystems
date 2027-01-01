@@ -2,10 +2,10 @@ import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { LiveTimer } from "@/components/LiveTimer";
 import { statusBadgeClass } from "@/lib/format";
-import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
+import { formatHoursMinutes, regularMinutes, workedMinutes } from "@/lib/hours";
 import { businessDateString, formatShortDate, formatTime } from "@/lib/time";
 import { editStartHref } from "@/lib/time-back";
-import { APPROVAL_LABELS, workHref, workTitle } from "@/lib/time-work";
+import { APPROVAL_LABELS, isBreak, workHref, workTitle } from "@/lib/time-work";
 import { needsReview } from "@/lib/time-approval";
 import { approveEntry, undoEntryApproval } from "./actions";
 import { RowApproval } from "./RowApproval";
@@ -74,7 +74,7 @@ export function EntriesTable({
                 <th colSpan={4} scope="rowgroup">
                   {day.label}
                 </th>
-                <th colSpan={3}>{formatHoursMinutes(day.entries.reduce((sum, e) => sum + workedMinutes(e), 0))}</th>
+                <th colSpan={3}>{formatHoursMinutes(regularMinutes(day.entries))}</th>
               </tr>
             )}
             {day.entries.map((entry) => (
@@ -82,6 +82,7 @@ export function EntriesTable({
                 <td className="cell-text">
                   {workHref(entry) ? <Link href={workHref(entry)!}>{workTitle(entry)}</Link> : workTitle(entry)}
                   <div className="row-sub">{entry.notes ?? customerOf(entry)}</div>
+                  {isBreak(entry) && <div className="row-sub">Excluded from regular time</div>}
                 </td>
                 <td className="nowrap">
                   {formatTime(entry.clockIn)}
@@ -95,7 +96,13 @@ export function EntriesTable({
                 <td className="nowrap">{entry.clockOut ? formatBeside(entry.clockIn, entry.clockOut) : "In progress"}</td>
                 <td className="nowrap">{entry.breakMinutes ? formatHoursMinutes(entry.breakMinutes) : "—"}</td>
                 <td className="nowrap">
-                  {entry.clockOut ? formatHoursMinutes(workedMinutes(entry)) : <LiveTimer since={entry.clockIn} />}
+                  {!entry.clockOut ? (
+                    <LiveTimer since={entry.clockIn} />
+                  ) : isBreak(entry) ? (
+                    `(${formatHoursMinutes(workedMinutes(entry))})`
+                  ) : (
+                    formatHoursMinutes(workedMinutes(entry))
+                  )}
                 </td>
                 <td>
                   <span className={statusBadgeClass(entry.approvalStatus)}>{APPROVAL_LABELS[entry.approvalStatus]}</span>

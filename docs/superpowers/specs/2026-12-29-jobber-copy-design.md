@@ -43,6 +43,13 @@ Invoice #1038   Payment   Not paid    Paid (QB)   Waiting to be marked in Jobber
 Clear Stone Systems, copy everything from Jobber one last time, and remove the Testing page. The code is kept in
 `testing` folders and `testing_` tables, so it comes out in one PR.
 
+**Keep all team logins and permissions** (Connor, 2027-01-01). Clearing removes business records (customers, quotes, jobs,
+visits, invoices and so on), never team members. Each person keeps their login email, password, permissions, office, labor
+cost and active status, so nobody has to be set up again.
+- Keep the offices too, and the links between team members and Jobber until the last copy is done. Without the links,
+  someone whose email was changed here would be added a second time.
+- Before and after, compare the list of team members and their access, and check that someone already set up can log in.
+
 ## Tax: worked out as Jobber does
 Connor, 2026-12-29: new invoices mustn't come to a different total than in Jobber, so the app follows Jobber's rules
 (`lib/totals.ts`). This replaces the earlier "we keep our rule".

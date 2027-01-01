@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { businessDateString, formatTime } from "@/lib/time";
-import { APPROVAL_LABELS, WITH_WORK, workTitle } from "@/lib/time-work";
-import { workedMinutes } from "@/lib/hours";
+import { APPROVAL_LABELS, WITH_WORK, isBreak, workTitle } from "@/lib/time-work";
+import { unpaidMinutes, workedMinutes } from "@/lib/hours";
 import { clockedInDuring, quickRanges, readRange } from "../range";
 import { can } from "@/lib/permissions";
 
@@ -48,10 +48,10 @@ export async function GET(request: NextRequest) {
         businessDateString(e.clockIn),
         formatTime(e.clockIn),
         e.clockOut ? formatTime(e.clockOut) : "",
-        e.breakMinutes ?? 0,
-        (workedMinutes(e) / 60).toFixed(2),
+        unpaidMinutes([e]),
+        ((isBreak(e) ? 0 : workedMinutes(e)) / 60).toFixed(2),
         workTitle(e),
-        e.billable ? "Yes" : "No",
+        e.jobId && e.billable ? "Yes" : "No",
         e.clockOut ? APPROVAL_LABELS[e.approvalStatus] : "Clocked in",
       ]
         .map(csvCell)
