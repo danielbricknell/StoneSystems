@@ -146,10 +146,50 @@ database in `lib/supplies.ts` and `lib/needs.ts`; every change through `lib/supp
 - [x] Things I Need, Team Needs, the box with new ones, the count on the tab, the sidebar and More
 - [x] Click-test, review, tests, build, PR
 
-## Parts 3 and 4
+## Part 3: Tasks, automatic tasks, Team and the figures
 
-3. Tasks, checklists, past checks, automatic tasks, Team, and the figures at the top. Look at Jobber's tasks first.
-4. Copying the old hub's data. Needs Editor access to it.
+Branch `claude/employee-hub-tasks`. Tables `hub_tasks`, `auto_tasks` and `task_checks`. Rules without a database in
+`lib/tasks.ts`; every change through `lib/task-records.ts`.
+
+**Jobber's tasks** (New Task on its Schedule): client, Title, Instructions, start and end, Repeats (Never, Daily, "Weekly
+on Saturday", "Monthly on the 2nd", custom), Assign. Ours use the same words: **Title, Instructions, Repeats, Assign**.
+Ours have a due date and no time, no client, and a checklist, which Jobber's don't.
+
+**Decisions**
+
+- Someone's copy of an automatic task only holds their own part: due date, ticks, problems typed so far. Title,
+  instructions, repeats and checklist are read from the automatic task, so a change reaches everyone by itself.
+- Copies are made when someone's tasks are looked at, and for everyone when an automatic task is added. So a new person,
+  or someone who has just been given a truck, gets them without anything running at night.
+- When the day of an automatic monthly task changes, copies due later move to the new day; ones due today or overdue stay.
+- Ticks are kept by what was ticked (the text, or the tool), not by position, so changing a checklist loses nothing else.
+- Ticking sends the due date that was on the page. If the task has moved on meanwhile, nothing happens, so two taps or
+  two people can't skip a week.
+- Undo is shown for the last task you ticked, for 10 minutes. It takes back the finished check too. Opening a completed
+  one-time task again later keeps its check.
+- "Everyone" means everyone active, the manager included.
+- Figures (due today, overdue, low) are at the top of every tab for whoever is showing, except Team, which has them per person.
+
+**Review focus**
+
+- The 31st in shorter months, February, and back to the 31st. A weekly task overdue by several weeks: next date after today.
+- Ticking twice at once; two people; finishing a checklist on an old page after the tools changed.
+- Crew calling the actions directly on someone else's task, or changing one a manager set.
+- No truck, two trucks, a truck without tools, a truck taken away and given back.
+- A deleted task or automatic task: its finished checks stay.
+
+**Tasks**
+
+- [ ] Rules and records with their tests, and the migration
+- [ ] Tasks: groups, filter, add (for anyone, or everyone), tick, undo, edit, delete, move
+- [ ] Checklists, and past checks
+- [ ] Automatic tasks
+- [ ] Team, and the figures on each tab
+- [ ] Click-test, review, tests, build, PR
+
+## Part 4
+
+Copying the old hub's data. Needs Editor access to it.
 
 ## Log
 
