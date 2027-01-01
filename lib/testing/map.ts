@@ -2,6 +2,7 @@
 // are taken over (lines, prices, times, who); line totals, tax, totals and
 // statuses are left for the app to work out, so they can be compared.
 
+import { NO_TERMS, TERMS_ENDS, dueDateFor, inDays, type Terms } from "../payment-terms";
 import type { JobBilling } from "../recurring-billing";
 import { NO_DATE } from "../visits";
 import { startOfBusinessDay, businessDateString, addCalendarDays, toBusinessDateTimeInput } from "../time";
@@ -69,7 +70,7 @@ export type JobberPayment = { id: string; amount: number; entryDate: string; adj
 type People = { id: string; name: { full: string } } | null;
 type JobRef = { id: string; jobNumber: number };
 export type JobberInvoice = Pick<JobberPricing, "discount" | "taxDetails"> & {
-  id: string; invoiceNumber: string; subject: string | null; message: string | null; invoiceStatus: string; issuedDate: string | null; dueDate: string | null;
+  id: string; invoiceNumber: string; subject: string | null; message: string | null; invoiceStatus: string; issuedDate: string | null; dueDate: string | null; invoiceNet?: number | null;
   createdAt: string; jobberWebUri: string; client: Ref; taxRate: NonNullable<JobberPricing["property"]>["taxRate"];
   properties: { nodes: { id: string }[] };
   jobs: { nodes: JobRef[] }; archivedJobs: { nodes: JobRef[] }; lineItems: { nodes: JobberLine[] }; paymentRecords: { nodes: JobberPayment[] };
@@ -264,16 +265,29 @@ const dayOf = (at: string | null) => (at ? businessDateString(new Date(at)) : nu
 
 const INVOICE_STATUS: Record<string, "draft" | "sent" | "void" | "bad_debt"> = { draft: "draft", voided: "void", bad_debt: "bad_debt" };
 
+// Without Jobber's own days, these are read as a number of days even when they
+// happen to end with the month (issued on the 16th, 15 days).
+const USUAL_DAYS = [0, 7, 15, 30, 45, 60];
+
+/** Jobber gives the days, also on a draft. The end of a month shows only in the dates. */
+function theirTerms(issueDate: string | null, dueDate: string | null, net: number | null): Terms {
+  const given = net !== null && net >= 0 ? inDays(net) : null;
+  if (!issueDate || !dueDate || dueDate < issueDate) return given ?? NO_TERMS;
+  const days = inDays(Math.round((Date.parse(dueDate) - Date.parse(issueDate)) / DAY_MS));
+  if (given ? given.termsDays === days.termsDays : USUAL_DAYS.includes(days.termsDays!)) return days;
+  const end = TERMS_ENDS.find(({ value }) => dueDateFor(issueDate, { termsDays: null, termsEnd: value }) === dueDate);
+  return end ? { termsDays: null, termsEnd: end.value } : given ?? days;
+}
+
 /** Past due isn't taken over: it follows from the due date. Paid is set once the payments are saved. */
-export function invoiceFacts(invoice: Pick<JobberInvoice, "invoiceStatus" | "issuedDate" | "dueDate" | "subject" | "message">) {
+export function invoiceFacts(invoice: Pick<JobberInvoice, "invoiceStatus" | "issuedDate" | "dueDate" | "invoiceNet" | "subject" | "message">) {
   const issueDate = dayOf(invoice.issuedDate);
   const dueDate = dayOf(invoice.dueDate);
-  const days = issueDate && dueDate ? Math.round((Date.parse(dueDate) - Date.parse(issueDate)) / DAY_MS) : null;
   return {
     status: INVOICE_STATUS[invoice.invoiceStatus] ?? "sent",
     issueDate,
     dueDate,
-    termsDays: days !== null && days >= 0 ? days : null,
+    ...theirTerms(issueDate, dueDate, invoice.invoiceNet ?? null),
     subject: invoice.subject?.trim() || null,
     message: invoice.message?.trim() || null,
   };

@@ -366,6 +366,28 @@ it("invoices arrive with their payments; what we can't hold is listed", async ()
   assert.match(listed[0]!.ours!, /number 32/);
 });
 
+it("a customer gets the terms of their latest invoice, unless those are the default", async () => {
+  const { prisma } = await load();
+  const latest = jobber.invoices!.find((i) => i.id === "I6");
+  const before = { ...latest };
+  const terms = async () => {
+    const { customer, termsDays } = await prisma.invoice.findUniqueOrThrow({ where: { number: 36 }, include: { customer: true } });
+    return [termsDays, customer.termsDays, customer.termsEnd];
+  };
+  assert.deepEqual(await terms(), [15, null, null], "Net 15 is the default");
+  Object.assign(latest, { invoiceStatus: "draft", issuedDate: null, dueDate: null, invoiceNet: 30 });
+  await copyAll();
+  assert.deepEqual(await terms(), [30, 30, null]);
+  Object.assign(latest, { ...before, dueDate: "2026-12-31T05:00:00Z", invoiceNet: null });
+  noSuchField = "invoiceNet"; // the copy goes on without it
+  await copyAll();
+  noSuchField = null;
+  assert.deepEqual(await terms(), [30, 30, null], "December 1 to 31 is 30 days");
+  Object.assign(latest, { dueDate: before.dueDate, invoiceNet: 15 });
+  await copyAll();
+  assert.deepEqual(await terms(), [15, null, null]);
+});
+
 it("an invoice for several jobs or none arrives, with the tax the customer was billed", async () => {
   const { prisma } = await load();
   const get = (number: number) => prisma.invoice.findUniqueOrThrow({ where: { number }, include: { jobs: { orderBy: { number: "asc" } }, customer: true, property: true, lineItems: true } });

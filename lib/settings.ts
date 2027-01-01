@@ -4,6 +4,7 @@
 // default, so behaviour can change from Settings without a code change.
 // A missing or invalid row falls back to the default. Server-only.
 
+import { NO_TERMS, readTerms, sameTerms, termsChoices, type TermsEnd } from "./payment-terms";
 import { prisma } from "./prisma";
 import { readBilling, type JobBilling } from "./recurring-billing";
 
@@ -122,13 +123,15 @@ export type TaxRateSettings = { rates: TaxRate[]; defaultId: string | null };
 
 // What new invoices start with (Settings → Billing & Taxes).
 export type InvoiceSettings = {
-  termsDays: number; // days from issue until payment is due
+  termsDays: number | null; // days from issue until payment is due, or
+  termsEnd: TermsEnd | null; // the end of a month
+  termsChoices: number[]; // the days to choose from
   message: string; // printed at the bottom of the invoice
   scheduleSplit: number[]; // percentages a new payment schedule starts with
   paymentName: string; // its payments are called this, numbered
 };
 
-export const BILLING_LIMITS = { termsDays: { min: 0, max: 365 }, taxRate: { min: 0, max: 100 } } as const;
+export const BILLING_LIMITS = { taxRate: { min: 0, max: 100 } } as const;
 
 const MAX_LIST_LENGTH = 50;
 const MAX_LIST_ITEM_LENGTH = 60;
@@ -301,7 +304,9 @@ const DEFINITIONS = {
   } as Definition<TaxRateSettings>,
   "billing.invoices": {
     default: {
-      termsDays: 30,
+      termsDays: 15, // as in Jobber
+      termsEnd: null,
+      termsChoices: [0, 7, 15, 30, 45, 60],
       message: "Thank you for your business. Please contact us with any questions about this invoice.",
       scheduleSplit: [50, 50],
       paymentName: "Payment",
@@ -309,14 +314,16 @@ const DEFINITIONS = {
     parse: (raw: unknown) => {
       if (!raw || typeof raw !== "object") return null;
       const input = raw as Record<string, unknown>;
-      const { min, max } = BILLING_LIMITS.termsDays;
-      const termsDays = input.termsDays === "" ? null : wholeNumberIn(input.termsDays, min, max);
-      if (termsDays === null) return null;
+      // Saved before the end of a month could be chosen: only days.
+      const terms = readTerms(String(input.termsEnd ?? input.termsDays ?? ""));
+      const choices = input.termsChoices === undefined ? [0, 7, 15, 30, 45, 60] : termsChoices(input.termsChoices);
+      if (!terms || sameTerms(terms, NO_TERMS) || !choices) return null;
       const scheduleSplit = input.scheduleSplit === undefined ? [50, 50] : percentSplit(input.scheduleSplit);
       if (!scheduleSplit) return null;
       const paymentName = typeof input.paymentName === "string" ? input.paymentName.trim().slice(0, MAX_LIST_ITEM_LENGTH) : "";
       return {
-        termsDays,
+        ...terms,
+        termsChoices: choices,
         message: typeof input.message === "string" ? input.message.trim().slice(0, 2000) : "",
         scheduleSplit,
         paymentName: paymentName || "Payment",

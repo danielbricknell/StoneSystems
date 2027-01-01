@@ -213,6 +213,11 @@ model User {
 // 2. Customers & Properties
 // ---------------------------------------------------------------------------
 
+enum TermsEnd {
+  month
+  next_month
+}
+
 model Customer {
   id             String         @id @default(uuid()) @db.Uuid
   name           String
@@ -228,6 +233,9 @@ model Customer {
   qboName        String?        @map("qbo_name")
   // Out of the lists, but kept with everything on it.
   archivedAt     DateTime?      @map("archived_at")
+  // What their new invoices start with; neither means the default from Settings.
+  termsDays      Int?           @map("terms_days")
+  termsEnd       TermsEnd?      @map("terms_end")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -874,7 +882,9 @@ model Invoice {
   // the day it's marked as sent; the due date follows from the terms.
   issueDate             String?       @map("issue_date")
   dueDate               String?       @map("due_date")
+  // Days after the issue date, or the end of a month; neither means no due date.
   termsDays             Int?          @map("terms_days")
+  termsEnd              TermsEnd?     @map("terms_end")
   // Discount, then tax on what's left of the taxable lines (lib/totals.ts).
   // The tax name and rate are copied here, so changing the rate in Settings
   // never changes existing records.

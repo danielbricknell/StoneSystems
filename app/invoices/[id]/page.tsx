@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { catalogOptions } from "@/lib/bundles";
 import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
-import { invoiceBalance, invoiceDisplayStatus, invoicePaid, invoiceTitle, termsLabel } from "@/lib/invoices";
+import { termsLabel } from "@/lib/payment-terms";
+import { invoiceBalance, invoiceDisplayStatus, invoicePaid, invoiceTitle } from "@/lib/invoices";
 import { money } from "@/lib/money";
 import { getSetting } from "@/lib/settings";
 import { businessDateString, formatCalendarDate, formatDateTime } from "@/lib/time";
@@ -224,7 +225,7 @@ export default async function InvoicePage({
             <dt>Issued</dt>
             <dd>{day(invoice.issueDate) ?? "When marked as sent"}</dd>
             <dt>Terms</dt>
-            <dd>{termsLabel(invoice.termsDays)}</dd>
+            <dd>{termsLabel(invoice)}</dd>
             <dt>Due</dt>
             <dd>{day(invoice.dueDate) ?? "—"}</dd>
             {qbo.label && (

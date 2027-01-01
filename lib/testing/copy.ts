@@ -6,6 +6,7 @@
 // then deletes them here (remove.ts).
 
 import { matchRecurring } from "./recurring";
+import { matchTerms } from "./terms";
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
@@ -376,17 +377,17 @@ const visits: Stage<JobberVisit> = {
 const MAX_PAYMENTS = 50;
 const MAX_JOBS = 10;
 
+const INVOICE = `invoiceNumber subject message invoiceStatus issuedDate dueDate NET createdAt jobberWebUri client { id }
+   properties(first: 2) { nodes { id } } jobs(first: ${MAX_JOBS}) { nodes { id jobNumber } } archivedJobs(first: ${MAX_JOBS}) { nodes { id jobNumber } }
+   amounts { subtotal discountAmount taxAmount total invoiceBalance } ${PRICED} taxDetails { totalTaxAmount totalTaxRate { name tax } } taxRate { tax components { tax } }
+   paymentRecords(first: ${MAX_PAYMENTS}) { nodes { id amount entryDate adjustmentType } }
+   ${LINES.replace("unitCost ", "").replace("OPTIONAL", "")}`;
+
 const invoices: Stage<JobberInvoice> = {
   label: "invoices",
   page: 7,
-  query: list(
-    "invoices",
-    `invoiceNumber subject message invoiceStatus issuedDate dueDate createdAt jobberWebUri client { id }
-     properties(first: 2) { nodes { id } } jobs(first: ${MAX_JOBS}) { nodes { id jobNumber } } archivedJobs(first: ${MAX_JOBS}) { nodes { id jobNumber } }
-     amounts { subtotal discountAmount taxAmount total invoiceBalance } ${PRICED} taxDetails { totalTaxAmount totalTaxRate { name tax } } taxRate { tax components { tax } }
-     paymentRecords(first: ${MAX_PAYMENTS}) { nodes { id amount entryDate adjustmentType } }
-     ${LINES.replace("unitCost ", "").replace("OPTIONAL", "")}`,
-  ),
+  query: list("invoices", INVOICE.replace("NET", "invoiceNet")),
+  fallback: list("invoices", INVOICE.replace("NET", "")),
   answers: ["amounts", "invoiceStatus"],
   // Falling due isn't a change; being sent, paid or voided is, and so is another tax or total.
   answerAs: (invoice) => ({
@@ -676,6 +677,7 @@ export async function continueCopy(runId: string, until: Date): Promise<CopyProg
     await prisma.testingLink.updateMany({ where: { kind: { in: ORDER }, seenRunId: { not: runId }, removedAt: null }, data: { removedAt: new Date(), problem: null } });
     await removeDeleted();
     await matchRecurring();
+    await matchTerms();
     await carryOnNumbers();
     await compareEverything({ quickBooks: await quickBooksRead(runId) });
     await settleError("copy");

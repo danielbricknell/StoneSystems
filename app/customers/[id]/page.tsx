@@ -7,6 +7,8 @@ import { hasPermission } from "@/lib/permissions";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus, invoiceIsOwed, invoicePaid, invoiceTitle } from "@/lib/invoices";
+import { termsFor, termsLabel } from "@/lib/payment-terms";
+import { getSetting } from "@/lib/settings";
 import { totalsFor } from "@/lib/totals";
 import { formatDate, formatDateTime } from "@/lib/time";
 import {
@@ -61,6 +63,7 @@ export default async function CustomerDetailPage({
 }) {
   const session = await requireSession();
   const canViewFinancials = await hasPermission(session.userId, "view_financials");
+  const invoiceSettings = await getSetting("billing.invoices");
   const customer = await prisma.customer
     .findUnique({
       where: { id: params.id },
@@ -221,6 +224,10 @@ export default async function CustomerDetailPage({
             <div>
               <p className="detail-label">Billing address</p>
               <p>{customer.billingAddress ?? "—"}</p>
+            </div>
+            <div>
+              <p className="detail-label">Payment terms</p>
+              <p>{termsLabel(termsFor(customer, invoiceSettings))}</p>
             </div>
             {customer.qboName && (
               <div>

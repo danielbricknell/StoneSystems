@@ -59,7 +59,9 @@ New Job has One-off and Recurring. A recurring job has a start date, times (or A
 ## Read in the account
 
 - Payment terms: Due upon receipt, Net 7, Net 15, Net 30, Net 45, Net 60, End of the month, End of next month, and your own.
-  Different defaults for residential and commercial clients, and per client. Ours is only a number of days: **still to do**.
+  **Built on January 1** (`claude/payment-terms`): the same choices on an invoice, on a customer and as the default in Settings > Billing & Taxes,
+  where the numbers of days can be changed. A new invoice starts with the terms of its customer, else with the default.
+  Jobber also has a separate default for residential and commercial clients. We have no such distinction, so a customer who differs gets their own terms.
 - Accounting codes: none set up. Custom fields: none seen.
 - Recurring job: repeats daily, weekly, every 2 weeks, monthly, as needed, or custom (every N days, weeks, months or years, on chosen weekdays);
   ends after a time or on a date. Billing is per visit or a fixed price, with invoice reminders monthly, after each visit, as needed, when the job

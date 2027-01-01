@@ -138,10 +138,24 @@ test("a job's discount: the quote's when it fits, else what was taken off", () =
 
 test("invoices: dates are Eastern days, and only draft, sent or void is taken over", () => {
   const invoice = { invoiceStatus: "past_due", issuedDate: "2026-12-22T02:30:00Z", dueDate: "2027-01-05T05:00:00Z", subject: " Cameras ", message: null };
-  assert.deepEqual(invoiceFacts(invoice), { status: "sent", issueDate: "2026-12-21", dueDate: "2027-01-05", termsDays: 15, subject: "Cameras", message: null });
+  assert.deepEqual(invoiceFacts(invoice), { status: "sent", issueDate: "2026-12-21", dueDate: "2027-01-05", termsDays: 15, termsEnd: null, subject: "Cameras", message: null });
   assert.equal(invoiceFacts({ ...invoice, invoiceStatus: "paid" }).status, "sent", "paid follows from the payments");
   assert.equal(invoiceFacts({ ...invoice, invoiceStatus: "voided" }).status, "void");
   assert.deepEqual([invoiceFacts({ ...invoice, invoiceStatus: "draft", issuedDate: null }).status, invoiceFacts({ ...invoice, issuedDate: null }).termsDays], ["draft", null]);
+});
+
+test("an invoice's terms: Jobber's days, else what the dates say", () => {
+  const terms = (issued: string | null, due: string | null, invoiceNet?: number | null) => {
+    const { termsDays, termsEnd } = invoiceFacts({ invoiceStatus: "draft", issuedDate: issued && `${issued}T17:00:00Z`, dueDate: due && `${due}T17:00:00Z`, invoiceNet, subject: null, message: null });
+    return termsEnd ?? termsDays;
+  };
+  assert.equal(terms(null, null, 30), 30, "a draft has them too");
+  assert.equal(terms("2026-12-16", "2026-12-31", 15), 15);
+  assert.equal(terms("2026-12-16", "2026-12-31"), 15, "15 days, not the end of the month");
+  assert.equal(terms("2026-12-10", "2026-12-31", null), "month");
+  assert.equal(terms("2026-12-10", "2027-01-31", 0), "next_month");
+  assert.equal(terms("2026-12-10", "2026-12-20", 15), 15, "another due date was typed in");
+  assert.equal(terms("2026-12-10", "2026-12-20"), 10);
 });
 
 test("payments: money in, refunds taken off, other adjustments left out", () => {

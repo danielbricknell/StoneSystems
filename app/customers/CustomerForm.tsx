@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { TaxRateField } from "@/components/TaxRateField";
+import { TermsField } from "@/components/TermsField";
+import { NO_TERMS, termsLabel, type Terms } from "@/lib/payment-terms";
+import { getSetting } from "@/lib/settings";
 import { AddressField } from "./AddressField";
 
-type CustomerValues = {
+type CustomerValues = Terms & {
   name: string;
   phone: string | null;
   email: string | null;
@@ -12,7 +15,7 @@ type CustomerValues = {
 
 // New and Edit Customer. A new customer gets their first property here too,
 // as on Jobber's New Client form.
-export function CustomerForm({
+export async function CustomerForm({
   customer,
   action,
   cancelHref,
@@ -23,6 +26,7 @@ export function CustomerForm({
   cancelHref: string;
   submitLabel: string;
 }) {
+  const invoices = await getSetting("billing.invoices");
   return (
     <form action={action}>
       <div className="card stack">
@@ -47,6 +51,9 @@ export function CustomerForm({
           label="Billing address"
           defaultValue={customer?.billingAddress ?? ""}
         />
+        <div className="form-grid">
+          <TermsField value={customer ?? NO_TERMS} choices={invoices.termsChoices} empty={`Default (${termsLabel(invoices)})`} />
+        </div>
         <div className="field">
           <label htmlFor="notes">Notes</label>
           <textarea id="notes" name="notes" rows={3} defaultValue={customer?.notes ?? ""} />
