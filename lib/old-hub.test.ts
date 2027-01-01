@@ -61,7 +61,7 @@ test("only the old hub's file is read", () => {
 
 test("tools keep their number, who has them and since when", () => {
   const { tools, moves, prefixes, notes } = plan();
-  const of = (id: string) => tools.find((t) => t.id === idFor("tool", id))!;
+  const of = (id: string) => tools.find((t) => t.id === idFor("tool", id.startsWith("c") ? "company" : CREW, id))!;
   assert.deepEqual([of("t1").number, of("t2").number, of("c1").number], ["001", "002", "C-001"]);
   assert.ok(notes.some((n) => /Driver .* gets number 002, because 001 is used for Drill/.test(n)));
   assert.deepEqual([of("c2").holderId, of("c2").heldSince?.getTime(), of("c2").depotId], ["crew", T + 2, "clt"]);
@@ -72,7 +72,7 @@ test("tools keep their number, who has them and since when", () => {
 
 test("a number that's taken changes only that tool's", () => {
   const { tools } = plan({ tools: [{ id: "x", depotId: "van", company: false, number: "001", description: "Other", active: true }, { id: "y", depotId: "ral", company: true, number: "C-001", description: "Other", active: true }] });
-  const of = (id: string) => tools.find((t) => t.id === idFor("tool", id))!.number;
+  const of = (id: string) => tools.find((t) => t.id === idFor("tool", id.startsWith("c") ? "company" : CREW, id))!.number;
   assert.deepEqual([of("t1"), of("t2"), of("c1"), of("c2")], ["002", "003", "C-003", "C-002"]);
 });
 
@@ -81,7 +81,7 @@ test("tasks keep their due date, ticks and last check", () => {
   const of = (id: string) => tasks.find((t) => t.id === idFor("task", CREW, id))!;
   assert.equal(tasks.length, 3);
   const tool = of("tpl_tool");
-  assert.deepEqual([tool.autoTaskId, tool.dueOn, tool.day, tool.ticked], [idFor("auto", "tool"), "2026-12-16", 1, [idFor("tool", "t1")]]);
+  assert.deepEqual([tool.autoTaskId, tool.dueOn, tool.day, tool.ticked], [idFor("auto", "tool"), "2026-12-16", 1, [idFor("tool", CREW, "t1")]]);
   const own = of("own");
   assert.deepEqual([own.repeats, own.day, own.ticked, own.problems, own.setById, own.lastDoneById], ["weekly", 18, ["Mats"], "Torn mat", "boss", "crew"]);
   const once = of("once");
@@ -113,6 +113,32 @@ test("what's here already is used, not doubled", () => {
   assert.deepEqual([result.autoTasks.length, result.tasks.length, result.supplies.length, result.tools.length], [1, 2, 0, 3]);
   assert.equal(result.needs[0]!.supplyId, "have");
   assert.equal(result.notes.length, 5);
+});
+
+test("a tool listed in two trucks comes into both; two that share a number both come in", () => {
+  const raw = file() as unknown as { lists: Record<string, { tools?: object[] }> };
+  const again = { id: "t1", num: "9", desc: "Drill" };
+  raw.lists[BOSS] = { tools: [again, { id: "t8", num: "9", desc: "Drill" }] };
+  const choices = { ...CHOICES, trucks: { [CREW]: "van", [BOSS]: "van2" } };
+  const here = { ...HERE, trucks: [...HERE.trucks, { id: "van2", name: "Van 2", toolPrefix: null }] };
+  const { tools, notes } = planCopy(readOldHub(JSON.stringify(raw))!, choices, here, "admin", "2027-01-01");
+  assert.equal(new Set(tools.map((t) => t.id)).size, tools.length);
+  assert.deepEqual(tools.filter((t) => t.depotId === "van2").map((t) => t.number), ["009", "010"]);
+  assert.ok(notes.some((n) => n.includes("in two trucks")));
+});
+
+test("the last check is kept when their copy of the automatic task was made here already", () => {
+  const raw = file() as unknown as { lists: Record<string, { tasks: { lastCheck?: object }[] }> };
+  raw.lists[CREW]!.tasks[0]!.lastCheck = { date: "2026-12-01", total: 2, missed: [], by: LEFT };
+  const here = { ...HERE, autoTasks: [{ id: "auto", title: "Tool check" }], copies: [{ id: "copy", userId: "crew", autoTaskId: "auto" }] };
+  const { checks, notes } = planCopy(readOldHub(JSON.stringify(raw))!, CHOICES, here, "admin", "2027-01-01");
+  assert.deepEqual([checks[0]!.taskId, checks[0]!.userId, checks[0]!.doneById], ["copy", "crew", "admin"]);
+  assert.ok(notes.some((n) => n.endsWith("gets your name (1)."))); // by someone left out
+});
+
+test("everyone mentioned can be matched, and what's lost is said", () => {
+  assert.deepEqual(readOldHub(JSON.stringify(file()))!.people.map((p) => p.id), [BOSS, CREW, LEFT]);
+  assert.ok(plan().notes.some((n) => n.endsWith("aren't copied (1).")));
 });
 
 test("whoever is left out brings nothing", () => {

@@ -21,7 +21,8 @@ here does come back when copying again.
 
 - `people`, `company`, `checkouts` and `shared` (the old `stock`) are the documents of those collections, each with its `id`.
 - `autoTasks` is `items` of `config/teamTasks`.
-- `names` is each person's name by id, for those without a label.
+- `names` is each person's Claude name by id. Everyone mentioned anywhere gets a row on the page, also people who were
+  taken off the old team, so give their names too if they're known.
 - `lists` has for each person's id `tasks`, `stock`, `tools` and `requests`.
 
 `lib/old-hub.ts` says what each becomes.

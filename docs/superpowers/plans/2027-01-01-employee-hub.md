@@ -206,7 +206,7 @@ Branch `claude/employee-hub-copy`. No new tables. How to do it: `docs/employee-h
 **Tasks**
 
 - [x] Rules with their tests, the page, a trial with real data on a local database
-- [ ] Review, tests, build, PR
+- [x] Review, tests, build, PR
 - [ ] Editor access to the old hub, and the file
 - [ ] People and vehicles that are missing here, and test entries to remove first (Connor decides)
 - [ ] Copy on the live site, compare the counts, stop using the old hub
@@ -249,3 +249,13 @@ Branch `claude/employee-hub-copy`. No new tables. How to do it: `docs/employee-h
   as missed; a new due date on a completed task opens it again; the back button on the hub's pages looked broken.
 - Known and left as is: changing the day of an automatic monthly task just after it was done can make it due twice that
   month, and changing it just before can make it skip to next month.
+
+**2027-01-01, Part 4: the copying page built and checked.**
+
+- Tried on a local database with the part of the real data that can be read without Editor access: 77 records, the same
+  counts on both sides, and nothing added the second time.
+- Fixed after the trial and the review: a taken number no longer shifts the numbers after it; a tool listed under two
+  people doesn't stop the copy; people who were taken off the old team can be matched too; whatever can't be kept is
+  listed; longer time limit.
+- Known and left as is: requests made here before the newest copied one no longer pop up as new for managers. They're
+  still in Team Needs.

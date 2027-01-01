@@ -5,7 +5,7 @@
 import type { Prisma } from "@prisma/client";
 import { SYSTEM_USER_EMAIL } from "./constants";
 import { OPEN_STATUSES } from "./needs";
-import { OFFICE_NAMES, officesIn, planCopy, readOldHub, SHARED, type Choices, type OldHub } from "./old-hub";
+import { hasCheck, OFFICE_NAMES, officesIn, planCopy, readOldHub, SHARED, type Choices, type OldHub } from "./old-hub";
 import { oneAtATime } from "./one-at-a-time";
 import { getSetting } from "./settings";
 import { CARRIED, SUPPLIES } from "./supply-records";
@@ -33,7 +33,7 @@ function suggest(old: OldHub, options: Report["options"], vehicles: { id: string
   const people: Record<string, string> = {};
   const trucks: Record<string, string> = {};
   for (const { id, name } of old.people) {
-    const user = options.users.find((u) => sameName(u.name, name));
+    const user = options.users.find((u) => sameName(u.name.replace(/ \(inactive\)$/, ""), name));
     if (!user || Object.values(people).includes(user.id)) continue;
     people[id] = user.id;
     const truck = vehicles.find((v) => v.assignedUserId === user.id);
@@ -57,19 +57,19 @@ export async function copyOldHub(file: string, chosen: Choices | null, by: strin
   return oneAtATime(SUPPLIES, async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('tools'))`; // as in tool-records.ts
     return run(tx, old, chosen, by, copy);
-  });
+  }, { timeout: 60_000, maxWait: 20_000 });
 }
 
 async function run(tx: Tx, old: OldHub, chosen: Choices | null, by: string, copy: boolean): Promise<Report> {
   const users = await tx.user.findMany({
-    where: { active: true, email: { not: SYSTEM_USER_EMAIL } },
+    where: { email: { not: SYSTEM_USER_EMAIL } }, // also who left, for what they did
     orderBy: { fullName: "asc" },
-    select: { id: true, fullName: true },
+    select: { id: true, fullName: true, active: true },
   });
   const depots = await tx.depot.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, type: true, assignedUserId: true, toolPrefix: true } });
   const trucks = depots.filter((d) => d.type === "vehicle");
   const options = {
-    users: users.map((u) => ({ id: u.id, name: u.fullName })),
+    users: users.map((u) => ({ id: u.id, name: u.active ? u.fullName : `${u.fullName} (inactive)` })),
     trucks: trucks.map(({ id, name }) => ({ id, name })),
     offices: depots.filter((d) => d.type === "office").map(({ id, name }) => ({ id, name })),
   };
@@ -148,7 +148,12 @@ async function run(tx: Tx, old: OldHub, chosen: Choices | null, by: string, copy
     line("Truck tools", inFile.truckTools.length, add.tools.filter((t) => !t.company).length, without("tools", choices.trucks)),
     line("Company tools", old.company.length, add.tools.filter((t) => t.company).length, old.company.filter((t) => !choices.offices[String(t.branch ?? "").trim()]).length),
     line("Requests", inFile.needs.length, add.needs.length, without("requests", choices.people)),
-    line("Last checks", plan.checks.length, add.checks.length, 0),
+    line(
+      "Last checks",
+      inFile.tasks.filter(hasCheck).length,
+      add.checks.length,
+      old.people.filter((p) => !choices.people[p.id]).flatMap((p) => p.list.tasks.filter(hasCheck)).length,
+    ),
   ];
 
   return {
@@ -159,7 +164,7 @@ async function run(tx: Tx, old: OldHub, chosen: Choices | null, by: string, copy
       has:
         [count(list.tasks.length, "task"), count(list.stock.length, "supply", "supplies"), count(list.tools.length, "tool"), count(list.requests.length, "request")]
           .filter(Boolean)
-          .join(", ") || "Nothing",
+          .join(", ") || "Nothing of their own",
       needsTruck: list.stock.length + list.tools.length > 0,
     })),
     offices: officesIn(old).map((id) => ({ id, name: OFFICE_NAMES[id] ?? (id || "No office") })),

@@ -12,7 +12,7 @@ import { initialsOf, nextNumber, readPrefix, sameNumber, tidyNumber } from "./to
 type Doc = Record<string, unknown> & { id: string };
 type List = { tasks: Doc[]; stock: Doc[]; tools: Doc[]; requests: Doc[] };
 export type OldHub = {
-  people: { id: string; name: string; initials: string | null; onTeam: boolean; list: List }[];
+  people: { id: string; name: string; label: string; initials: string | null; onTeam: boolean; list: List }[];
   company: Doc[];
   autoTasks: Doc[];
   shared: Doc[]; // a truck list everyone once shared
@@ -28,6 +28,18 @@ const at = (value: unknown): Date | null => (typeof value === "number" && value 
 /** The old hub kept only the day of some things: the middle of it, so it's that day everywhere. */
 const onDay = (value: unknown): Date | null => (typeof value === "string" && isDateString(value) ? parseBusinessDateTime(`${value}T12:00`) : null);
 
+/** Everyone mentioned anywhere: who set, did, asked, answered or had something. */
+function mentioned(value: unknown, found = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) value.forEach((one) => mentioned(one, found));
+  else
+    for (const [key, one] of Object.entries(fields(value))) {
+      if (["by", "who", "holder", "doneBy", "statusBy", "replyBy"].includes(key)) {
+        if (text(one)) found.add(text(one));
+      } else mentioned(one, found);
+    }
+  return found;
+}
+
 export function readOldHub(json: string): OldHub | null {
   let raw: Record<string, unknown>;
   try {
@@ -41,12 +53,13 @@ export function readOldHub(json: string): OldHub | null {
   const lists = fields(raw.lists);
   const checkouts = new Map(docs(raw.checkouts).map((doc) => [doc.id, doc]));
   return {
-    people: Array.from(new Set([...team.map((p) => p.id), ...Object.keys(lists)])).map((id) => {
+    people: Array.from(new Set([...team.map((p) => p.id), ...Object.keys(lists), ...Array.from(mentioned([raw.company, raw.checkouts, raw.autoTasks, raw.lists]))])).map((id) => {
       const person = team.find((p) => p.id === id);
       const own = fields(lists[id]);
       return {
         id,
         name: text(names[id]) || text(person?.label) || "Unnamed person",
+        label: text(person?.label),
         initials: orNull(person?.initials),
         onTeam: !!person,
         list: { tasks: docs(own.tasks), stock: docs(own.stock), tools: docs(own.tools), requests: docs(own.requests) },
@@ -73,6 +86,7 @@ export type Choices = { people: Record<string, string>; trucks: Record<string, s
 export const SHARED = "shared"; // in `trucks`, for the shared list
 
 export const OFFICE_NAMES: Record<string, string> = { charlotte: "Charlotte", raleigh: "Raleigh" };
+export const hasCheck = (task: Doc): boolean => onDay(fields(task.lastCheck).date) !== null;
 export const officesIn = (old: OldHub): string[] => Array.from(new Set(old.company.map((tool) => text(tool.branch)))).sort();
 
 /** What's here already, to fit in with. */
@@ -92,43 +106,56 @@ const URGENCIES: Record<string, Urgency> = { urgent: "urgent", week: "week" };
 const repeatOf = (freq: unknown): Repeat => (freq === "weekly" || freq === "monthly" ? freq : "never");
 const texts = (items: Record<string, unknown>[]): string[] => Array.from(new Set(items.map((item) => text(item.text)).filter(Boolean)));
 
-/** Everything to add, with `by` (who's copying) where the old hub doesn't say who, or that person is left out. */
+/** Everything to add. `by`, who's copying, stands in for people who are left out. */
 export function planCopy(old: OldHub, choices: Choices, here: Here, by: string, today: string) {
   const notes: string[] = [];
   const person = (id: unknown): string | null => choices.people[text(id)] || null;
+  let standIns = 0;
+  /** Who did something: `owner` when the old hub doesn't say. */
+  const doer = (id: unknown, owner: string): string => {
+    if (!text(id)) return owner;
+    if (!person(id)) standIns += 1;
+    return person(id) ?? by;
+  };
   const truckOf = (id: string) => here.trucks.find((truck) => truck.id === choices.trucks[id]);
 
   // ---- Tools: numbers are only used once per truck, and once for the company ----
   const tools: { id: string; depotId: string; company: boolean; number: string; description: string; holderId: string | null; heldSince: Date | null; createdAt?: Date }[] = [];
   const moves: { id: string; toolId: string; holderId: string | null; movedById: string; movedAt: Date }[] = [];
-  const toolIds = new Map<string, string>(); // old → here
+  const toolIds = new Map<string, string>(); // whose truck and old id → here
+  let lostMoves = 0;
   // `group`: everything that comes in with it, so a tool that needs another number doesn't get one of theirs.
-  function addTool(doc: Doc, group: Doc[], place: { id: string; name: string }, company: boolean, hold: { holderId: string | null; heldSince: Date | null }): string {
-    const id = idFor("tool", doc.id);
+  function addTool(doc: Doc, whose: string, group: Doc[], place: { id: string; name: string }, company: boolean, hold: { holderId: string | null; heldSince: Date | null }): string {
+    const id = idFor("tool", whose, doc.id);
     const description = text(doc.desc) || "No description";
     const typed = tidyNumber(text(doc.num));
+    const copied = here.tools.find((t) => t.id === id);
     const near = [...here.tools.filter((t) => t.active), ...tools].filter((t) => t.company === company && (company || t.depotId === place.id));
     const same = near.find((t) => t.id !== id && typed && sameNumber(t.number, typed));
-    if (same && sameName(same.description, description)) {
-      toolIds.set(doc.id, same.id);
-      notes.push(`${typed} ${description} (${place.name}) is here already, so it isn't added again.`);
+    if (!copied && same && sameName(same.description, description) && here.tools.some((t) => t.id === same.id)) {
+      toolIds.set(`${whose}/${doc.id}`, same.id);
+      notes.push(`${typed} ${description} (${place.name}) is here already, so it isn't added again${company ? ", and who had it in the old hub isn't copied" : ""}.`);
       return same.id;
     }
-    const copied = here.tools.find((t) => t.id === id);
     const number = copied?.number ?? (typed && !same ? typed : nextNumber([...near.map((t) => t.number), ...group.map((other) => tidyNumber(text(other.num)))], company ? here.companyPrefix : ""));
     if (!copied && number !== typed) notes.push(`${description} (${place.name}) gets number ${number}${typed ? `, because ${typed} is used for ${same!.description}` : ", because it had none"}.`);
-    toolIds.set(doc.id, id);
+    toolIds.set(`${whose}/${doc.id}`, id);
     tools.push({ id, depotId: place.id, company, number, description, ...hold, ...(at(doc.created) ? { createdAt: at(doc.created)! } : {}) });
     return id;
   }
 
   const prefixes: { depotId: string; toolPrefix: string }[] = [];
-  for (const { id, name, initials, list: own } of old.people) {
+  const inTrucks = old.people.flatMap((p) => p.list.tools);
+  for (const doc of inTrucks.filter((tool, i) => inTrucks.findIndex((other) => other.id === tool.id) !== i))
+    notes.push(`${text(doc.num)} ${text(doc.desc)} is in two trucks in the old hub, and comes into both. Take it off the wrong one.`);
+  for (const { id, name, label, initials, list: own } of old.people) {
     const truck = truckOf(id);
     if (!truck || own.tools.length === 0) continue;
     const sorted = [...own.tools].sort((a, b) => text(a.num).localeCompare(text(b.num), undefined, { numeric: true }));
-    for (const doc of sorted) addTool(doc, own.tools, truck, false, { holderId: null, heldSince: null });
-    const prefix = readPrefix(initials ?? initialsOf(name));
+    for (const doc of sorted) addTool(doc, id, own.tools, truck, false, { holderId: null, heldSince: null });
+    const shownAs = initials ?? initialsOf(label || name); // as the old hub did
+    const prefix = readPrefix(shownAs);
+    if (prefix === "invalid") notes.push(`Tools in ${truck.name} were labelled ${shownAs}-… in the old hub. That can't be used here, so set its tool prefix yourself.`);
     if (!prefix || prefix === "invalid" || truck.toolPrefix === prefix) continue;
     const used = [...here.trucks.map((t) => t.toolPrefix), ...prefixes.map((p) => p.toolPrefix)].includes(prefix);
     if (!truck.toolPrefix && !used && !prefixes.some((p) => p.depotId === truck.id)) prefixes.push({ depotId: truck.id, toolPrefix: prefix });
@@ -143,15 +170,17 @@ export function planCopy(old: OldHub, choices: Choices, here: Here, by: string, 
     const holderId = person(holder);
     const history = list(doc.history).map(fields);
     const heldSince = holderId ? (at(history[0]?.at) ?? onDay(doc.since) ?? at(doc.created) ?? new Date()) : null;
-    const copies = toolIds.size;
-    const id = addTool(doc, old.company, { id: officeId, name: OFFICE_NAMES[branch] ?? branch }, true, { holderId, heldSince });
-    if (toolIds.size === copies || id !== idFor("tool", doc.id)) continue;
+    const id = addTool(doc, "company", old.company, { id: officeId, name: OFFICE_NAMES[branch] ?? branch }, true, { holderId, heldSince });
+    if (id !== idFor("tool", "company", doc.id)) continue;
     if (holder && !holderId) notes.push(`${text(doc.num)} ${text(doc.desc)} was signed out to someone who is left out, so it comes in as available.`);
     history.forEach((move, i) => {
       const who = text(move.who);
       const movedAt = at(move.at);
-      if (!movedAt || (who && !person(who))) return;
-      moves.push({ id: idFor("move", doc.id, String(movedAt.getTime()), String(history.length - i)), toolId: id, holderId: who ? person(who) : null, movedById: person(move.by) ?? by, movedAt });
+      if (!movedAt || (who && !person(who))) {
+        lostMoves += 1;
+        return;
+      }
+      moves.push({ id: idFor("move", doc.id, String(movedAt.getTime()), String(history.length - i)), toolId: id, holderId: who ? person(who) : null, movedById: doer(move.by, by), movedAt });
     });
   }
 
@@ -163,8 +192,7 @@ export function planCopy(old: OldHub, choices: Choices, here: Here, by: string, 
     const truck = truckOf(key);
     if (!truck) continue;
     for (const doc of ones) {
-      const typed = text(doc.name);
-      if (!typed) continue;
+      const typed = text(doc.name) || "No name";
       const id = idFor("supply", key, doc.id);
       const item = here.items.find((i) => sameName(i.name, typed)) ?? null;
       const name = item?.name ?? typed;
@@ -195,7 +223,7 @@ export function planCopy(old: OldHub, choices: Choices, here: Here, by: string, 
         checklist: truckTools ? [] : texts(list(doc.checklist).map((line) => ({ text: line }))),
         truckTools,
         needsTruck: truckTools,
-        createdById: person(doc.by) ?? by,
+        createdById: doer(doc.by, by),
       },
     };
   });
@@ -203,7 +231,7 @@ export function planCopy(old: OldHub, choices: Choices, here: Here, by: string, 
   // ---- Tasks and their last check ----
   const tasks = [];
   const checks = [];
-  const taken = new Set(here.copies.filter((copy) => copy.autoTaskId).map((copy) => `${copy.userId}/${copy.autoTaskId}`));
+  const taken = new Map(here.copies.filter((copy) => copy.autoTaskId).map((copy) => [`${copy.userId}/${copy.autoTaskId}`, copy.id]));
   const copiedTasks = new Set(here.copies.map((copy) => copy.id));
   for (const { id: pid, name, list: own } of old.people) {
     const userId = person(pid);
@@ -219,17 +247,30 @@ export function planCopy(old: OldHub, choices: Choices, here: Here, by: string, 
       const ticked = items.filter((item) => item.done === true);
       const dueOn = typeof doc.due === "string" && isDateString(doc.due) ? doc.due : today;
       if (dueOn !== doc.due) notes.push(`${name}'s task "${title}" had no due date, so it's due today.`);
-      if (auto && !copiedTasks.has(id)) {
-        const key = `${userId}/${auto.id}`;
-        if (taken.has(key)) {
-          notes.push(`${name} has "${title}" here already, so the old due date (${dueOn}) isn't used.`);
-          continue;
-        }
-        taken.add(key);
-      }
-      const done = !auto && repeatOf(doc.freq) === "never" && doc.done === true;
-      const doneAt = onDay(doc.doneOn) ?? onDay(doc.lastDone);
       const check = fields(doc.lastCheck);
+      const checkedAt = onDay(check.date);
+      // Their copy may have been made here already, by itself.
+      const key = `${userId}/${auto?.id}`;
+      const copy = auto && !copiedTasks.has(id) ? taken.get(key) : undefined;
+      if (auto && !copy) taken.set(key, id);
+      if (checkedAt)
+        checks.push({
+          id: idFor("check", pid, doc.id, text(check.date)),
+          taskId: copy ?? id,
+          userId,
+          title,
+          truck: truckOf(pid)?.name ?? null,
+          total: whole(check.total),
+          missed: list(check.missed).map(text).filter(Boolean),
+          problems: orNull(check.notes),
+          doneById: doer(check.by, userId),
+          doneAt: checkedAt,
+        });
+      if (copy) {
+        notes.push(`${name} has "${title}" here already, so the old due date (${dueOn}) and what was ticked so far aren't used.`);
+        continue;
+      }
+      const doneAt = onDay(doc.doneOn) ?? onDay(doc.lastDone);
       tasks.push({
         id,
         userId,
@@ -240,28 +281,14 @@ export function planCopy(old: OldHub, choices: Choices, here: Here, by: string, 
         dueOn,
         day: whole(doc.day) >= 1 && whole(doc.day) <= 31 ? whole(doc.day) : calendarDayOfMonth(dueOn),
         checklist: auto ? [] : texts(items),
-        ticked: auto?.truckTools ? ticked.map((item) => toolIds.get(text(item.tool))).filter((tool): tool is string => !!tool) : texts(ticked),
+        ticked: auto?.truckTools ? ticked.map((item) => toolIds.get(`${pid}/${text(item.tool)}`)).filter((tool): tool is string => !!tool) : texts(ticked),
         problems: orNull(doc.checkNotes),
-        done,
+        done: !auto && doc.done === true,
         lastDoneAt: doneAt,
-        lastDoneById: doneAt ? (person(doc.doneBy) ?? userId) : null,
-        setById: person(doc.by) ?? userId,
+        lastDoneById: doneAt ? doer(doc.doneBy, userId) : null,
+        setById: doer(doc.by, userId),
         ...(at(doc.created) ? { createdAt: at(doc.created)! } : {}),
       });
-      const checkedAt = onDay(check.date);
-      if (checkedAt)
-        checks.push({
-          id: idFor("check", pid, doc.id, text(check.date)),
-          taskId: id,
-          userId,
-          title,
-          truck: truckOf(pid)?.name ?? null,
-          total: whole(check.total),
-          missed: list(check.missed).map(text).filter(Boolean),
-          problems: orNull(check.notes),
-          doneById: person(check.by) ?? userId,
-          doneAt: checkedAt,
-        });
     }
   }
 
@@ -293,15 +320,17 @@ export function planCopy(old: OldHub, choices: Choices, here: Here, by: string, 
         depotId: restock ? truck!.id : null,
         supplyId,
         status,
-        statusById: status === "requested" ? null : person(doc.statusBy),
+        statusById: status === "requested" || !text(doc.statusBy) ? null : doer(doc.statusBy, by),
         statusAt: status === "requested" ? null : at(doc.statusAt),
         reply: orNull(doc.reply),
-        repliedById: orNull(doc.reply) ? person(doc.replyBy) : null,
+        repliedById: orNull(doc.reply) && text(doc.replyBy) ? doer(doc.replyBy, by) : null,
         createdAt: at(doc.created) ?? new Date(),
       });
     }
   }
 
+  if (lostMoves > 0) notes.push(`Past sign-outs of company tools by people who are left out aren't copied (${lostMoves}).`);
+  if (standIns > 0) notes.push(`What was set or done by people who are left out gets your name (${standIns}).`);
   return { autoTasks: autoTasks.filter((a) => a.add).map((a) => a.row), tasks, checks, supplies, tools, moves, needs, prefixes, notes };
 }
 export type Plan = ReturnType<typeof planCopy>;
