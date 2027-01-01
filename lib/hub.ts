@@ -56,3 +56,14 @@ export function activePeople(): Promise<{ id: string; fullName: string }[]> {
     select: { id: true, fullName: true },
   });
 }
+
+/** The page a tool is listed on. A truck whose driver has left is listed by itself. */
+export function toolList(tool: {
+  company: boolean;
+  depotId: string;
+  depot: { assignedUser: { id: string; active: boolean } | null };
+}): string {
+  if (tool.company) return "/hub/company-tools";
+  const driver = tool.depot.assignedUser;
+  return `/hub/tools?show=${driver?.active ? driver.id : tool.depotId}`;
+}

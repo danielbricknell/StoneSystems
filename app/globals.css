@@ -3431,7 +3431,7 @@ div.workflow-card:hover {
 
 /* ---- Employee Hub: lists of tools. Not tables, so the button is on screen on a phone. ---- */
 .hub-section { margin: 1rem 0 1.5rem; }
-.tool-list { list-style: none; margin: 0; padding: 0; }
+.tool-list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
 .tool-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; padding: 0.65rem 1rem; }
 .tool-list li + li { border-top: 1px solid var(--line); }
 .tool-list li.is-mine { background: var(--tint-soft); }
@@ -3447,3 +3447,7 @@ div.workflow-card:hover {
 .tool-history { list-style: none; margin: 0; padding: 0; }
 .tool-history li { padding: 0.5rem 0; }
 .tool-history li + li { border-top: 1px solid var(--line-soft); }
+@media (max-width: 640px) {
+  .tool-number { flex-basis: 3.75rem; }
+  .tool-what { flex-basis: 7rem; }
+}

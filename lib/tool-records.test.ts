@@ -62,7 +62,11 @@ it("when two people sign a tool out at once, one gets it and the other is told w
   assert.match((await moveTool(id, gone.id, { userId: ann.id, manages: true }))!, /active/);
   assert.equal(await moveTool(id, other.id, { userId: ann.id, manages: true }), null);
   assert.equal(await moveTool(id, other.id, { userId: ann.id, manages: true }), null); // again: no new line
-  assert.equal(await moveTool(id, null, crew(other.id)), null);
+  // A manager whose page still shows it as available, or with someone else.
+  const stale = (from: string | null) => moveTool(id, held.holderId, { userId: ann.id, manages: true, from });
+  assert.match((await stale(null))!, new RegExp(`${other.fullName} has just`));
+  assert.equal(await moveTool(id, null, { ...crew(other.id), from: other.id }), null);
+  assert.match((await stale(other.id))!, /signed back in/);
   assert.deepEqual((await prisma.tool.findUniqueOrThrow({ where: { id } })).heldSince, null);
 
   assert.equal(await setToolActive(id, false), null);

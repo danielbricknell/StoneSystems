@@ -22,6 +22,7 @@ test("the next number is one more than the highest, leaving out serial numbers",
   assert.equal(nextNumber(["C-002", "C-014"], "C-"), "C-015");
   assert.equal(nextNumber(["004", "12345678901", "Saw"]), "005");
   assert.equal(nextNumber(["999"]), "1000");
+  assert.equal(nextNumber(["C1001", "c1002"], "C1"), "C1003"); // a prefix ending in a digit
 });
 
 test("initials come from up to three words of a name", () => {

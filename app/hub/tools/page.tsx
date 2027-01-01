@@ -87,7 +87,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Search
                       {tool.heldSince && ` · signed out ${formatShortDate(tool.heldSince)}`}
                     </span>
                   </span>
-                  <ToolButton action={holdTool.bind(null, tool.id)} label="Sign in" secondary />
+                  <ToolButton action={holdTool.bind(null, tool.id)} label="Sign in" from={tool.holderId!} secondary />
                 </li>
               ))}
           </ul>

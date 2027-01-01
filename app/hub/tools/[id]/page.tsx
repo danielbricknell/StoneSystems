@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ConfirmButton } from "@/components/ConfirmButton";
-import { pageHubManager } from "@/lib/hub";
+import { pageHubManager, toolList } from "@/lib/hub";
 import { prisma } from "@/lib/prisma";
 import { formatDateTime } from "@/lib/time";
 import { toolLabel } from "@/lib/tools";
@@ -14,7 +14,7 @@ export default async function ToolPage({ params }: { params: { id: string } }) {
   const tool = await prisma.tool
     .findUnique({
       where: { id: params.id },
-      include: { depot: true, moves: { orderBy: [{ movedAt: "desc" }, { id: "desc" }], include: { holder: true, movedBy: true } } },
+      include: { depot: { include: { assignedUser: true } }, moves: { orderBy: [{ movedAt: "desc" }, { id: "desc" }], include: { holder: true, movedBy: true } } },
     })
     .catch(() => null);
   if (!tool?.active) notFound();
@@ -23,11 +23,10 @@ export default async function ToolPage({ params }: { params: { id: string } }) {
     orderBy: { name: "asc" },
     select: { id: true, name: true },
   });
-  const back = tool.company ? "/hub/company-tools" : `/hub/tools?show=${tool.depot.assignedUserId ?? tool.depotId}`;
 
   return (
     <div className="narrow">
-      <Link href={back} className="back-link">
+      <Link href={toolList(tool)} className="back-link">
         ← {tool.company ? "Company Tools" : `Tools in ${tool.depot.name}`}
       </Link>
       <h2>

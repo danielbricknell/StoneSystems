@@ -90,7 +90,7 @@ Trucks are vehicles in Offices and branches are offices, so the only new tables 
 **Files:** Modify `app/offices/actions.ts`, `app/offices/new/DepotForm.tsx`, `app/offices/[id]/page.tsx`,
 `app/settings/actions.ts`, `components/SettingsNav.tsx`. Create `app/settings/hub/page.tsx`
 
-- [ ] Vehicles get "Tool number prefix", filled in from the driver's initials when empty. Problems (prefix in use or not
+- [ ] Vehicles get "Tool number prefix", filled in from the driver's initials on a new vehicle, only suggested on an existing one. Problems (prefix in use or not
       valid, type changed while it has tools) show in the form and keep what was typed.
 - [ ] Settings > Employee Hub, under Team organization: who can open it, and the company tool prefix. Commit.
 

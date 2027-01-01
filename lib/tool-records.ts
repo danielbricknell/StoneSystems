@@ -110,15 +110,25 @@ export function setToolActive(toolId: string, active: boolean): Promise<Result> 
   });
 }
 
-/** Signs a company tool out to someone, or back in (null). */
-export function moveTool(toolId: string, to: string | null, by: { userId: string; manages: boolean }): Promise<Result> {
+/**
+ * Signs a company tool out to someone, or back in (null). `from` is who had it
+ * on the page the person was looking at: if that has changed they're told,
+ * so a manager doesn't take it from someone without knowing.
+ */
+export function moveTool(
+  toolId: string,
+  to: string | null,
+  by: { userId: string; manages: boolean; from?: string | null },
+): Promise<Result> {
   return oneAtATime(async (tx) => {
     const tool = await tx.tool.findUnique({ where: { id: toolId }, include: { holder: { select: { fullName: true } } } });
     if (!tool?.active || !tool.company) return GONE;
-    const problem = holdProblem({ holderId: tool.holderId, to, by: by.userId, manages: by.manages });
-    if (problem === "taken") return `${tool.holder!.fullName} has just signed this tool out.`;
-    if (problem) return "This tool isn't signed out to you.";
     if (tool.holderId === to) return null;
+    const problem = holdProblem({ holderId: tool.holderId, to, by: by.userId, manages: by.manages });
+    const changed = by.from !== undefined && by.from !== tool.holderId;
+    if (tool.holder && (problem === "taken" || changed)) return `${tool.holder.fullName} has just signed this tool out.`;
+    if (problem) return "This tool isn't signed out to you.";
+    if (changed) return "This tool has just been signed back in.";
     const unknown = to ? await personProblem(tx, to) : null;
     if (unknown) return unknown;
     await tx.tool.update({

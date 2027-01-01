@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { str } from "@/lib/form-data";
-import { requireHub, requireHubManager } from "@/lib/hub";
+import { requireHub, requireHubManager, toolList } from "@/lib/hub";
 import { prisma } from "@/lib/prisma";
 import { addTool, changeTool, moveTool, setToolActive } from "@/lib/tool-records";
 
@@ -41,8 +41,8 @@ export async function addCompanyTool(last: FormResult, formData: FormData): Prom
 
 /** Where a tool is listed, to go back to after changing it. */
 async function listOf(toolId: string): Promise<string> {
-  const tool = await prisma.tool.findUniqueOrThrow({ where: { id: toolId }, include: { depot: true } });
-  return tool.company ? "/hub/company-tools" : `/hub/tools?show=${tool.depot.assignedUserId ?? tool.depotId}`;
+  const tool = await prisma.tool.findUniqueOrThrow({ where: { id: toolId }, include: { depot: { include: { assignedUser: true } } } });
+  return toolList(tool);
 }
 
 export async function saveTool(toolId: string, last: FormResult, formData: FormData): Promise<FormResult> {
@@ -74,7 +74,8 @@ export async function putToolBack(toolId: string, last: FormResult, _formData: F
 export async function holdTool(toolId: string, last: FormResult, formData: FormData): Promise<FormResult> {
   const { userId, manages } = await requireHub();
   const to = str(formData, "to");
-  const problem = to && !isId(to) ? "Choose someone from the list." : await moveTool(toolId, to, { userId, manages });
+  const problem = to && !isId(to) ? "Choose someone from the list." : await moveTool(toolId, to, { userId, manages, from: str(formData, "from") });
   refresh();
-  return { ...last, problem };
+  // Counted on a problem too, so the box goes back to who really has it.
+  return { problem, saved: last.saved + 1 };
 }

@@ -15,12 +15,12 @@ function HoldSubmit({ label, secondary }: { label: string; secondary: boolean })
   );
 }
 
-/** One button: sign a company tool out or in, or put a removed one back. */
-export function ToolButton({ action, label, to = "", secondary = false }: { action: Action; label: string; to?: string; secondary?: boolean }) {
+/** One button: sign a company tool back in (`from` whom), or put a removed one back. */
+export function ToolButton({ action, label, from, secondary = false }: { action: Action; label: string; from?: string; secondary?: boolean }) {
   const [{ problem }, run] = useFormState(action, START);
   return (
     <form action={run} className="tool-action">
-      <input type="hidden" name="to" value={to} />
+      {from && <input type="hidden" name="from" value={from} />}
       <HoldSubmit label={label} secondary={secondary} />
       {problem && <span role="alert" className="error-text">{problem}</span>}
     </form>
@@ -44,13 +44,14 @@ export function ToolHold({
   me: string;
   people: { id: string; fullName: string }[] | null; // null: not a manager
 }) {
-  const [{ problem }, run] = useFormState(action, START);
+  const [{ problem, saved }, run] = useFormState(action, START);
   return (
     <form action={run} className="tool-action">
+      <input type="hidden" name="from" value={holderId ?? ""} />
       {people ? (
-        // Keyed by holder so the box follows what was saved.
+        // Keyed so the box always shows who has it, also when a change was refused.
         <select
-          key={holderId ?? ""}
+          key={`${holderId}:${saved}`}
           name="to"
           defaultValue={holderId ?? ""}
           aria-label={`Who has ${toolName}`}

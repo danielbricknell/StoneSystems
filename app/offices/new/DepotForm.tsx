@@ -21,7 +21,11 @@ export function DepotForm({
   const [type, setType] = useState<"office" | "vehicle">(depot?.type ?? "office");
   const [problem, save] = useFormState(action, null);
   const initials = (userId: string) => initialsOf(technicians.find((tech) => tech.id === userId)?.fullName ?? "");
-  const [prefix, setPrefix] = useState(depot?.toolPrefix ?? initials(depot?.assignedUserId ?? ""));
+  const [driverId, setDriverId] = useState(depot?.assignedUserId ?? "");
+  // A new vehicle's prefix follows its driver until someone types one. An
+  // existing one's stays as it is, so the labels on its tools stay right.
+  const [typed, setTyped] = useState(depot ? (depot.toolPrefix ?? "") : null);
+  const prefix = typed ?? initials(driverId);
 
   return (
     <form action={save} className="card stack">
@@ -67,11 +71,8 @@ export function DepotForm({
             <select
               id="assignedUserId"
               name="assignedUserId"
-              defaultValue={depot?.assignedUserId ?? ""}
-              onChange={(event) => {
-                // Once there is one it stays, so labels on tools stay right with a new driver.
-                if (!prefix) setPrefix(initials(event.target.value));
-              }}
+              value={driverId}
+              onChange={(event) => setDriverId(event.target.value)}
             >
               <option value="">Unassigned</option>
               {technicians.map((tech) => (
@@ -88,7 +89,8 @@ export function DepotForm({
               name="toolPrefix"
               maxLength={MAX_PREFIX_LENGTH}
               value={prefix}
-              onChange={(event) => setPrefix(event.target.value.toUpperCase())}
+              placeholder={initials(driverId)}
+              onChange={(event) => setTyped(event.target.value.toUpperCase())}
             />
             <span className="meta">
               Shown before the numbers of the tools kept in it, like {prefix || "AB"}-014. It stays the same when the

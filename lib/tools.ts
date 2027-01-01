@@ -10,9 +10,14 @@ export function sameNumber(a: string, b: string): boolean {
   return tidyNumber(a).toLowerCase() === tidyNumber(b).toLowerCase();
 }
 
-/** One more than the highest so far. Longer runs of digits are serial numbers, so they don't count. */
+/**
+ * One more than the highest so far. Longer runs of digits are serial numbers,
+ * so they don't count. The prefix may itself end in a digit ("C1").
+ */
 export function nextNumber(numbers: string[], prefix = ""): string {
-  const used = numbers.map((number) => /\d+$/.exec(number)?.[0] ?? "").filter((digits) => digits && digits.length <= 6);
+  const used = numbers
+    .map((number) => (number.toLowerCase().startsWith(prefix.toLowerCase()) ? number.slice(prefix.length) : number))
+    .map((number) => /\d+$/.exec(number)?.[0] ?? "").filter((digits) => digits && digits.length <= 6);
   return prefix + String(Math.max(0, ...used.map(Number)) + 1).padStart(3, "0");
 }
 
