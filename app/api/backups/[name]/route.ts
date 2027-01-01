@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isAdminRole } from "@/lib/roles";
 import { readBackup } from "@/lib/backup";
+import { getAccess } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 // holds every customer, invoice and login in the database.
 export async function GET(_request: Request, { params }: { params: { name: string } }) {
   const session = await getSession();
-  if (!session || !isAdminRole(session.roleName)) {
+  if (!session || !(await getAccess(session.userId)).admin) {
     return new NextResponse("Not allowed", { status: 403 });
   }
   const body = await readBackup(params.name);

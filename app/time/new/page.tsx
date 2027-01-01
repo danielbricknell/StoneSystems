@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { assessmentOptions } from "@/lib/assessment-options";
 import { getSetting } from "@/lib/settings";
@@ -10,14 +8,15 @@ import { GENERAL } from "@/lib/time-work";
 import { createTimeEntry } from "../actions";
 import { TIME_ENTRY_ERRORS } from "../entry-errors";
 import { TimeEntryFields } from "../TimeEntryFields";
+import { can, pageLevel } from "@/lib/permissions";
 
 export default async function NewTimeEntryPage({
   searchParams,
 }: {
   searchParams: { date?: string; person?: string; error?: string };
 }) {
-  const session = await requireSession();
-  const canApprove = await hasPermission(session.userId, "approve_timesheets");
+  const session = await pageLevel("time", "own", "/time");
+  const canApprove = await can(session.userId, "time", "all");
   const [jobs, people, categories, assessments] = await Promise.all([
     prisma.job.findMany({
       where: { status: { not: "closed" } },

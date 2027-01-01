@@ -18,7 +18,6 @@ export type SessionPayload = {
   userId: string;
   email: string;
   fullName: string;
-  roleName: string;
 };
 
 export async function createSessionToken(payload: SessionPayload): Promise<string> {
@@ -35,14 +34,12 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
     if (
       typeof payload.userId === "string" &&
       typeof payload.email === "string" &&
-      typeof payload.fullName === "string" &&
-      typeof payload.roleName === "string"
+      typeof payload.fullName === "string"
     ) {
       return {
         userId: payload.userId,
         email: payload.email,
         fullName: payload.fullName,
-        roleName: payload.roleName,
       };
     }
     return null;
@@ -74,14 +71,12 @@ export async function requireSession(): Promise<SessionPayload> {
 export async function establishSession(userId: string): Promise<void> {
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
-    include: { role: true },
   });
 
   const token = await createSessionToken({
     userId: user.id,
     email: user.email,
     fullName: user.fullName,
-    roleName: user.role.name,
   });
 
   cookies().set(SESSION_COOKIE, token, {

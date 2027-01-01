@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { assessmentOptions } from "@/lib/assessment-options";
 import { getSetting } from "@/lib/settings";
 import { businessDateString } from "@/lib/time";
@@ -13,6 +11,7 @@ import { deleteTimeEntry, updateTimeEntry } from "../actions";
 import { TIME_ENTRY_ERRORS } from "../entry-errors";
 import { ReviewFlag } from "../ReviewFlag";
 import { TimeEntryFields } from "../TimeEntryFields";
+import { can, pageLevel } from "@/lib/permissions";
 
 export default async function EditTimeEntryPage({
   params,
@@ -21,8 +20,8 @@ export default async function EditTimeEntryPage({
   params: { id: string };
   searchParams: { error?: string; back?: string };
 }) {
-  const session = await requireSession();
-  const canApprove = await hasPermission(session.userId, "approve_timesheets");
+  const session = await pageLevel("time", "own", "/time");
+  const canApprove = await can(session.userId, "time", "all");
   const entry = await prisma.timeEntry
     .findUnique({ where: { id: params.id }, include: { user: { select: { fullName: true } } } })
     .catch(() => null);

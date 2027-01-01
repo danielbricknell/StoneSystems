@@ -182,4 +182,4 @@ Every option list was checked against Jobber: `docs/testing/2026-12-30-jobber-li
   the dates and says so on the Testing page. Jobber doesn't give the terms of a customer, so after each copy a customer gets those of their latest
   invoice, or none of their own when that's the default. Jobber's invoices are mostly Net 15 while our Settings may still say Net 30:
   set the default to Net 15 before the first copy after merging, then check the Testing page.
-  Team permissions (#82) is merged first; this branch then takes over its checks.
+  Team permissions (#82) is live and merged into this branch; the terms of a customer show only to people who may see invoices.

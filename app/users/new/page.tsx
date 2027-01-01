@@ -1,14 +1,14 @@
 import Link from "next/link";
+import { PRESETS } from "@/lib/permission-rules";
 import { prisma } from "@/lib/prisma";
 import { createUser } from "../actions";
 import { UserFields } from "../UserFields";
 import { USER_ERRORS } from "../errors";
+import { pageAdmin } from "@/lib/permissions";
 
 export default async function NewUserPage({ searchParams }: { searchParams: { error?: string } }) {
-  const [roles, depots] = await Promise.all([
-    prisma.role.findMany({ orderBy: { name: "asc" } }),
-    prisma.depot.findMany({ where: { type: "office" }, orderBy: { name: "asc" } }),
-  ]);
+  await pageAdmin();
+  const depots = await prisma.depot.findMany({ where: { type: "office" }, orderBy: { name: "asc" } });
 
   return (
     <div>
@@ -22,7 +22,7 @@ export default async function NewUserPage({ searchParams }: { searchParams: { er
         </p>
       )}
       <form action={createUser} className="card stack">
-        <UserFields roles={roles} depots={depots} />
+        <UserFields depots={depots} access={{ admin: false, permissions: PRESETS.fieldCrew }} />
         <div>
           <button type="submit" className="btn">
             Create Team Member

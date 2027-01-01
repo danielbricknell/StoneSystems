@@ -1,12 +1,12 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { businessDateString } from "@/lib/time";
 import { updateQuote } from "../../actions";
 import { QuoteForm } from "../../new/QuoteForm";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function EditQuotePage({ params }: { params: { id: string } }) {
-  await requirePermissionOrRedirect("view_financials", "/quotes");
+  await pageLevel("quotes", "edit");
   const quote = await prisma.quote
     .findUnique({
       where: { id: params.id },

@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { canBeChosen } from "@/lib/customers";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { createJob } from "../actions";
 import { getSetting } from "@/lib/settings";
 import { businessDateString } from "@/lib/time";
 import { usualHours } from "@/lib/visits";
 import { JobForm } from "./JobForm";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function NewJobPage({ searchParams }: { searchParams: { customer?: string } }) {
-  await requirePermissionOrRedirect("edit_jobs", "/jobs");
+  await pageLevel("jobs", "edit");
 
   const [customers, team, settings, recurringBilling] = await Promise.all([
     prisma.customer.findMany({

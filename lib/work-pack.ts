@@ -3,6 +3,8 @@
 // no signal (see .claude/offline-field-work-plan.md). Server-only.
 
 import { prisma } from "./prisma";
+import { loadAccess } from "./load-access";
+import { allows } from "./permission-rules";
 import { WITH_WORK, requestTitle, workTitle } from "./time-work";
 import { getSetting, type OfflineSettings } from "./settings";
 import { addCalendarDays, businessDateString, startOfBusinessDay } from "./time";
@@ -92,7 +94,9 @@ export async function buildWorkPack(
     include: WITH_WORK,
   });
 
-  const phone = (value: string | null) => (config.includePhones ? value : null);
+  const fullInfo = allows(await loadAccess(user.userId), "customers", "view");
+  const phone = (value: string | null) => (config.includePhones && fullInfo ? value : null);
+  const email = (value: string | null) => (fullInfo ? value : null);
 
   type Dated = { id: string; startTime: Date; endTime: Date; allDay: boolean; instructions: string | null; team: { user: { fullName: string } }[] };
   const booking = (a: Dated) => ({
@@ -109,7 +113,7 @@ export async function buildWorkPack(
       name: contact.name,
       role: contact.role,
       phone: phone(contact.phone),
-      email: contact.email,
+      email: email(contact.email),
     }));
 
   const requestVisits = assessments.filter(hasDate).map((a): WorkPackVisit => {
@@ -123,7 +127,7 @@ export async function buildWorkPack(
       customer: {
         name: customer?.name ?? request.customerName ?? "No name",
         phone: phone(customer?.phone ?? request.customerPhone),
-        email: customer?.email ?? request.customerEmail,
+        email: email(customer?.email ?? request.customerEmail),
       },
       property: {
         label: request.property?.label ?? null,
@@ -169,7 +173,7 @@ export async function buildWorkPack(
         customer: {
           name: job.customer.name,
           phone: phone(job.customer.phone),
-          email: job.customer.email,
+          email: email(job.customer.email),
         },
         property: {
           label: job.property.label,

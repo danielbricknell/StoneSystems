@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { termsFrom } from "@/lib/payment-terms";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/permissions";
+import { requireLevel } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
 
 function customerData(formData: FormData) {
@@ -23,7 +23,7 @@ function customerData(formData: FormData) {
 }
 
 export async function createCustomer(formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   const data = customerData(formData);
 
   const label = str(formData, "propertyLabel");
@@ -44,7 +44,7 @@ export async function createCustomer(formData: FormData) {
 }
 
 export async function updateCustomer(customerId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.customer.update({ where: { id: customerId }, data: customerData(formData) });
   revalidatePath("/customers", "layout");
   redirect(`/customers/${customerId}`);
@@ -52,14 +52,14 @@ export async function updateCustomer(customerId: string, formData: FormData) {
 
 /** Out of the lists and the forms (or back in); everything on record stays. */
 export async function archiveCustomer(customerId: string, archived: boolean) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.customer.update({ where: { id: customerId }, data: { archivedAt: archived ? new Date() : null } });
   revalidatePath("/customers", "layout");
 }
 
 // Only for a customer entered by mistake: anyone with work on record stays.
 export async function deleteCustomer(customerId: string) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "delete");
   await prisma.$transaction(async (tx) => {
     const customer = await tx.customer.findUniqueOrThrow({
       where: { id: customerId },
@@ -90,7 +90,7 @@ function propertyData(formData: FormData) {
 }
 
 export async function addProperty(customerId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   const data = propertyData(formData);
   if (!data.label && !data.address) return; // nothing filled in
   await prisma.property.create({ data: { customerId, ...data } });
@@ -98,14 +98,14 @@ export async function addProperty(customerId: string, formData: FormData) {
 }
 
 export async function updateProperty(customerId: string, propertyId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.property.update({ where: { id: propertyId, customerId }, data: propertyData(formData) });
   revalidatePath("/customers", "layout");
   redirect(`/customers/${customerId}`);
 }
 
 export async function deleteProperty(customerId: string, propertyId: string) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "delete");
   await prisma.$transaction(async (tx) => {
     const property = await tx.property.findFirstOrThrow({
       where: { id: propertyId, customerId },
@@ -144,7 +144,7 @@ async function chosenProperties(customerId: string, formData: FormData) {
 }
 
 export async function addContact(customerId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   const properties = await chosenProperties(customerId, formData);
   await prisma.contact.create({
     data: { customerId, ...contactData(formData), contactProperties: { create: properties } },
@@ -153,7 +153,7 @@ export async function addContact(customerId: string, formData: FormData) {
 }
 
 export async function updateContact(customerId: string, contactId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   const properties = await chosenProperties(customerId, formData);
   await prisma.contact.update({
     where: { id: contactId, customerId },
@@ -164,7 +164,7 @@ export async function updateContact(customerId: string, contactId: string, formD
 }
 
 export async function deleteContact(customerId: string, contactId: string) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.$transaction([
     prisma.contactProperty.deleteMany({ where: { contactId, contact: { customerId } } }),
     prisma.contact.delete({ where: { id: contactId, customerId } }),

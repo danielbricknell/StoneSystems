@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { Prisma, QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/permissions";
+import { requireLevel } from "@/lib/permissions";
 import { dateOrNull, str } from "@/lib/form-data";
 import { lineItemCost, lineItemData, lineItemOption, newLineItemsData } from "@/lib/line-items";
 import { pricingOf, readPricing, taxAfterMove, taxFor } from "@/lib/pricing";
@@ -38,7 +38,7 @@ async function updateTotal(tx: Prisma.TransactionClient, quoteId: string) {
 }
 
 export async function createQuote(formData: FormData) {
-  const session = await requirePermission("view_financials");
+  const session = await requireLevel("quotes", "edit");
 
   const customerId = str(formData, "customerId");
   if (!customerId) throw new Error("Customer is required");
@@ -62,7 +62,7 @@ export async function createQuote(formData: FormData) {
 }
 
 export async function updateQuote(quoteId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireLevel("quotes", "edit");
   const quote = await requireOpenQuote(quoteId);
   const propertyId = await ownProperty(quote.customerId, str(formData, "propertyId"));
   // Once it's sent the customer knows the total, so only a draft gets the new property's tax.
@@ -79,7 +79,7 @@ export async function updateQuote(quoteId: string, formData: FormData) {
 }
 
 export async function deleteQuote(quoteId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("quotes", "delete");
   await requireOpenQuote(quoteId);
   await prisma.$transaction([
     // The request it came from goes back to how it was before converting.
@@ -98,7 +98,7 @@ export async function deleteQuote(quoteId: string) {
 
 // Jobber's "Create Similar Quote": a new draft with the same lines.
 export async function createSimilarQuote(quoteId: string) {
-  const session = await requirePermission("view_financials");
+  const session = await requireLevel("quotes", "edit");
   const quote = await prisma.quote.findUniqueOrThrow({
     where: { id: quoteId },
     include: { lineItems: { orderBy: { createdAt: "asc" } } },
@@ -133,7 +133,7 @@ export async function createSimilarQuote(quoteId: string) {
 }
 
 export async function addQuoteLineItem(quoteId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireLevel("quotes", "edit");
   await requireOpenQuote(quoteId);
   const lines = await newLineItemsData(formData);
   const option = lineItemOption(formData);
@@ -145,7 +145,7 @@ export async function addQuoteLineItem(quoteId: string, formData: FormData) {
 }
 
 export async function updateQuoteLineItem(quoteId: string, itemId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireLevel("quotes", "edit");
   await requireOpenQuote(quoteId);
   const data = { ...lineItemData(formData), ...lineItemCost(formData), ...lineItemOption(formData) };
   await prisma.$transaction(async (tx) => {
@@ -156,7 +156,7 @@ export async function updateQuoteLineItem(quoteId: string, itemId: string, formD
 }
 
 export async function deleteQuoteLineItem(quoteId: string, itemId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("quotes", "edit");
   await requireOpenQuote(quoteId);
   await prisma.$transaction(async (tx) => {
     await tx.quoteLineItem.delete({ where: { id: itemId, quoteId } });
@@ -166,7 +166,7 @@ export async function deleteQuoteLineItem(quoteId: string, itemId: string) {
 }
 
 export async function updateQuotePricing(quoteId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireLevel("quotes", "edit");
   await requireOpenQuote(quoteId);
   const data = await readPricing(formData);
   await prisma.$transaction(async (tx) => {
@@ -181,7 +181,7 @@ export async function updateQuotePricing(quoteId: string, formData: FormData) {
 const MARKABLE: QuoteStatus[] = ["sent", "changes_requested", "accepted", "expired"];
 
 export async function markQuote(quoteId: string, status: QuoteStatus) {
-  await requirePermission("view_financials");
+  await requireLevel("quotes", "edit");
   if (!MARKABLE.includes(status)) throw new Error("Unknown quote status");
   const quote = await requireOpenQuote(quoteId);
   await prisma.quote.update({
@@ -193,9 +193,9 @@ export async function markQuote(quoteId: string, status: QuoteStatus) {
 
 export async function convertQuoteToJob(quoteId: string) {
   // Creates a Job + JobLineItems — the same mutation category createJob
-  // gates behind edit_jobs, not view_financials (every seeded role sets
+  // needs editing jobs, not quotes (every seeded role sets
   // both the same today, but they're conceptually different permissions).
-  await requirePermission("edit_jobs");
+  await requireLevel("jobs", "edit");
 
   const job = await prisma.$transaction(async (tx) => {
     // Holds the quote until it's converted, so a double click can't make two jobs.

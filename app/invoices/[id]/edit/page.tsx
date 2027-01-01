@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { TermsField } from "@/components/TermsField";
 import { termsValue } from "@/lib/payment-terms";
 import { getSetting } from "@/lib/settings";
 import { updateInvoice } from "../../actions";
+import { pageLevel } from "@/lib/permissions";
 
 export default async function EditInvoicePage({
   params,
@@ -14,7 +14,7 @@ export default async function EditInvoicePage({
   params: { id: string };
   searchParams: { error?: string };
 }) {
-  await requirePermissionOrRedirect("view_financials", "/");
+  await pageLevel("invoices", "edit");
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id } }).catch(() => null);
   if (!invoice) notFound();
   if (["paid", "bad_debt", "void"].includes(invoice.status)) redirect(`/invoices/${invoice.id}`);

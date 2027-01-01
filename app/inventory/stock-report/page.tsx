@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { money, unitMoney } from "@/lib/money";
 import { StockBadge } from "@/components/StockBadge";
 import { STOCK_FILTERS, type StockFilter, stockReport } from "@/lib/stock-report";
+import { pageOn } from "@/lib/permissions";
 
 // Inventory → Stock Report (from the 8 Dec meeting; Jobber has no stock
 // report). Stock on hand comes from QuickBooks. Values are financial, so the
@@ -25,7 +25,7 @@ export default async function StockReportPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
-  await requirePermissionOrRedirect("view_financials", "/inventory");
+  await pageOn("jobCosting");
 
   const status: StockFilter = STOCK_FILTERS.includes(searchParams.status as StockFilter)
     ? (searchParams.status as StockFilter)

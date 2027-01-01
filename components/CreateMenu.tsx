@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CREATE_ITEMS, icon } from "@/components/nav-items";
+import type { Access } from "@/lib/permission-rules";
+import { createItemsFor, icon } from "@/components/nav-items";
 
 // "Create" at the top of the sidebar, as in Jobber: opens a small menu of new
 // records. Fixed to the screen so the sidebar's scroll area can't clip it.
-export function CreateMenu({ collapsed }: { collapsed: boolean }) {
+export function CreateMenu({ collapsed, access }: { collapsed: boolean; access: Access }) {
   const pathname = usePathname();
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -35,6 +36,9 @@ export function CreateMenu({ collapsed }: { collapsed: boolean }) {
     };
   }, [open]);
 
+  const items = createItemsFor(access);
+  if (items.length === 0) return null;
+
   return (
     <div ref={rootRef} className="create-menu">
       <button
@@ -56,7 +60,7 @@ export function CreateMenu({ collapsed }: { collapsed: boolean }) {
       </button>
       {position && (
         <div className="create-menu-list" role="menu" aria-label="Create" style={position}>
-          {CREATE_ITEMS.map((item) => (
+          {items.map((item) => (
             <Link
               key={item.href}
               href={item.href}

@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { businessDateString } from "@/lib/time";
 import { STOCK_FILTERS, STOCK_STATUS_LABELS, type StockFilter, stockReport } from "@/lib/stock-report";
+import { has } from "@/lib/permissions";
 
 // Inventory → Stock Report → Export (CSV): the rows the report shows, with
 // the same filters, for a stocktake or the accountant.
@@ -22,7 +22,7 @@ const unitAmount = (n: number | null) => (n === null ? null : Number(n.toFixed(4
 
 export async function GET(request: NextRequest) {
   const session = await requireSession();
-  if (!(await hasPermission(session.userId, "view_financials"))) {
+  if (!(await has(session.userId, "jobCosting"))) {
     return new NextResponse("You don't have permission to do that.", { status: 403 });
   }
 

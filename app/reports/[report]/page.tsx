@@ -4,12 +4,12 @@ import { ListFilters } from "@/components/ListFilters";
 import { ShowMore, SortHeader } from "@/components/ListParts";
 import { PAGE_SIZE, listHref, param, rowsToShow, type SearchParams } from "@/lib/list-params";
 import { money } from "@/lib/money";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { RANGES } from "@/lib/reports/ranges";
 import { lateBy } from "@/lib/reports/figures";
-import { findReport, type Card, type Cell, type Kind } from "@/lib/reports/reports";
+import { maySeeReport, findReport, type Card, type Cell, type Kind } from "@/lib/reports/reports";
 import { runReport } from "@/lib/reports/run";
 import { formatCalendarDate } from "@/lib/time";
+import { pageAccess } from "@/lib/permissions";
 
 const isNumeric = (kind?: Kind) => kind !== undefined && kind !== "text" && kind !== "date";
 
@@ -37,7 +37,7 @@ function show(value: Cell | undefined, kind?: Kind): string {
 }
 
 export default async function ReportPage({ params, searchParams }: { params: { report: string }; searchParams: SearchParams }) {
-  await requirePermissionOrRedirect("view_financials", "/");
+  await pageAccess((a) => maySeeReport(a, params.report));
   const report = findReport(params.report);
   if (!report) notFound();
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type FocusEvent, type MouseEvent } from "react";
+import type { Access } from "@/lib/permission-rules";
 import { CreateMenu } from "@/components/CreateMenu";
 import { groupsFor, isActive, svg } from "@/components/nav-items";
 
@@ -14,7 +15,7 @@ import { groupsFor, isActive, svg } from "@/components/nav-items";
 
 const COLLAPSED_KEY = "sidebar-collapsed";
 
-export default function SidebarNav({ isFieldTech, isAdmin }: { isFieldTech: boolean; isAdmin: boolean }) {
+export default function SidebarNav({ access }: { access: Access }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -82,8 +83,8 @@ export default function SidebarNav({ isFieldTech, isAdmin }: { isFieldTech: bool
         </button>
       </div>
       <nav id="sidebar-nav" className="sidebar-nav" aria-label="Main">
-        {!isFieldTech && <CreateMenu collapsed={collapsed} />}
-        {groupsFor(isFieldTech, isAdmin).map((group, i) => (
+        <CreateMenu collapsed={collapsed} access={access} />
+        {groupsFor(access).map((group, i) => (
           <ul key={i} className="sidebar-group">
             {group.map((item) => {
               const active = isActive(pathname, item.href);

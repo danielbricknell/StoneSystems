@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { InvoiceStatus, JobStatus, Prisma } from "@prisma/client";
 import { dueDateFor, sameTerms, termsFor, termsFrom, type Terms } from "@/lib/payment-terms";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/permissions";
+import { requireLevel, requireOn } from "@/lib/permissions";
 import { numberOrNull, str } from "@/lib/form-data";
 import { combineJobs, invoiceBalance } from "@/lib/invoices";
 import { billedAsRecurring, lockJobBilling, planReminders, remindersSettledBy, syncJobBilling } from "@/lib/job-billing";
@@ -123,7 +123,7 @@ function billableOf(job: Locked, visitIds?: string[]) {
 
 /** One draft for all of these jobs together. */
 async function createInvoiceForJobs(jobIds: string[], { visitIds, reminderId = null }: { visitIds?: string[]; reminderId?: string | null } = {}) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const defaults = await getSetting("billing.invoices");
 
   const result = await prisma.$transaction(async (tx) => {
@@ -200,7 +200,7 @@ async function createInvoiceForJobs(jobIds: string[], { visitIds, reminderId = n
 
 /** An empty draft that isn't for a job. */
 async function createBlankInvoice(customerId: string, propertyId: string | null) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const [defaults, company] = await Promise.all([getSetting("billing.invoices"), getSetting("company.details")]);
   // Only the customer's own property counts.
   const property = propertyId ? await prisma.property.findFirst({ where: { id: propertyId, customerId }, select: { id: true } }) : null;
@@ -223,7 +223,7 @@ async function createBlankInvoice(customerId: string, propertyId: string | null)
 
 /** The invoice for one payment of the job's schedule (null = the next one). */
 export async function createScheduledInvoice(jobId: string, itemId: string | null) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const defaults = await getSetting("billing.invoices");
 
   const result = await prisma.$transaction(async (tx) => {
@@ -272,7 +272,7 @@ export async function createScheduledInvoice(jobId: string, itemId: string | nul
 
 /** Saves the payments not invoiced yet. Returns why it can't, or null. */
 export async function savePaymentSchedule(jobId: string, input: ScheduleInput): Promise<string | null> {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const splitBy = input.splitBy === "amount" ? ("amount" as const) : ("percent" as const);
   const payments = input.payments.map((payment) => ({
     id: payment.id,
@@ -322,7 +322,7 @@ export async function savePaymentSchedule(jobId: string, input: ScheduleInput): 
 
 /** Back to one invoice for the whole job; only while nothing is invoiced. */
 export async function removePaymentSchedule(jobId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const removed = await prisma.$transaction(async (tx) => {
     const { state } = await lockJobBilling(tx, jobId);
     if (state.rows.some((row) => row.invoice)) return false;
@@ -347,7 +347,7 @@ export async function createInvoiceFromForm(customerId: string, formData: FormDa
 }
 
 export async function updateInvoice(invoiceId: string, formData: FormData) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const issueDate = str(formData, "issueDate");
   const terms = termsFrom(formData);
   if (issueDate && !isDateString(issueDate)) redirect(`/invoices/${invoiceId}/edit?error=1`);
@@ -378,7 +378,7 @@ export async function updateInvoice(invoiceId: string, formData: FormData) {
 // ---- Status -------------------------------------------------------------------
 
 export async function markInvoiceSent(invoiceId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const jobIds = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     if (invoice.status === "draft") await tx.invoice.update({ where: { id: invoiceId }, data: sentData(invoice) });
@@ -390,7 +390,7 @@ export async function markInvoiceSent(invoiceId: string) {
 
 /** Back to draft: an invoice sent by mistake, or one that was voided. */
 export async function markInvoiceDraft(invoiceId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const result = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     if (invoice.payments.length > 0) return { jobIds: invoice.jobIds, error: "payments" };
@@ -430,7 +430,7 @@ export async function markInvoiceDraft(invoiceId: string) {
 }
 
 export async function voidInvoice(invoiceId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const result = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     if (invoice.payments.length > 0) return { jobIds: invoice.jobIds, error: "payments" };
@@ -448,7 +448,7 @@ export async function voidInvoice(invoiceId: string) {
  * or marked as paid without one. QuickBooks isn't told; it's settled there by hand.
  */
 export async function closeInvoice(invoiceId: string, as: "bad_debt" | "paid") {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   if (as !== "bad_debt" && as !== "paid") throw new Error("Unknown way to close an invoice");
   const invoice = await prisma.$transaction(async (tx) => {
     const locked = await lockInvoice(tx, invoiceId);
@@ -463,7 +463,7 @@ export async function closeInvoice(invoiceId: string, as: "bad_debt" | "paid") {
 
 /** Owed again: one closed as bad debt or without a payment. */
 export async function reopenInvoice(invoiceId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const invoice = await prisma.$transaction(async (tx) => {
     const locked = await lockInvoice(tx, invoiceId);
     if (locked.status !== "bad_debt" && !(locked.status === "paid" && locked.payments.length === 0)) {
@@ -477,7 +477,7 @@ export async function reopenInvoice(invoiceId: string) {
 
 // Only a draft: once it's been sent, it's voided instead, so it stays on record.
 export async function deleteInvoice(invoiceId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "delete");
   const jobIds = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     if (invoice.status !== "draft" || invoice.payments.length > 0) throw new Error("Only a draft can be deleted");
@@ -495,7 +495,7 @@ export async function deleteInvoice(invoiceId: string) {
 
 /** Tries again whatever QuickBooks refused last time (Retry on the invoice). */
 export async function retryQuickBooks(invoiceId: string) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { jobs: true } });
   await syncToQuickBooks(invoiceId);
   refreshInvoice(invoiceId, invoice.jobs.map((job) => job.id));
@@ -504,7 +504,7 @@ export async function retryQuickBooks(invoiceId: string) {
 // ---- Lines, discount and tax ----------------------------------------------------
 
 async function changeInvoice(invoiceId: string, change: (tx: Tx) => Promise<unknown>) {
-  await requirePermission("view_financials");
+  await requireLevel("invoices", "edit");
   const jobIds = await prisma.$transaction(async (tx) => {
     const invoice = await lockEditable(tx, invoiceId);
     await change(tx);
@@ -542,7 +542,7 @@ export async function updateInvoicePricing(invoiceId: string, formData: FormData
 // ---- Payments -------------------------------------------------------------------
 
 export async function recordPayment(invoiceId: string, formData: FormData) {
-  const session = await requirePermission("view_financials");
+  const session = await requireOn("payments");
   const amount = Math.round((numberOrNull(formData, "amount") ?? 0) * 100) / 100;
   const method = str(formData, "method");
   const paidOn = str(formData, "paidOn");
@@ -586,7 +586,7 @@ export async function recordPayment(invoiceId: string, formData: FormData) {
  * QuickBooks is removed there (it may cover other invoices too).
  */
 export async function deletePayment(invoiceId: string, paymentId: string) {
-  await requirePermission("view_financials");
+  await requireOn("payments");
   const payment = await prisma.payment.findUnique({ where: { id: paymentId, invoiceId } });
   if (!payment) return;
   if (!payment.recordedBy) redirect(`/invoices/${invoiceId}?error=fromqbo#payments`);

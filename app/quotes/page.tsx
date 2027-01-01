@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
 import { money } from "@/lib/money";
 import { ListFilters } from "@/components/ListFilters";
@@ -18,13 +17,15 @@ import {
 import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
 import { QUOTE_STATUS_LABELS, quoteStatusLabel } from "@/lib/work-status";
 import { addCalendarDays, businessDateString, formatDate, startOfBusinessDay } from "@/lib/time";
+import { can, pageLevel } from "@/lib/permissions";
 
 const PATH = "/quotes";
 // Jobber lists the ones that need something done first.
 const STATUS_ORDER = ["draft", "sent", "changes_requested", "accepted", "converted", "expired"];
 
 export default async function QuotesPage({ searchParams }: { searchParams: SearchParams }) {
-  await requirePermissionOrRedirect("view_financials", "/");
+  const session = await pageLevel("quotes", "view");
+  const canEdit = await can(session.userId, "quotes", "edit");
 
   const quotes = await prisma.quote.findMany({
     orderBy: { createdAt: "desc" },
@@ -71,9 +72,11 @@ export default async function QuotesPage({ searchParams }: { searchParams: Searc
     <main>
       <div className="page-header">
         <h1>Quotes</h1>
-        <Link href="/quotes/new" className="btn">
+        {canEdit && (
+          <Link href="/quotes/new" className="btn">
           New Quote
         </Link>
+        )}
       </div>
 
       <ListOverview

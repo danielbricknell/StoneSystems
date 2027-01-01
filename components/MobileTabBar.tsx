@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CREATE_ITEMS, MOBILE_TABS, icon, isActive } from "@/components/nav-items";
+import type { Access } from "@/lib/permission-rules";
+import { createItemsFor, MOBILE_TABS, icon, isActive } from "@/components/nav-items";
 
 // Phones only (CSS hides it on wider screens): the tab bar along the bottom
 // of Jobber's mobile app (Home, Schedule, Timesheet, Search, More) and, on
@@ -16,7 +17,8 @@ function activeTab(pathname: string): string {
   return tab ? tab.href : "/more";
 }
 
-export function MobileTabBar({ canCreate }: { canCreate: boolean }) {
+export function MobileTabBar({ access }: { access: Access }) {
+  const items = createItemsFor(access);
   const pathname = usePathname();
   const [createOpen, setCreateOpen] = useState(false);
   const current = activeTab(pathname);
@@ -34,7 +36,7 @@ export function MobileTabBar({ canCreate }: { canCreate: boolean }) {
 
   return (
     <>
-      {canCreate && pathname === "/" && (
+      {items.length > 0 && pathname === "/" && (
         <button
           type="button"
           className={`mobile-fab${createOpen ? " open" : ""}`}
@@ -53,7 +55,7 @@ export function MobileTabBar({ canCreate }: { canCreate: boolean }) {
           <div id="mobile-create-sheet" className="mobile-sheet" role="dialog" aria-label="Create new">
             <p className="mobile-sheet-title">Create new</p>
             <ul className="mobile-list">
-              {CREATE_ITEMS.map((item) => (
+              {items.map((item) => (
                 <li key={item.href}>
                   <Link href={item.href} className="mobile-list-item">
                     {icon(item.icon, 20)}

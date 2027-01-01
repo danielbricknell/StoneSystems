@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import type { QuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { catalogOptions } from "@/lib/bundles";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
 import { countedLines, totalsFooter, totalsFor } from "@/lib/totals";
 import { quoteStatusLabel } from "@/lib/work-status";
@@ -26,6 +25,8 @@ import {
   updateQuoteLineItem,
   updateQuotePricing,
 } from "../actions";
+import { getAccess, pageLevel } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const MARK_AS: { status: QuoteStatus; label: string }[] = [
@@ -36,7 +37,10 @@ const MARK_AS: { status: QuoteStatus; label: string }[] = [
 ];
 
 export default async function QuoteDetailPage({ params }: { params: { id: string } }) {
-  await requirePermissionOrRedirect("view_financials", "/quotes");
+  const session = await pageLevel("quotes", "view");
+  const access = await getAccess(session.userId);
+  const mayEdit = allows(access, "quotes", "edit");
+  const seesCosts = isOn(access, "jobCosting");
 
   const [quote, inventoryOptions, lowStockThreshold, taxRates] = await Promise.all([
     prisma.quote
@@ -52,17 +56,19 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
         },
       })
       .catch(() => null),
-    catalogOptions({ withCost: true }),
+    catalogOptions({ withCost: seesCosts }),
     getSetting("inventory.lowStockThreshold"),
     getSetting("billing.taxRates"),
   ]);
   if (!quote) notFound();
 
-  const isOpen = quote.status !== "converted";
-  const canConvert = isOpen && !quote.jobId && !!quote.propertyId;
+  const isOpen = mayEdit && quote.status !== "converted";
+  const canConvert = allows(access, "jobs", "edit") && quote.status !== "converted" && !quote.jobId && !!quote.propertyId;
   // The one button that moves the quote along, as at the top of Jobber's page.
   const next: { status: QuoteStatus; label: string } | null =
-    quote.status === "draft"
+    !mayEdit
+      ? null
+      : quote.status === "draft"
       ? { status: "sent", label: "Mark as Sent" }
       : quote.status === "sent" || quote.status === "changes_requested"
         ? { status: "accepted", label: "Mark as Approved" }
@@ -88,11 +94,13 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
                 </button>
               </form>
             )}
-            <form action={createSimilarQuote.bind(null, quote.id)}>
-              <button type="submit" className="row-menu-item">
-                Create Similar Quote
-              </button>
-            </form>
+            {mayEdit && (
+              <form action={createSimilarQuote.bind(null, quote.id)}>
+                <button type="submit" className="row-menu-item">
+                  Create Similar Quote
+                </button>
+              </form>
+            )}
             {isOpen &&
               MARK_AS.filter((option) => option.status !== quote.status).map((option) => (
                 <form key={option.status} action={markQuote.bind(null, quote.id, option.status)}>
@@ -102,7 +110,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
                 </form>
               ))}
             <PrintButton />
-            {isOpen && (
+            {isOpen && allows(access, "quotes", "delete") && (
               <ConfirmButton
                 action={deleteQuote.bind(null, quote.id)}
                 label="Delete"
@@ -209,7 +217,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
               unitPrice: item.unitPrice.toNumber(),
               lineTotal: item.lineTotal.toNumber(),
               taxable: item.taxable,
-              unitCost: item.unitCost?.toNumber() ?? null,
+              unitCost: seesCosts ? (item.unitCost?.toNumber() ?? null) : undefined,
               option: { optional: item.optional, selected: item.selected },
               update: updateQuoteLineItem.bind(null, quote.id, item.id),
               remove: deleteQuoteLineItem.bind(null, quote.id, item.id),
@@ -225,7 +233,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
               action={addQuoteLineItem.bind(null, quote.id)}
               inventoryItems={inventoryOptions}
               lowStockThreshold={lowStockThreshold}
-              showCost
+              showCost={seesCosts}
               canBeOptional
             />
             <PricingForm

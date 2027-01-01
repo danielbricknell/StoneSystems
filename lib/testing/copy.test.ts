@@ -142,7 +142,7 @@ before(async () => {
   const depot = await prisma.depot.create({ data: { name: "Main" } });
   const admin = await prisma.role.create({ data: { name: "Admin", permissions: {} } });
   await prisma.role.create({ data: { name: "Field Tech", permissions: {} } });
-  const owner = await prisma.user.create({ data: { fullName: "Owner", email: "owner@example.com", passwordHash: "kept", roleId: admin.id, depotId: depot.id } });
+  const owner = await prisma.user.create({ data: { fullName: "Owner", email: "owner@example.com", passwordHash: "kept", isAdmin: true, roleId: admin.id, depotId: depot.id } });
   // A record made while testing that already uses Jobber's number.
   const customer = await prisma.customer.create({ data: { name: "Test customer" } });
   const property = await prisma.property.create({ data: { customerId: customer.id } });

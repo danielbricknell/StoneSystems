@@ -2,8 +2,6 @@ import Link from "next/link";
 import { WITH_TEAM, teamNames, visitStart } from "@/lib/visits";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { formatEnum, statusBadgeClass } from "@/lib/format";
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus, invoiceIsOwed, invoicePaid, invoiceTitle } from "@/lib/invoices";
@@ -31,6 +29,8 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { addContact, addProperty, archiveCustomer, deleteCustomer } from "../actions";
 import { ContactFields } from "../ContactFields";
 import { OPEN_REMINDERS } from "@/lib/recurring-billing";
+import { getAccess, pageLevel } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
 import { CopiedFromJobber } from "@/components/testing/CopiedFromJobber"; // TESTING
 
 const WORK_TABS = [
@@ -61,8 +61,12 @@ export default async function CustomerDetailPage({
   params: { id: string };
   searchParams: { work?: string };
 }) {
-  const session = await requireSession();
-  const canViewFinancials = await hasPermission(session.userId, "view_financials");
+  const session = await pageLevel("customers", "view");
+  const access = await getAccess(session.userId);
+  const seesPrices = isOn(access, "pricing");
+  const sees = (kind: string) => kind === "" || allows(access, kind as "requests" | "quotes" | "jobs" | "invoices", "view");
+  const canCreate = (kind: string) => allows(access, kind as "requests" | "quotes" | "jobs" | "invoices", "edit");
+  const canEdit = allows(access, "customers", "edit");
   const invoiceSettings = await getSetting("billing.invoices");
   const customer = await prisma.customer
     .findUnique({
@@ -110,7 +114,7 @@ export default async function CustomerDetailPage({
       amount: null,
       };
     }),
-    ...(canViewFinancials
+    ...(sees("quotes")
       ? customer.quotes.map((quote) => ({
           key: quote.id,
           kind: "quotes",
@@ -132,10 +136,10 @@ export default async function CustomerDetailPage({
         date: jobListDate(job),
         status: jobStatusLabel(jobStatus),
         badge: JOB_STATUS_TONES[jobStatus],
-        amount: canViewFinancials ? totalsFor(job.lineItems, job).total : null,
+        amount: seesPrices ? totalsFor(job.lineItems, job).total : null,
       };
     }),
-    ...(canViewFinancials
+    ...(sees("invoices")
       ? invoices.map((invoice) => ({
           key: invoice.id,
           kind: "invoices",
@@ -149,7 +153,7 @@ export default async function CustomerDetailPage({
       : []),
   ];
   const tab = WORK_TABS.some((t) => t.key === searchParams.work) ? searchParams.work! : "";
-  const workShown = work.filter((row) => !tab || row.kind === tab);
+  const workShown = work.filter((row) => sees(row.kind)).filter((row) => !tab || row.kind === tab);
 
   // What's coming up first, then the most recent past visits.
   const visits = customer.jobs.flatMap((job) => job.appointments.map((visit) => ({ visit, job })));
@@ -169,16 +173,20 @@ export default async function CustomerDetailPage({
       <div className="record-header">
         <span className={CUSTOMER_STATUSES[status].badge}>{CUSTOMER_STATUSES[status].label}</span>
         <div className="record-actions no-print">
+          {canEdit && (
           <Link href={`/customers/${customer.id}/edit`} className="btn btn-secondary">
             Edit
           </Link>
-          <MoreMenu>
+          )}
+          {canEdit && <MoreMenu>
+            {canEdit && (
             <form action={archiveCustomer.bind(null, customer.id, !customer.archivedAt)}>
               <button type="submit" className="row-menu-item">
                 {customer.archivedAt ? "Unarchive" : "Archive"}
               </button>
             </form>
-            {canDelete && (
+            )}
+            {canDelete && allows(access, "customers", "delete") && (
               <ConfirmButton
                 action={deleteCustomer.bind(null, customer.id)}
                 label="Delete"
@@ -186,20 +194,24 @@ export default async function CustomerDetailPage({
                 className="row-menu-item danger"
               />
             )}
-          </MoreMenu>
-          {!customer.archivedAt && <MoreMenu label="Create">
+          </MoreMenu>}
+          {!customer.archivedAt && ["requests", "quotes", "jobs", "invoices"].some((kind) => canCreate(kind)) && <MoreMenu label="Create">
+            {canCreate("requests") && (
             <Link href={`/service-requests/new?customer=${customer.id}`} className="row-menu-item">
               Request
             </Link>
-            {canViewFinancials && (
+            )}
+            {allows(access, "quotes", "edit") && (
               <Link href={`/quotes/new?customer=${customer.id}`} className="row-menu-item">
                 Quote
               </Link>
             )}
+            {canCreate("jobs") && (
             <Link href={`/jobs/new?customer=${customer.id}`} className="row-menu-item">
               Job
             </Link>
-            {canViewFinancials && (
+            )}
+            {allows(access, "invoices", "edit") && (
               <Link href={`/invoices/new?customer=${customer.id}`} className="row-menu-item">
                 Invoice
               </Link>
@@ -225,10 +237,12 @@ export default async function CustomerDetailPage({
               <p className="detail-label">Billing address</p>
               <p>{customer.billingAddress ?? "—"}</p>
             </div>
-            <div>
-              <p className="detail-label">Payment terms</p>
-              <p>{termsLabel(termsFor(customer, invoiceSettings))}</p>
-            </div>
+            {sees("invoices") && (
+              <div>
+                <p className="detail-label">Payment terms</p>
+                <p>{termsLabel(termsFor(customer, invoiceSettings))}</p>
+              </div>
+            )}
             {customer.qboName && (
               <div>
                 <p className="detail-label">Name in QuickBooks</p>
@@ -274,6 +288,7 @@ export default async function CustomerDetailPage({
                         </td>
                         <td className="cell-text">{property.accessNotes ?? "—"}</td>
                         <td className="row-actions">
+                          {canEdit && (
                           <Link
                             href={`/customers/${customer.id}/properties/${property.id}`}
                             className="btn-text"
@@ -281,6 +296,7 @@ export default async function CustomerDetailPage({
                           >
                             Edit
                           </Link>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -288,6 +304,7 @@ export default async function CustomerDetailPage({
                 </table>
               </div>
             )}
+            {canEdit && (
             <details className="add-panel" key={`p${customer.properties.length}`}>
               <summary className="btn btn-secondary">New Property</summary>
               <form action={addProperty.bind(null, customer.id)} className="stack divider-top">
@@ -313,6 +330,7 @@ export default async function CustomerDetailPage({
                 </div>
               </form>
             </details>
+            )}
           </div>
 
           <div className="card">
@@ -350,6 +368,7 @@ export default async function CustomerDetailPage({
                                 .join(", ")}
                         </td>
                         <td className="row-actions">
+                          {canEdit && (
                           <Link
                             href={`/customers/${customer.id}/contacts/${contact.id}`}
                             className="btn-text"
@@ -357,6 +376,7 @@ export default async function CustomerDetailPage({
                           >
                             Edit
                           </Link>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -364,6 +384,7 @@ export default async function CustomerDetailPage({
                 </table>
               </div>
             )}
+            {canEdit && (
             <details className="add-panel" key={`c${customer.contacts.length}`}>
               <summary className="btn btn-secondary">Add Contact</summary>
               <form action={addContact.bind(null, customer.id)} className="stack divider-top">
@@ -375,12 +396,13 @@ export default async function CustomerDetailPage({
                 </div>
               </form>
             </details>
+            )}
           </div>
 
           <div className="card">
             <p className="section-title">Work overview</p>
             <nav className="tab-bar" aria-label="Work overview">
-              {WORK_TABS.filter((t) => canViewFinancials || (t.key !== "quotes" && t.key !== "invoices")).map((t) => (
+              {WORK_TABS.filter((t) => sees(t.key)).map((t) => (
                 <Link
                   key={t.key}
                   href={t.key ? `/customers/${customer.id}?work=${t.key}` : `/customers/${customer.id}`}
@@ -402,7 +424,7 @@ export default async function CustomerDetailPage({
                       <th>Item</th>
                       <th>Date</th>
                       <th>Status</th>
-                      {canViewFinancials && <th className="num">Amount</th>}
+                      {seesPrices && <th className="num">Amount</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -417,7 +439,7 @@ export default async function CustomerDetailPage({
                         <td>
                           <span className={row.badge}>{row.status}</span>
                         </td>
-                        {canViewFinancials && <td className="num">{row.amount === null ? "—" : money(row.amount)}</td>}
+                        {seesPrices && <td className="num">{row.amount === null ? "—" : money(row.amount)}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -472,7 +494,7 @@ export default async function CustomerDetailPage({
         </div>
 
         <aside>
-          {canViewFinancials && (
+          {sees("invoices") && (
             <div className="card">
               <p className="section-title">Overview</p>
               <p className="side-figure">
@@ -485,13 +507,17 @@ export default async function CustomerDetailPage({
               </p>
             </div>
           )}
+          {allows(access, "notes", "view") && (
           <div className="card">
             <p className="section-title">Notes</p>
             {customer.notes ? <p className="pre-line">{customer.notes}</p> : <p className="empty">No notes yet.</p>}
+            {canEdit && (
             <Link href={`/customers/${customer.id}/edit`} className="btn btn-secondary btn-small">
               Edit notes
             </Link>
+            )}
           </div>
+          )}
         </aside>
       </div>
     </main>

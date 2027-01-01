@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { catalogOptions } from "@/lib/bundles";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { statusBadgeClass } from "@/lib/format";
 import { termsLabel } from "@/lib/payment-terms";
 import { invoiceBalance, invoiceDisplayStatus, invoicePaid, invoiceTitle } from "@/lib/invoices";
@@ -37,6 +36,8 @@ import {
   updateInvoicePricing,
   voidInvoice,
 } from "../actions";
+import { getAccess, pageLevel } from "@/lib/permissions";
+import { allows, isOn } from "@/lib/permission-rules";
 
 const ERRORS: Record<string, string> = {
   payment: "Payment not saved. Enter an amount above zero, a method and a date.",
@@ -61,7 +62,9 @@ export default async function InvoicePage({
   params: { id: string };
   searchParams: { error?: string; pay?: string };
 }) {
-  await requirePermissionOrRedirect("view_financials", "/");
+  const session = await pageLevel("invoices", "view");
+  const access = await getAccess(session.userId);
+  const mayEdit = allows(access, "invoices", "edit");
   const [invoice, inventoryItems, lowStockThreshold, taxRates, methods, connection, qboSettings] = await Promise.all([
     prisma.invoice
       .findUnique({
@@ -88,10 +91,10 @@ export default async function InvoicePage({
   const status = invoiceDisplayStatus(invoice);
   const paid = invoicePaid(invoice);
   const balance = invoiceBalance(invoice);
-  const canEdit = !["paid", "bad_debt", "void"].includes(invoice.status);
-  const isOwed = status === "sent" || status === "overdue";
-  const canReopen = invoice.status === "bad_debt" || (invoice.status === "paid" && invoice.payments.length === 0);
-  const canPay = canEdit && balance > 0;
+  const canEdit = mayEdit && !["paid", "bad_debt", "void"].includes(invoice.status);
+  const isOwed = mayEdit && (status === "sent" || status === "overdue");
+  const canReopen = mayEdit && (invoice.status === "bad_debt" || (invoice.status === "paid" && invoice.payments.length === 0));
+  const canPay = isOn(access, "payments") && canEdit && balance > 0;
   const email = customer.email ?? customer.contacts[0]?.email;
   const error = searchParams.error && ERRORS[searchParams.error];
   const copied = await isCopiedInvoice(invoice.id); // TESTING: it's in QuickBooks through Jobber
@@ -116,7 +119,7 @@ export default async function InvoicePage({
                 Record Payment
               </Link>
             )}
-            {(status === "sent" || status === "overdue" || status === "void") && invoice.payments.length === 0 && (
+            {mayEdit && (status === "sent" || status === "overdue" || status === "void") && invoice.payments.length === 0 && (
               <form action={markInvoiceDraft.bind(null, invoice.id)}>
                 <button type="submit" className="row-menu-item">
                   Mark as Draft
@@ -158,7 +161,7 @@ export default async function InvoicePage({
                 className="row-menu-item danger"
               />
             )}
-            {invoice.status === "draft" && invoice.payments.length === 0 && (
+            {allows(access, "invoices", "delete") && invoice.status === "draft" && invoice.payments.length === 0 && (
               <ConfirmButton
                 action={deleteInvoice.bind(null, invoice.id)}
                 label="Delete"
@@ -167,7 +170,7 @@ export default async function InvoicePage({
               />
             )}
           </MoreMenu>
-          {invoice.status === "draft" ? (
+          {mayEdit && invoice.status === "draft" ? (
             <form action={markInvoiceSent.bind(null, invoice.id)}>
               <button type="submit" className="btn">
                 Mark as Sent
@@ -196,11 +199,11 @@ export default async function InvoicePage({
       {qbo.problem && (
         <div className="notice notice-warning no-print" role="alert">
           <span>{qbo.problem}</span>{" "}
-          <form action={retryQuickBooks.bind(null, invoice.id)} style={{ display: "inline" }}>
+          {mayEdit && <form action={retryQuickBooks.bind(null, invoice.id)} style={{ display: "inline" }}>
             <button type="submit" className="btn btn-secondary btn-small">
               Retry
             </button>
-          </form>
+          </form>}
         </div>
       )}
 
@@ -232,7 +235,7 @@ export default async function InvoicePage({
               <>
                 <dt>QuickBooks</dt>
                 <dd>
-                  {qbo.review ? <Link href="/invoices/quickbooks-review">{qbo.label}</Link> : qbo.label}
+                  {qbo.review && access.admin ? <Link href="/invoices/quickbooks-review">{qbo.label}</Link> : qbo.label}
                 </dd>
               </>
             )}
@@ -347,7 +350,7 @@ export default async function InvoicePage({
                       <td>{payment.recorder?.fullName ?? from}</td>
                       <td className="num">{money(payment.amount)}</td>
                       <td className="row-actions">
-                        {payment.recordedBy ? (
+                        {payment.recordedBy && !isOn(access, "payments") ? null : payment.recordedBy ? (
                           <ConfirmButton
                             action={deletePayment.bind(null, invoice.id, payment.id)}
                             label="Delete"

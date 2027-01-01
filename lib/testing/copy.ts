@@ -5,12 +5,12 @@
 // Only a copy that read everything marks records as gone from Jobber, and
 // then deletes them here (remove.ts).
 
+import { PRESETS } from "../permission-rules";
 import { matchRecurring } from "./recurring";
 import { matchTerms } from "./terms";
 import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
-import { FIELD_TECH_ROLE } from "../roles";
 import { addCalendarDays, businessDateString, businessTimeToDate } from "../time";
 import { countedLines, totalsFor } from "../totals";
 import { getSetting, lockTaxRates, setSetting } from "../settings";
@@ -122,12 +122,13 @@ const users: Stage<JobberUser> = {
     if (!localId) {
       const same = await tx.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } });
       if (same) return { localId: same.id }; // already someone here: left exactly as they are
-      const role = await tx.role.findFirst({ where: { name: FIELD_TECH_ROLE }, select: { id: true } });
+      // The old roles decide nothing any more, but the column needs one.
+      const role = await tx.role.findFirst({ where: { name: "Field Tech" }, select: { id: true } });
       const depot = await tx.depot.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } });
       if (!role || !depot) return { problem: "Stone Systems needs an office and the Field Tech role first." };
       const made = await tx.user.create({
         // No password: they can't sign in until someone sets them up.
-        data: { fullName: user.name.full, email, phone: user.phone?.friendly ?? null, roleId: role.id, depotId: depot.id, active },
+        data: { fullName: user.name.full, email, phone: user.phone?.friendly ?? null, roleId: role.id, depotId: depot.id, active, permissions: { ...PRESETS.fieldCrew, time: "own" } },
       });
       return { localId: made.id };
     }
@@ -640,7 +641,7 @@ export async function continueCopy(runId: string, until: Date): Promise<CopyProg
   if (run.status !== "running") return progress(run.status as "complete" | "failed", run.error ?? undefined);
 
   try {
-    const admin = await prisma.user.findFirstOrThrow({ where: { role: { name: "Admin" }, active: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
+    const admin = await prisma.user.findFirstOrThrow({ where: { isAdmin: true, active: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
     while (run.stage in STAGES) {
       if (new Date() >= until) return progress("more");
       const kind = run.stage as Kind;

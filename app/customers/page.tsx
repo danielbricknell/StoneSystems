@@ -5,10 +5,13 @@ import { ListHeading, ListOverview, ShowMore, SortHeader, isFiltered } from "@/c
 import { PAGE_SIZE, matchesSearch, param, rowsToShow, sortFrom, sortRows, type SearchParams } from "@/lib/list-params";
 import { CUSTOMER_STATUSES, customerStatus } from "@/lib/work-status";
 import { addCalendarDays, businessDateString, formatShortDate, formatTime, startOfBusinessDay } from "@/lib/time";
+import { can, pageLevel } from "@/lib/permissions";
 
 const PATH = "/customers";
 
 export default async function CustomersPage({ searchParams }: { searchParams: SearchParams }) {
+  const session = await pageLevel("customers", "view");
+  const canEdit = await can(session.userId, "customers", "edit");
   const customers = await prisma.customer.findMany({
     include: {
       properties: { select: { label: true, address: true } },
@@ -64,9 +67,11 @@ export default async function CustomersPage({ searchParams }: { searchParams: Se
     <main>
       <div className="page-header">
         <h1>Customers</h1>
-        <Link href="/customers/new" className="btn">
+        {canEdit && (
+          <Link href="/customers/new" className="btn">
           New Customer
         </Link>
+        )}
       </div>
 
       <ListOverview

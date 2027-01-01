@@ -13,6 +13,9 @@ export function InventoryItemForm({
   action,
   submitLabel,
   error,
+  canEditItem,
+  canCount,
+  seesCosts,
 }: {
   item?: InventoryItem;
   depots: Depot[];
@@ -20,6 +23,9 @@ export function InventoryItemForm({
   submitLabel: string;
   // Shown beside the Save button (always on screen) when a save failed.
   error?: string;
+  canEditItem: boolean;
+  canCount: boolean;
+  seesCosts: boolean;
 }) {
   const fromQuickBooks = !!item?.qboItemId;
   const typeLabel =
@@ -27,6 +33,7 @@ export function InventoryItemForm({
 
   return (
     <form action={action}>
+      <fieldset className="plain-fieldset" disabled={!canEditItem}>
       <div className="card stack">
         <p className="section-title">Details</p>
         <div className="field">
@@ -67,13 +74,16 @@ export function InventoryItemForm({
         </div>
       </div>
 
-      <div className="card stack">
-        <p className="section-title">Costs</p>
-        <ItemCostFields
-          unitCost={item?.unitCost?.toString() ?? ""}
-          unitPrice={item?.unitPrice?.toString() ?? ""}
-        />
-      </div>
+      {seesCosts && (
+        <div className="card stack">
+          <p className="section-title">Costs</p>
+          <ItemCostFields
+            unitCost={item?.unitCost?.toString() ?? ""}
+            unitPrice={item?.unitPrice?.toString() ?? ""}
+          />
+        </div>
+      )}
+      </fieldset>
 
       <div className="card stack">
         <p className="section-title">Stock</p>
@@ -92,13 +102,14 @@ export function InventoryItemForm({
                 type="number"
                 step="1"
                 min="0"
+                disabled={!canCount}
                 defaultValue={item?.quantityOnHand?.toString() ?? ""}
               />
             )}
           </div>
           <div className="field">
             <label htmlFor="depotId">Location</label>
-            <select id="depotId" name="depotId" defaultValue={item?.depotId ?? ""}>
+            <select id="depotId" name="depotId" disabled={!canEditItem} defaultValue={item?.depotId ?? ""}>
               <option value="">Unassigned</option>
               {depots.map((depot) => (
                 <option key={depot.id} value={depot.id}>

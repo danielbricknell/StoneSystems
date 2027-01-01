@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
-import { hasPermission, requirePermission } from "@/lib/permissions";
+import { can, requireLevel } from "@/lib/permissions";
 import { dateOrNull, numberOrNull, str } from "@/lib/form-data";
 import { getSetting } from "@/lib/settings";
 import { addCalendarDays, businessDateString, isDateString, startOfBusinessDay } from "@/lib/time";
@@ -44,37 +44,38 @@ async function readWork(formData: FormData, current: string | null = null): Prom
   return (await getSetting("timesheets.categories")).includes(work.category) ? work : null;
 }
 
-/** People may only touch their own time; approvers may touch anyone's. */
-async function requireTimeAccess(userId: string) {
+/** People may only touch their own time; approvers may touch anyone's. Typing in or changing times needs more than using the timer. */
+async function requireTimeAccess(userId: string, level: "own_timers" | "own" = "own") {
   const session = await requireSession();
-  const canApprove = await hasPermission(session.userId, "approve_timesheets");
+  const canApprove = await can(session.userId, "time", "all");
   if (userId !== session.userId && !canApprove) throw new Error("You can only change your own time");
+  if (!(await can(session.userId, "time", level))) throw new Error("You don't have permission to do that.");
   return { session, canApprove };
 }
 
 export async function clockIn(jobId: string) {
-  const session = await requireSession();
+  const session = await requireLevel("time", "own_timers");
   await startTimer(session.userId, onJob(jobId));
 }
 
 // Clock In on a request: time on its assessment.
 export async function clockInOnRequest(requestId: string) {
-  const session = await requireSession();
+  const session = await requireLevel("time", "own_timers");
   await startTimer(session.userId, onRequest(requestId));
 }
 
 // Clock In on Home: General time, until a job's timer is started.
 export async function clockInGeneral() {
-  const session = await requireSession();
+  const session = await requireLevel("time", "own_timers");
   await startTimer(session.userId, GENERAL_WORK);
 }
 
 // Clock In on the Timesheets page: choose the job, assessment or category and, for approvers, who
 // (managers clock in for their team).
 export async function clockInFromTimesheets(formData: FormData) {
-  const session = await requireSession();
+  const session = await requireLevel("time", "own_timers");
   const userId = str(formData, "userId") ?? session.userId;
-  await requireTimeAccess(userId);
+  await requireTimeAccess(userId, "own_timers");
   const work = await readWork(formData);
   if (!work) redirect("/time?error=missing");
   await prisma.user.findFirstOrThrow({ where: { id: userId, active: true } });
@@ -86,7 +87,7 @@ export async function clockInFromTimesheets(formData: FormData) {
 // button (which sends `resume`) goes back to General time.
 export async function clockOut(timeEntryId: string, formData: FormData) {
   const { userId } = await prisma.timeEntry.findUniqueOrThrow({ where: { id: timeEntryId } });
-  await requireTimeAccess(userId);
+  await requireTimeAccess(userId, "own_timers");
 
   const { entry, resumed } = await prisma.$transaction(async (tx) => {
     await lockTimers(tx, userId);
@@ -117,7 +118,7 @@ export async function clockOut(timeEntryId: string, formData: FormData) {
 
 // Clock Out on the bar shown on every page: whatever I'm timing, I'm done.
 export async function clockOutNow() {
-  const session = await requireSession();
+  const session = await requireLevel("time", "own_timers");
   const stopped = await prisma.$transaction(async (tx) => {
     await lockTimers(tx, session.userId);
     const open = await openTimers(tx, session.userId);
@@ -294,7 +295,7 @@ function approveTimeHref(userId: string, from: string, to: string, extra: Record
 // changed since the page was loaded is left too, so nobody approves hours
 // they haven't seen.
 export async function approvePersonTime(userId: string, from: string, to: string, loadedAt: string) {
-  const session = await requirePermission("approve_timesheets");
+  const session = await requireLevel("time", "all");
   const seenUntil = new Date(loadedAt);
   if (!isDateString(from) || !isDateString(to) || Number.isNaN(seenUntil.getTime())) {
     throw new Error("Unknown dates.");
@@ -326,7 +327,7 @@ export async function approvePersonTime(userId: string, from: string, to: string
 
 /** Undo on the "Approved 5 entries" message: that approval, not earlier ones. */
 export async function undoPersonApproval(userId: string, from: string, to: string, batch: string) {
-  const session = await requirePermission("approve_timesheets");
+  const session = await requireLevel("time", "all");
   const approvedAt = new Date(batch);
   if (Number.isNaN(approvedAt.getTime())) throw new Error("Unknown approval.");
   const { count } = await prisma.timeEntry.updateMany({
@@ -341,7 +342,7 @@ export async function undoPersonApproval(userId: string, from: string, to: strin
 // the page. If the entry changed since the page was loaded, the row just shows
 // it as it is now, and says so.
 export async function approveEntry(entryId: string, loadedAt: string): Promise<{ changed: boolean }> {
-  const session = await requirePermission("approve_timesheets");
+  const session = await requireLevel("time", "all");
   const seenUntil = new Date(loadedAt);
   if (Number.isNaN(seenUntil.getTime())) throw new Error("Unknown time.");
   const { count } = await prisma.timeEntry.updateMany({
@@ -353,7 +354,7 @@ export async function approveEntry(entryId: string, loadedAt: string): Promise<{
 }
 
 export async function undoEntryApproval(entryId: string): Promise<{ changed: boolean }> {
-  await requirePermission("approve_timesheets");
+  await requireLevel("time", "all");
   await prisma.timeEntry.updateMany({
     where: { id: entryId, approvalStatus: "approved" },
     data: { approvalStatus: "pending", approvedBy: null, approvedAt: null },

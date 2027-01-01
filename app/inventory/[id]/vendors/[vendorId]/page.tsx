@@ -7,6 +7,7 @@ import { formatDateTime } from "@/lib/time";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { VENDOR_ERRORS } from "@/components/PartVendors";
 import { takeOffPart, updatePartVendor } from "@/app/vendors/actions";
+import { pageOn } from "@/lib/permissions";
 
 // One vendor's price for one part, with every price it has had. Opened from
 // the part or from the vendor, and goes back to whichever it was.
@@ -17,6 +18,7 @@ export default async function PartVendorPage({
   params: { id: string; vendorId: string };
   searchParams: { from?: string; error?: string };
 }) {
+  await pageOn("products");
   const link = await prisma.partVendor
     .findFirst({
       where: { inventoryItemId: params.id, vendorId: params.vendorId, active: true },

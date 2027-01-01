@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { money } from "@/lib/money";
 import { invoiceBalance, invoiceDisplayStatus } from "@/lib/invoices";
 import { ListFilters } from "@/components/ListFilters";
@@ -17,13 +16,14 @@ import {
 import { DATE_FILTERS, inDateFilter } from "@/lib/date-filter";
 import { formatCalendarDate, startOfBusinessDay } from "@/lib/time";
 import { toNumber } from "@/lib/totals";
+import { pageOn } from "@/lib/permissions";
 
 const PATH = "/payments";
 
 // Every payment received, after Jobber's Payments page. Payments are recorded
 // on the invoice.
 export default async function PaymentsPage({ searchParams }: { searchParams: SearchParams }) {
-  await requirePermissionOrRedirect("view_financials", "/");
+  await pageOn("paymentsPage");
   const [payments, unpaid] = await Promise.all([
     prisma.payment.findMany({
       orderBy: [{ paidOn: "desc" }, { createdAt: "desc" }],

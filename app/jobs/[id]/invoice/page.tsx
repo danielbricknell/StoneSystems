@@ -1,15 +1,15 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { billedAsRecurring } from "@/lib/job-billing";
 import { reminderIsOpen, storedBilling, visitIsBilled, visitsTotal } from "@/lib/recurring-billing";
 import { visitWhen } from "@/lib/visits";
 import { createVisitsInvoice } from "../../../invoices/actions";
 import { VisitChoice } from "./VisitChoice";
+import { pageLevel } from "@/lib/permissions";
 
 // As in Jobber: "Select each visit you want to include on the invoice."
 export default async function InvoiceVisitsPage({ params, searchParams }: { params: { id: string }; searchParams: { reminder?: string; error?: string } }) {
-  await requirePermissionOrRedirect("view_financials", `/jobs/${params.id}`);
+  await pageLevel("invoices", "edit", `/jobs/${params.id}`);
   const job = await prisma.job
     .findUnique({
       where: { id: params.id },

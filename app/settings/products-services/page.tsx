@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { getSetting } from "@/lib/settings";
 import { saveInventorySettings } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 export default async function ProductsServicesSettingsPage({
   searchParams,
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const threshold = await getSetting("inventory.lowStockThreshold");
 
   return (

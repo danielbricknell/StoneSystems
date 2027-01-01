@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
-import { isAdminRole } from "@/lib/roles";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { formatHoursMinutes, workedMinutes } from "@/lib/hours";
 import { listHref, param, type SearchParams } from "@/lib/list-params";
@@ -11,6 +9,7 @@ import { approvePersonTime, undoPersonApproval } from "../actions";
 import { EntriesTable, entryDetails } from "../EntriesTable";
 import { TimesheetsHeader } from "../TimesheetsHeader";
 import { clockedInDuring, quickRanges, readRange } from "./range";
+import { getAccess, pageLevel } from "@/lib/permissions";
 
 const PATH = "/time/by-person";
 
@@ -31,7 +30,7 @@ function entryCount(n: number) {
 // approve or export it. With nobody picked, the team and what's left to approve.
 // (Jobber approves a whole pay period at once; Stone Systems prefers per person.)
 export default async function TimeByPersonPage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await requirePermissionOrRedirect("approve_timesheets", "/time");
+  const session = await pageLevel("time", "all", "/time");
   // Taken before reading the entries: approving only covers time seen here.
   const loadedAt = new Date().toISOString();
 
@@ -100,7 +99,7 @@ export default async function TimeByPersonPage({ searchParams }: { searchParams:
 
   return (
     <main>
-      <TimesheetsHeader active="by-person" canApprove isAdmin={isAdminRole(session.roleName)} />
+      <TimesheetsHeader active="by-person" canApprove isAdmin={(await getAccess(session.userId)).admin} />
       <p className="page-intro">
         Check each person&apos;s hours, then approve them. Staff can&apos;t change approved time.
       </p>

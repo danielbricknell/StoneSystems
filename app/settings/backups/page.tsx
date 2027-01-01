@@ -2,6 +2,7 @@ import { BACKUP_LIMITS, getSetting } from "@/lib/settings";
 import { getBackupStatus, listBackups } from "@/lib/backup";
 import { formatDateTime } from "@/lib/time";
 import { backUpNow, saveBackupSettings } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export default async function BackupsPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const [settings, last, files] = await Promise.all([
     getSetting("backups"),
     getBackupStatus(),

@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { JOBBER_COOKIE, finishSignIn } from "@/lib/testing/jobber";
+import { pageAdmin } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
 // Jobber sends the admin back here once they've allowed access.
 export async function GET(request: NextRequest) {
+  await pageAdmin();
   const back = (query: string) => {
     const response = NextResponse.redirect(new URL(`/testing?${query}`, request.url));
     response.cookies.delete({ name: JOBBER_COOKIE, path: "/api/testing/jobber" });

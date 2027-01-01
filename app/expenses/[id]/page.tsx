@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
 import { money } from "@/lib/money";
 import { formatCalendarDate, formatDateTime } from "@/lib/time";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -10,6 +8,7 @@ import { deleteExpense, setExpenseReviewed, updateExpense } from "../actions";
 import { ExpenseFields } from "../ExpenseFields";
 import { expenseFormOptions } from "../form-options";
 import { EXPENSE_ERRORS } from "../receipt-limits";
+import { can, pageLevel } from "@/lib/permissions";
 
 export default async function ExpensePage({
   params,
@@ -18,8 +17,8 @@ export default async function ExpensePage({
   params: { id: string };
   searchParams: { error?: string };
 }) {
-  const session = await requireSession();
-  const seesAll = await hasPermission(session.userId, "view_financials");
+  const session = await pageLevel("expenses", "own");
+  const seesAll = await can(session.userId, "expenses", "all");
   const expense = await prisma.expense
     .findUnique({ where: { id: params.id }, include: { enterer: true, reviewer: true, job: true, vendor: true } })
     .catch(() => null);

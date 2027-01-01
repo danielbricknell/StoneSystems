@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { canBeChosen } from "@/lib/customers";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { money } from "@/lib/money";
 import { billedAsRecurring, withInvoices } from "@/lib/job-billing";
 import { scheduleState } from "@/lib/payment-schedule";
@@ -10,6 +9,7 @@ import { totalsFor } from "@/lib/totals";
 import { JOB_STATUS_TONES, jobListStatus, jobStatusLabel } from "@/lib/work-status";
 import { SubmitButton } from "@/components/SubmitButton";
 import { createInvoiceFromForm } from "../actions";
+import { pageLevel } from "@/lib/permissions";
 
 const ERRORS: Record<string, string> = {
   customers: "Those jobs belong to different customers. An invoice is for one customer.",
@@ -22,7 +22,7 @@ const ERRORS: Record<string, string> = {
 // As in Jobber: choose the customer, then tick the jobs to invoice, or none
 // for an invoice that isn't for a job.
 export default async function NewInvoicePage({ searchParams }: { searchParams: { customer?: string; error?: string } }) {
-  await requirePermissionOrRedirect("view_financials", "/");
+  await pageLevel("invoices", "edit");
   const customer = searchParams.customer
     ? await prisma.customer
         .findUnique({ where: { id: searchParams.customer }, include: { properties: { orderBy: { createdAt: "asc" } } } })

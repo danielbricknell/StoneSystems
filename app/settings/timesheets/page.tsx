@@ -1,5 +1,6 @@
 import { getSetting } from "@/lib/settings";
 import { saveTimeCategories } from "../actions";
+import { pageAdmin } from "@/lib/permissions";
 
 // Settings → Timesheets.
 export default async function TimesheetSettingsPage({
@@ -7,6 +8,7 @@ export default async function TimesheetSettingsPage({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
+  await pageAdmin();
   const categories = await getSetting("timesheets.categories");
 
   return (

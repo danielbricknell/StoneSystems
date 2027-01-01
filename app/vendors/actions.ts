@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/permissions";
+import { requireLevel, requireOn } from "@/lib/permissions";
 import { str } from "@/lib/form-data";
 import { makeDefaultVendor, readPrice, removePartVendor, savePartVendor } from "@/lib/part-vendors";
 import { BUNDLE_TYPE } from "@/lib/bundles";
@@ -29,14 +29,14 @@ function vendorData(formData: FormData) {
 }
 
 export async function createVendor(formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   const vendor = await prisma.vendor.create({ data: vendorData(formData) });
   refresh();
   redirect(formData.get("another") ? `/vendors/new?saved=${vendor.id}` : `/vendors/${vendor.id}`);
 }
 
 export async function updateVendor(vendorId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.vendor.update({ where: { id: vendorId }, data: vendorData(formData) });
   refresh();
   redirect(`/vendors/${vendorId}`);
@@ -44,7 +44,7 @@ export async function updateVendor(vendorId: string, formData: FormData) {
 
 // Inactive vendors leave the dropdowns; their parts and expenses stay.
 export async function setVendorActive(vendorId: string, active: boolean) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.vendor.update({ where: { id: vendorId }, data: { active } });
   refresh();
 }
@@ -52,7 +52,7 @@ export async function setVendorActive(vendorId: string, active: boolean) {
 // Only for a vendor entered by mistake. The database refuses it too if a part
 // (even one it was taken off, which still has its prices) or expense uses it.
 export async function deleteVendor(vendorId: string) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "delete");
   const { _count } = await prisma.vendor.findUniqueOrThrow({
     where: { id: vendorId },
     include: { _count: { select: { parts: true, expenses: true } } },
@@ -74,20 +74,20 @@ function contactData(formData: FormData) {
 }
 
 export async function addVendorContact(vendorId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.vendorContact.create({ data: { vendorId, ...contactData(formData) } });
   revalidatePath("/vendors", "layout");
 }
 
 export async function updateVendorContact(vendorId: string, contactId: string, formData: FormData) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.vendorContact.update({ where: { id: contactId, vendorId }, data: contactData(formData) });
   revalidatePath("/vendors", "layout");
   redirect(`/vendors/${vendorId}`);
 }
 
 export async function deleteVendorContact(vendorId: string, contactId: string) {
-  await requirePermission("edit_jobs");
+  await requireLevel("customers", "edit");
   await prisma.vendorContact.delete({ where: { id: contactId, vendorId } });
   revalidatePath("/vendors", "layout");
   redirect(`/vendors/${vendorId}`);
@@ -102,7 +102,7 @@ const pageFor = (from: From, itemId: string, vendorId: string) =>
 // "Add vendor" on a part, or "Add part" on a vendor: the page's own side is
 // given, the other is chosen in the form.
 export async function addPartVendor(from: From, ownId: string, formData: FormData) {
-  const session = await requirePermission("edit_jobs");
+  const session = await requireOn("products");
   const itemId = from === "part" ? ownId : str(formData, "itemId");
   const vendorId = from === "vendor" ? ownId : str(formData, "vendorId");
   const back = from === "part" ? `/inventory/${ownId}` : `/vendors/${ownId}`;
@@ -125,7 +125,7 @@ export async function addPartVendor(from: From, ownId: string, formData: FormDat
 }
 
 export async function updatePartVendor(from: From, itemId: string, vendorId: string, formData: FormData) {
-  const session = await requirePermission("edit_jobs");
+  const session = await requireOn("products");
   const price = readPrice(str(formData, "price"));
   if (price === "invalid") redirect(`/inventory/${itemId}/vendors/${vendorId}?from=${from}&error=price`);
   await savePartVendor({
@@ -140,13 +140,13 @@ export async function updatePartVendor(from: From, itemId: string, vendorId: str
 }
 
 export async function makeDefault(itemId: string, vendorId: string) {
-  await requirePermission("edit_jobs");
+  await requireOn("products");
   await makeDefaultVendor(itemId, vendorId);
   refresh();
 }
 
 export async function takeOffPart(from: From, itemId: string, vendorId: string) {
-  await requirePermission("edit_jobs");
+  await requireOn("products");
   await removePartVendor(itemId, vendorId);
   refresh();
   redirect(`${pageFor(from, itemId, vendorId)}#part-vendors`);

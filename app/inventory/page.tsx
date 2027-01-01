@@ -1,9 +1,6 @@
 import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { isAdminRole } from "@/lib/roles";
-import { hasPermission } from "@/lib/permissions";
 import { getItemSyncSummary, getSetting } from "@/lib/settings";
 import { StockBadge } from "@/components/StockBadge";
 import { BUNDLE_TYPE, bundleInclude, summarizeBundle } from "@/lib/bundles";
@@ -11,6 +8,8 @@ import { ItemRowMenu } from "@/components/ItemRowMenu";
 import { setInventoryItemActive } from "./actions";
 import { formatDateTime } from "@/lib/time";
 import { getConnection } from "@/lib/qbo";
+import { getAccess, pageOn } from "@/lib/permissions";
+import { isOn } from "@/lib/permission-rules";
 
 // Laid out like Jobber's Pricebook: tabs by item type, a search box, and one
 // row per item (name with SKU/description under it) that opens the item.
@@ -97,11 +96,14 @@ export default async function InventoryPage({
       prisma.inventoryItem.count({ where: { active: false } }),
       getSetting("inventory.lowStockThreshold"),
       getItemSyncSummary(),
-      getSession(),
+      pageOn("pricing"),
       getConnection(),
     ]);
-  const isAdmin = !!session && isAdminRole(session.roleName);
-  const canViewFinancials = !!session && (await hasPermission(session.userId, "view_financials"));
+  const access = await getAccess(session.userId);
+  const isAdmin = access.admin;
+  const canEditItems = isOn(access, "products");
+  const canOpenItems = canEditItems || isOn(access, "stock");
+  const seesCosts = isOn(access, "jobCosting") || canEditItems;
   const saved = searchParams.saved ? SAVED_MESSAGES[searchParams.saved] : undefined;
 
   return (
@@ -109,14 +111,16 @@ export default async function InventoryPage({
       <div className="page-header">
         <h1>Inventory</h1>
         <div className="page-header-actions">
-          {canViewFinancials && (
+          {isOn(access, "jobCosting") && (
             <Link href="/inventory/stock-report" className="btn btn-secondary">
               Stock Report
             </Link>
           )}
-          <Link href="/inventory/new" className="btn">
-            + New Item
-          </Link>
+          {canEditItems && (
+            <Link href="/inventory/new" className="btn">
+              + New Item
+            </Link>
+          )}
         </div>
       </div>
 
@@ -180,8 +184,8 @@ export default async function InventoryPage({
               <tr>
                 <th>Name</th>
                 {type === "all" && <th>Type</th>}
-                <th className="num">Unit cost</th>
-                <th className="num">Margin</th>
+                {seesCosts && <th className="num">Unit cost</th>}
+                {seesCosts && <th className="num">Margin</th>}
                 <th className="num">Unit price</th>
                 <th>In stock</th>
                 <th>Location</th>
@@ -204,9 +208,13 @@ export default async function InventoryPage({
                 return (
                   <tr key={item.id} className={item.active ? undefined : "row-inactive"}>
                     <td>
-                      <Link href={`/inventory/${item.id}`} className="row-link">
-                        {displayName(item.name)}
-                      </Link>
+                      {canOpenItems ? (
+                        <Link href={`/inventory/${item.id}`} className="row-link">
+                          {displayName(item.name)}
+                        </Link>
+                      ) : (
+                        displayName(item.name)
+                      )}
                       {!item.active && (
                         <>
                           {" "}
@@ -224,8 +232,8 @@ export default async function InventoryPage({
                     {type === "all" && (
                       <td>{item.qboItemType ? TYPE_LABELS[item.qboItemType] ?? item.qboItemType : "—"}</td>
                     )}
-                    <td className="num">{money(unitCost)}</td>
-                    <td className="num">{margin(unitCost, unitPrice)}</td>
+                    {seesCosts && <td className="num">{money(unitCost)}</td>}
+                    {seesCosts && <td className="num">{margin(unitCost, unitPrice)}</td>}
                     <td className="num">{money(unitPrice)}</td>
                     <td>
                       <StockBadge
@@ -236,12 +244,12 @@ export default async function InventoryPage({
                     </td>
                     <td>{item.depot?.name ?? "—"}</td>
                     <td className="row-menu-cell">
-                      <ItemRowMenu
+                      {canEditItems && (<ItemRowMenu
                         itemId={item.id}
                         itemName={displayName(item.name)}
                         active={item.active}
                         toggleActive={setInventoryItemActive.bind(null, item.id, !item.active)}
-                      />
+                      />)}
                     </td>
                   </tr>
                 );

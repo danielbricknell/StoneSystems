@@ -15,6 +15,7 @@ export function ConvertServiceRequestForm({
   customerId: matchedCustomerId,
   propertyId: matchedPropertyId,
   canQuote,
+  canJob,
 }: {
   requestId: string;
   customers: Customer[];
@@ -24,6 +25,7 @@ export function ConvertServiceRequestForm({
   customerId: string | null;
   propertyId: string | null;
   canQuote: boolean;
+  canJob: boolean;
 }) {
   const [customerId, setCustomerId] = useState(matchedCustomerId ?? "");
 
@@ -76,9 +78,11 @@ export function ConvertServiceRequestForm({
             Convert to Quote
           </button>
         )}
-        <button type="submit" className={canQuote ? "btn btn-secondary" : "btn"}>
+        {canJob && (
+          <button type="submit" className={canQuote ? "btn btn-secondary" : "btn"}>
           Convert to Job
         </button>
+        )}
       </div>
     </form>
   );

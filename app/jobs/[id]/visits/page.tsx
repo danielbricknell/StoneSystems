@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requirePermissionOrRedirect } from "@/lib/permissions";
 import { SYSTEM_USER_EMAIL } from "@/lib/constants";
 import { getSetting } from "@/lib/settings";
 import { SCHEDULE_PROBLEMS, storedSchedule, type VisitSchedule } from "@/lib/recurrence";
@@ -12,10 +11,11 @@ import { RecurringFields } from "@/components/RecurringFields";
 import { SubmitButton } from "@/components/SubmitButton";
 import { TeamPicker } from "@/components/TeamPicker";
 import { updateIncompleteVisits } from "../../actions";
+import { pageLevel } from "@/lib/permissions";
 
 // Jobber's "Edit All Visits" of a recurring job.
 export default async function EditAllVisitsPage({ params, searchParams }: { params: { id: string }; searchParams: { error?: string } }) {
-  await requirePermissionOrRedirect("edit_jobs", "/jobs");
+  await pageLevel("schedule", "edit_all");
   const job = await prisma.job
     .findFirst({ where: { id: params.id, type: "recurring" }, include: { appointments: { orderBy: { startTime: "asc" }, include: { team: true } } } })
     .catch(() => null);

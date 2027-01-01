@@ -3,7 +3,6 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth";
 import { numberOrNull, str } from "@/lib/form-data";
 import { QBO_ITEM_TYPES } from "@/lib/settings";
 import { getConnection } from "@/lib/qbo";
@@ -12,6 +11,8 @@ import {
   pushItemEditsToQuickBooks,
   setItemActiveInQuickBooks,
 } from "@/lib/qbo-items";
+import { getAccess, has, requireAccess, requireOn } from "@/lib/permissions";
+import { isOn } from "@/lib/permission-rules";
 
 // Bundles ("Group") are made in QuickBooks only, so they can't be chosen here.
 const ITEM_TYPES: readonly string[] = QBO_ITEM_TYPES.map((t) => t.value).filter((t) => t !== "Group");
@@ -25,7 +26,8 @@ function itemType(formData: FormData): string | null {
 // first and linked to it; if QuickBooks refuses, nothing is saved here.
 // Without a connection it's an app-only item.
 export async function createInventoryItem(formData: FormData) {
-  await requireSession();
+  const session = await requireOn("products");
+  const canCount = await has(session.userId, "stock");
 
   const name = str(formData, "name");
   if (!name) redirect(`/inventory/new?error=${encodeURIComponent("Name is required.")}`);
@@ -39,7 +41,7 @@ export async function createInventoryItem(formData: FormData) {
   };
   // Only tracked-stock items have a count; QuickBooks starts a blank one at 0.
   const quantityOnHand =
-    type === "Inventory" ? numberOrNull(formData, "quantityOnHand") ?? 0 : null;
+    type === "Inventory" ? (canCount ? numberOrNull(formData, "quantityOnHand") : null) ?? 0 : null;
 
   let link: { qboItemId: string; qboRealmId: string; name: string } | null = null;
   if (await getConnection()) {
@@ -89,7 +91,7 @@ function readable(err: unknown) {
 // items), nothing is deleted: inactive items are hidden from quotes and jobs.
 // A QuickBooks item is changed in QuickBooks first.
 export async function setInventoryItemActive(id: string, active: boolean) {
-  await requireSession();
+  await requireOn("products");
   const item = await prisma.inventoryItem.findUnique({ where: { id } });
   if (!item) redirect("/inventory");
 
@@ -130,7 +132,10 @@ export async function setInventoryItemActive(id: string, active: boolean) {
 // refuses, nothing is saved here, so the two never disagree. The type of a
 // QuickBooks item is QuickBooks' to change.
 export async function updateInventoryItem(id: string, formData: FormData) {
-  const session = await requireSession();
+  const session = await requireAccess((a) => isOn(a, "products") || isOn(a, "stock"));
+  const access = await getAccess(session.userId);
+  const canEditItem = isOn(access, "products");
+  const canCount = isOn(access, "stock");
 
   const item = await prisma.inventoryItem.findUnique({ where: { id } });
   if (!item) redirect("/inventory");
@@ -138,21 +143,30 @@ export async function updateInventoryItem(id: string, formData: FormData) {
     redirect(`/inventory/${id}?error=${encodeURIComponent("Bundles are changed in QuickBooks, then synced.")}`);
   }
 
-  const name = str(formData, "name");
+  // Someone who may only change one of the two leaves the other as it is.
+  const name = canEditItem ? str(formData, "name") : item.name;
   const back = `/inventory/${id}`;
   if (!name) redirect(`${back}?error=${encodeURIComponent("Name is required.")}`);
 
-  const edits = {
-    name,
-    sku: str(formData, "sku"),
-    description: str(formData, "description"),
-    unitCost: numberOrNull(formData, "unitCost"),
-    unitPrice: numberOrNull(formData, "unitPrice"),
-  };
-  const depotId = str(formData, "depotId");
-  const type = item.qboItemId ? item.qboItemType : itemType(formData);
+  const edits = canEditItem
+    ? {
+        name,
+        sku: str(formData, "sku"),
+        description: str(formData, "description"),
+        unitCost: numberOrNull(formData, "unitCost"),
+        unitPrice: numberOrNull(formData, "unitPrice"),
+      }
+    : {
+        name,
+        sku: item.sku,
+        description: item.description,
+        unitCost: item.unitCost?.toNumber() ?? null,
+        unitPrice: item.unitPrice?.toNumber() ?? null,
+      };
+  const depotId = canEditItem ? str(formData, "depotId") : item.depotId;
+  const type = item.qboItemId || !canEditItem ? item.qboItemType : itemType(formData);
   const tracksStock = type === null || type === "Inventory";
-  const enteredQty = tracksStock ? numberOrNull(formData, "quantityOnHand") : null;
+  const enteredQty = !tracksStock ? null : canCount ? numberOrNull(formData, "quantityOnHand") : (item.quantityOnHand?.toNumber() ?? null);
 
   if (enteredQty !== null && enteredQty < 0) {
     redirect(`${back}?error=${encodeURIComponent("Quantity on hand can't be below 0.")}`);
@@ -166,7 +180,7 @@ export async function updateInventoryItem(id: string, formData: FormData) {
       const qty = await pushItemEditsToQuickBooks(
         { qboItemId: item.qboItemId, qboRealmId: item.qboRealmId },
         edits,
-        tracksStock ? { from, to: enteredQty ?? 0, changedBy: session.fullName } : undefined,
+        tracksStock && canCount ? { from, to: enteredQty ?? 0, changedBy: session.fullName } : undefined,
       );
       quantityOnHand = qty;
       pushed = true;
