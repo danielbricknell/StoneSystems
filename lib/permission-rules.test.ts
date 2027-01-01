@@ -45,6 +45,7 @@ test("without prices there are no quotes, invoices, payments, job costing, produ
 test("only managers and administrators see profit; only administrators change stock, products and open Payments", () => {
   assert.equal(isOn(as("crewLead"), "jobCosting"), false);
   assert.equal(isOn(as("manager"), "jobCosting"), true);
+  assert.deepEqual([isOn(as("crewLead"), "hub"), isOn(as("manager"), "hub")], [false, true]);
   for (const name of ["stock", "products", "paymentsPage"] as const) assert.equal(isOn(as("manager"), name), false);
 });
 
@@ -57,6 +58,10 @@ test("one changed permission makes someone Custom", () => {
 test("the migration gives office staff the Manager preset and crew what Jobber's crew have", () => {
   const sql = readFileSync("prisma/migrations/20270101180000_add_user_permissions/migration.sql", "utf8");
   const [office, crew] = [...sql.matchAll(/'(\{[^']*\})'::jsonb/g)].map((m) => JSON.parse(m[1]!));
-  assert.deepEqual(readPermissions(office), PRESETS.manager);
+  const hub = readFileSync("prisma/migrations/20270101210000_add_employee_hub_tools/migration.sql", "utf8");
+  const [added, before] = [...hub.matchAll(/'(\{[^']*\})'::jsonb/g)].map((m) => JSON.parse(m[1]!));
+  assert.deepEqual(before, office);
+  assert.deepEqual(readPermissions({ ...office, ...added }), PRESETS.manager);
+  assert.equal(readPermissions(crew).hub, false);
   assert.deepEqual(readPermissions(crew), { ...PRESETS.fieldCrew, time: "own" });
 });

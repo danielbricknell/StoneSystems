@@ -114,6 +114,12 @@ const PATHS = {
       <path d="M5 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5" />
     </>
   ),
+  hub: (
+    <>
+      <path d="M9 4.5H6.5A1.5 1.5 0 005 6v13.5A1.5 1.5 0 006.5 21h11a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H15" />
+      <path d="M9 3h6v3.5H9zM9 13.5l2.2 2.2L15.5 11" />
+    </>
+  ),
   testing: <path d="M9 3h6M10 3v6l-5.5 9.5A1.7 1.7 0 006 21h12a1.7 1.7 0 001.5-2.5L14 9V3M7.5 15h9" />, // TESTING
   logout: <path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10" />,
   plus: <path d="M12 5v14M5 12h14" />,
@@ -125,7 +131,8 @@ export type IconName = keyof typeof PATHS;
 export const icon = (name: IconName, size = 18) => svg(PATHS[name], size);
 
 // Team and Settings live in the gear menu (top right), as in Jobber.
-export function groupsFor(access: Access): NavItem[][] {
+// `hub`: whether the Employee Hub is open to them (lib/hub.ts).
+export function groupsFor(access: Access, hub: boolean): NavItem[][] {
   const item = (href: string, label: string, name: IconName, shown = true) => (shown ? [{ href, label, icon: icon(name) }] : []);
   return [
     [...item("/", "Home", "home"), ...item("/schedule", "Schedule", "schedule"), ...item("/visits", "My Visits", "visits")],
@@ -142,6 +149,7 @@ export function groupsFor(access: Access): NavItem[][] {
       ...item("/vendors", "Vendors", "vendors", inMenu(access, "customers") && allows(access, "customers", "view")),
       ...item("/expenses", "Expenses", "expenses", allows(access, "expenses", "own")),
       ...item("/time", "Timesheets", "time", allows(access, "time", "own_timers")),
+      ...item("/hub", "Employee Hub", "hub", hub),
       ...item("/reports", "Reports", "reports", isOn(access, "reports")),
       ...item("/offices", "Offices", "depots", allows(access, "offices", "view")),
       ...item("/testing", "Testing", "testing", access.admin), // TESTING

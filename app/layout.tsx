@@ -6,6 +6,7 @@ import "./globals.css";
 import { getSession } from "@/lib/auth";
 import { accessLabel } from "@/lib/permission-rules";
 import { getAccess } from "@/lib/permissions";
+import { hubIsOpenTo } from "@/lib/hub";
 import SidebarNav from "@/components/SidebarNav";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { SettingsMenu } from "@/components/SettingsMenu";
@@ -73,6 +74,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
   const access = session && (await getAccess(session.userId));
+  const hub = access ? await hubIsOpenTo(access) : false;
   const asOf = new Date().toISOString();
   const timer = session
     ? await prisma.timeEntry.findFirst({
@@ -89,7 +91,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         {session && access ? (
           <div className="app-shell">
             <OfflineSync userId={session.userId} />
-            <SidebarNav access={access} />
+            <SidebarNav access={access} hub={hub} />
             <div className="app-main">
               <header className="topbar">
                 <form action="/search" method="get" className="topbar-search">

@@ -15,7 +15,7 @@ import { groupsFor, isActive, svg } from "@/components/nav-items";
 
 const COLLAPSED_KEY = "sidebar-collapsed";
 
-export default function SidebarNav({ access }: { access: Access }) {
+export default function SidebarNav({ access, hub }: { access: Access; hub: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -84,7 +84,7 @@ export default function SidebarNav({ access }: { access: Access }) {
       </div>
       <nav id="sidebar-nav" className="sidebar-nav" aria-label="Main">
         <CreateMenu collapsed={collapsed} access={access} />
-        {groupsFor(access).map((group, i) => (
+        {groupsFor(access, hub).map((group, i) => (
           <ul key={i} className="sidebar-group">
             {group.map((item) => {
               const active = isActive(pathname, item.href);

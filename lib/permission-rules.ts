@@ -17,8 +17,8 @@ export const LEVELS = {
   offices: ["view", "edit"],
 } as const;
 
-/** Simply on or off. The last three aren't in Jobber's list. */
-export const SWITCHES = ["files", "pricing", "jobCosting", "payments", "reports", "products", "stock", "paymentsPage"] as const;
+/** Simply on or off. The last four aren't in Jobber's list. */
+export const SWITCHES = ["files", "pricing", "jobCosting", "payments", "reports", "products", "stock", "paymentsPage", "hub"] as const;
 
 /** Pages that can be left out of someone's menu. */
 export const MENUS = ["customers", "requests", "quotes", "jobs", "invoices"] as const;
@@ -31,7 +31,7 @@ export type Menu = (typeof MENUS)[number];
 export type Permissions = { [A in Area]: Level<A> | null } & { [S in Switch]: boolean } & { menu: Menu[] };
 export type Access = { admin: boolean; permissions: Permissions };
 
-const OFF = { files: false, pricing: false, jobCosting: false, payments: false, reports: false, products: false, stock: false, paymentsPage: false };
+const OFF = { files: false, pricing: false, jobCosting: false, payments: false, reports: false, products: false, stock: false, paymentsPage: false, hub: false };
 
 // Read in Jobber on 1 Jan 2027. Offices, products, stock and the Payments
 // page are ours: see docs/proposals/2026-12-18-team-permissions.md.
@@ -75,6 +75,7 @@ const manager: Permissions = {
   offices: "edit",
   jobCosting: true,
   reports: true,
+  hub: true,
 };
 
 export const PRESETS = { fieldCrew, seniorFieldCrew, crewLead, manager };
