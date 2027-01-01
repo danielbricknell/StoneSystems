@@ -1,5 +1,6 @@
 import { BACKUP_LIMITS, getSetting } from "@/lib/settings";
 import { getBackupStatus, listBackups } from "@/lib/backup";
+import { DateWithTime } from "@/components/DateWithTime";
 import { formatDateTime } from "@/lib/time";
 import { backUpNow, saveBackupSettings } from "../actions";
 import { pageAdmin } from "@/lib/permissions";
@@ -126,7 +127,7 @@ export default async function BackupsPage({
             <tbody>
               {files.map((file) => (
                 <tr key={file.name}>
-                  <td>{formatDateTime(file.createdAt)}</td>
+                  <td className="nowrap"><DateWithTime at={file.createdAt} /></td>
                   <td>{formatSize(file.size)}</td>
                   <td>
                     <a href={`/api/backups/${file.name}`} className="btn btn-secondary btn-small" download>
