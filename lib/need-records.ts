@@ -61,7 +61,7 @@ export async function unseenNeeds(userId: string) {
   const { needsSeenAt } = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { needsSeenAt: true } });
   return prisma.need.findMany({
     where: { status: "requested", requestedById: { not: userId }, ...(needsSeenAt ? { createdAt: { gt: needsSeenAt } } : {}) },
-    include: { requestedBy: { select: { fullName: true } } },
+    include: { requestedBy: { select: { fullName: true } }, depot: { select: { name: true } } },
   });
 }
 
