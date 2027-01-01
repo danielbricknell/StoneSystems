@@ -3468,6 +3468,25 @@ div.workflow-card:hover {
 .sidebar-link .new-count { margin-left: auto; }
 .btn-text-danger { color: var(--bad-dark); }
 .btn-text-danger:hover { background: var(--bad-bg); color: var(--bad-dark); }
+.hub-figures { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+main > .hub-figures { margin: 0.75rem 0; }
+.hub-figures > * { padding: 0.25rem 0.6rem; border-radius: 999px; background: var(--tint-soft); color: var(--text-body); font-size: var(--text-sm); text-decoration: none; }
+.hub-figures > a:hover { background: var(--tint); }
+.hub-figures > .is-bad { background: var(--bad-bg); color: var(--bad-dark); }
+.hub-figures > a.is-bad:hover { background: var(--bad-dark); color: #fff; }
+.task-tick { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; padding: 0; border: 2px solid var(--line-strong); border-radius: 50%; background: #fff; color: transparent; cursor: pointer; }
+.task-tick:hover { border-color: var(--brand-blue); background: var(--tint); color: var(--brand-blue); }
+.task-tick.is-done { border-color: var(--brand-blue); background: var(--brand-blue); color: #fff; }
+.task-tick.is-done:hover { background: var(--brand-blue-dark); }
+.task-tick-form { display: contents; }
+.task-tick-form .error-text { order: 9; flex-basis: 100%; }
+.task-done { color: var(--text-muted); text-decoration: line-through; }
+.task-bad { color: var(--bad-dark); }
+.task-undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.check-item { display: flex; align-items: center; gap: 0.75rem; min-height: 44px; padding: 0.35rem 0.5rem; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.check-item:hover { background: var(--tint-soft); }
+.check-item input { flex: none; width: 22px; height: 22px; accent-color: var(--brand-blue); }
+.check-progress { display: block; width: 100%; height: 10px; accent-color: var(--brand-blue); }
 @media (max-width: 640px) {
   .tool-number { flex-basis: 3.75rem; }
   .tool-what { flex-basis: 7rem; }

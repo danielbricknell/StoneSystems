@@ -7,6 +7,7 @@ import { getSetting } from "@/lib/settings";
 import { isLow, supplyName } from "@/lib/supplies";
 import { CARRIED } from "@/lib/supply-records";
 import { ActionButton } from "../ActionButton";
+import { Figures } from "../Figures";
 import { NoTruck } from "../NoTruck";
 import { addSupplies, restock } from "../supply-actions";
 import { ItemNames, SupplyForm } from "./SupplyForm";
@@ -18,7 +19,7 @@ export default async function SuppliesPage({ searchParams }: { searchParams: Sea
   const hub = await pageHub();
   const { manages } = hub;
   const q = param(searchParams, "q");
-  const { person, trucks: where, filters } = await whoseTrucks(hub, param(searchParams, "show"));
+  const { person, personId, trucks: where, filters } = await whoseTrucks(hub, param(searchParams, "show"));
   const [trucks, items, alertBelow] = await Promise.all([
     prisma.depot.findMany({
       where,
@@ -35,6 +36,7 @@ export default async function SuppliesPage({ searchParams }: { searchParams: Sea
 
   return (
     <>
+      <Figures personId={personId} trucks={where} show={filters[0]?.value} />
       <ListFilters action="/hub/supplies" q={q} searchLabel="Search supplies" filters={filters} />
       {manages && trucks.length > 0 && <ItemNames names={items.map((item) => item.name)} />}
       {trucks.length === 0 && <NoTruck person={person} access={hub.access} />}

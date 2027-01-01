@@ -5,11 +5,13 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { NewCount } from "@/components/nav-items";
 
 const TABS = [
+  { href: "/hub/tasks", label: "Tasks", person: true },
   { href: "/hub/supplies", label: "Truck Supplies", person: true },
   { href: "/hub/tools", label: "Tools", person: true },
   { href: "/hub/company-tools", label: "Company Tools" },
   { href: "/hub/needs", label: "Things I Need" },
   { href: "/hub/team-needs", label: "Team Needs", managers: true },
+  { href: "/hub/team", label: "Team", managers: true },
 ];
 
 export function HubTabs({ manages, newNeeds }: { manages: boolean; newNeeds: number }) {
@@ -20,7 +22,7 @@ export function HubTabs({ manages, newNeeds }: { manages: boolean; newNeeds: num
   return (
     <nav className="tab-bar" aria-label="Employee Hub">
       {TABS.filter((tab) => manages || !tab.managers).map(({ href, label, person }) => {
-        const active = pathname === href;
+        const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <Link
             key={href}
