@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { InvoiceStatus, JobStatus, Prisma } from "@prisma/client";
+import { InvoiceStatus, Prisma } from "@prisma/client";
 import { dueDateFor, sameTerms, termsFor, termsFrom, type Terms } from "@/lib/payment-terms";
 import { prisma } from "@/lib/prisma";
 import { requireLevel, requireOn } from "@/lib/permissions";
@@ -184,9 +184,8 @@ async function createInvoiceForJobs(jobIds: string[], { visitIds, reminderId = n
         },
       },
     });
-    // A recurring job goes on until it's completed.
-    await tx.job.updateMany({ where: { id: { in: jobs.filter((job) => !recurring(job)).map((job) => job.id) } }, data: { status: JobStatus.invoiced } });
-    for (const job of jobs.filter(recurring)) await syncJobBilling(tx, job.id);
+    // One that isn't finished stays open.
+    for (const job of jobs) await syncJobBilling(tx, job.id);
     return { id: created.id };
   }, { timeout: 30_000 }); // many visits, many lines
 
@@ -394,7 +393,6 @@ export async function markInvoiceDraft(invoiceId: string) {
   const result = await prisma.$transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     if (invoice.payments.length > 0) return { jobIds: invoice.jobIds, error: "payments" };
-    const scheduled = new Set<string>();
     for (const jobId of invoice.jobIds) {
       const { state, job } = await lockJobBilling(tx, jobId);
       if (billedAsRecurring(job)) {
@@ -402,14 +400,12 @@ export async function markInvoiceDraft(invoiceId: string) {
         const own = (list: { id: string }[]) => list.some((i) => i.id === invoiceId);
         const taken = job.appointments.some((v) => own(v.invoices) && v.invoices.some((i) => i.id !== invoiceId && i.status !== "void"));
         if (taken) return { jobIds: invoice.jobIds, error: "visits" };
-        scheduled.add(jobId);
         continue;
       }
       if (state.rows.length === 0) {
         if (job.invoices.some((other) => other.id !== invoiceId)) return { jobIds: invoice.jobIds, error: "other" };
         continue;
       }
-      scheduled.add(jobId);
       if (invoice.status === "void") {
         // Its payment may have been invoiced again, removed, or billed on the others since.
         const row = state.rows.find((r) => r.id === invoice.paymentScheduleItemId);
@@ -418,10 +414,7 @@ export async function markInvoiceDraft(invoiceId: string) {
       }
     }
     await tx.invoice.update({ where: { id: invoiceId }, data: { status: "draft", issueDate: null, dueDate: null } });
-    for (const jobId of invoice.jobIds) {
-      if (scheduled.has(jobId)) await syncJobBilling(tx, jobId);
-      else await tx.job.update({ where: { id: jobId }, data: { status: JobStatus.invoiced } });
-    }
+    for (const jobId of invoice.jobIds) await syncJobBilling(tx, jobId);
     return { jobIds: invoice.jobIds, error: null };
   });
   if (!result.error) await syncToQuickBooks(invoiceId);

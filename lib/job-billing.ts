@@ -35,9 +35,9 @@ export function withInvoices<T extends { id: string }, I extends { paymentSchedu
 }
 
 /**
- * A job billed in parts is archived ("invoiced") once it's completed and all
- * of it is invoiced; until then a completed one still requires invoicing. Any
- * job requires invoicing again when its invoice is voided or deleted.
+ * A job is archived ("invoiced") once it's completed and all of it is invoiced,
+ * in either order: an invoice doesn't finish a job, as in Jobber. Until then a
+ * completed one requires invoicing, also when its invoice is voided or deleted.
  */
 export async function syncJobBilling(tx: Tx, jobId: string) {
   const { job, state } = await lockJobBilling(tx, jobId);
@@ -46,7 +46,7 @@ export async function syncJobBilling(tx: Tx, jobId: string) {
   const allInvoiced = scheduled ? state.openCount === 0 && state.remaining <= 0 : job.invoices.length > 0;
   if (job.status === "invoiced" && !allInvoiced) {
     await tx.job.update({ where: { id: jobId }, data: { status: JobStatus.completed } });
-  } else if (job.status === "completed" && scheduled && allInvoiced) {
+  } else if (job.status === "completed" && allInvoiced) {
     await tx.job.update({ where: { id: jobId }, data: { status: JobStatus.invoiced } });
   }
 }
